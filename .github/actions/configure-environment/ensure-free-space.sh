@@ -62,7 +62,8 @@ with_idle_config() {
 
 remove_depends_trees() {
   local root="$1" dir
-  for dir in "$root"/depends/work "$root"/depends/*/; do
+  # depends/work and the installed depends/<host> trees.
+  for dir in "$root"/depends/*/; do
     dir="${dir%/}"
     [ -d "$dir" ] || continue
     case "$(basename "$dir")" in
@@ -77,9 +78,10 @@ remove_ccache() {
   "$remove_dirs" "$1/ccache_dir"
 }
 
+# The CI container writes built packages as root, into directories it
+# created, so the runner user usually can't remove them itself.
 remove_package() {
-  echo "Removing built depends package $1"
-  rm -f -- "$1" "$1.hash"
+  "$remove_dirs" "$1" "$1.hash"
 }
 
 report "Before cleanup"
