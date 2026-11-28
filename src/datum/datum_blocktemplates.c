@@ -470,7 +470,10 @@ void *datum_gateway_template_thread(void *args) {
 				t = datum_gbt_parser(res_val);
 
 				if (!t) {
+					// The parser logged the specific cause; surface the failure in node status
 					work_period_start_ms = monotonic_time_millis();
+					datum_blocktemplates_error = "Could not parse GBT result!";
+					datum_embedded_record_template_result(false, datum_blocktemplates_error);
 				} else {
 					datum_blocktemplates_error = NULL;
 					datum_embedded_record_template_result(true, NULL);
