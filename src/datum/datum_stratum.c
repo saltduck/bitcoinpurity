@@ -1415,8 +1415,18 @@ int client_mining_submit(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_obj
 		send_error_to_client(c, id, "[24,\"unauthorized\",null]");
 		return 0;
 	}
+	// Code 20 (other): 25 means not subscribed, and a miner may resubscribe on it.
 	if (!datum_security_consume_submit(c)) {
-		send_error_to_client(c, id, "[25,\"rate-limit\",null]");
+		send_error_to_client(c, id, "[20,\"rate-limit\",null]");
+		return 0;
+	}
+	// Shares before subscribe share extranonce1=0 and have no job state. Checked after
+	// the rate limit so an unsubscribed connection cannot submit unthrottled.
+	if (!m->subscribed) {
+		log_rejected_share(c, "not-subscribed");
+		send_error_to_client(c, id, "[25,\"not-subscribed\",null]");
+		m->share_count_rejected++;
+		m->share_diff_rejected+=m->last_sent_diff; // guestimate here
 		return 0;
 	}
 	int i;

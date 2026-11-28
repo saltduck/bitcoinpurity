@@ -223,6 +223,18 @@ class DatumTest(BitcoinTestFramework):
             client.send(request_id, "mining.authorize", [username, password])
             assert_equal(client.receive()["result"], False)
             client.close()
+
+        self.log.info("Reject, log and count mining.submit before subscribe")
+        # A connection of its own: the reject counts, and the rate-limit check below expects
+        # the first rejected share of its connection to be logged.
+        unsubscribed = self.connect()
+        unsubscribed.send(10, "mining.authorize", ["miner", "secret"])
+        assert_equal(unsubscribed.receive()["result"], True)
+        with node.assert_debug_log(expected_msgs=["Stratum share rejected: worker=miner reason=not-subscribed"]):
+            unsubscribed.send(12, "mining.submit", ["miner", "badjob", "0000000000000000", "00000000", "00000000"])
+            assert_equal(unsubscribed.receive()["error"], [25, "not-subscribed", None])
+        unsubscribed.close()
+
         client = self.connect()
         client.send(6, "mining.authorize", ["miner", "secret"])
         assert_equal(client.receive()["result"], True)
@@ -233,11 +245,22 @@ class DatumTest(BitcoinTestFramework):
         assert_equal(configure["result"]["version-rolling"], True)
         if not any(message.get("method") == "mining.set_version_mask" for message in seen):
             assert_equal(client.receive()["method"], "mining.set_version_mask")
+        client.send(11, "mining.subscribe", ["bitaxe/test"])
+        subscribe, _ = client.receive_id(11)
+        assert_equal(subscribe["error"], None)
         with node.assert_debug_log(expected_msgs=["Stratum share rejected: worker=miner reason=unknown-work"]):
             for request_id in range(1000, 1300):
                 client.send(request_id, "mining.submit", ["miner", "badjob", "0000000000000000", "00000000", "00000000"])
-            responses = [client.receive() for _ in range(300)]
-            assert any(response.get("error") and response["error"][1] == "rate-limit" for response in responses)
+            # Subscribed and authorized, so job notifications may interleave with the submit responses.
+            responses = []
+            while len(responses) < 300:
+                message = client.receive()
+                if message.get("id") is not None:
+                    responses.append(message)
+            rate_limited = [response for response in responses if response.get("error") and response["error"][1] == "rate-limit"]
+            assert rate_limited
+            # Not 25, which is "not subscribed" and may make a miner resubscribe
+            assert all(response["error"][0] == 20 for response in rate_limited)
         session_rejected = node.getdatuminfo()["session_rejected_shares"]
         assert session_rejected > 0
         client.close()
