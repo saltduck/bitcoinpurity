@@ -13,6 +13,8 @@
 #include <stdio.h>
 #include <string.h>
 
+void datum_stratum_dupes_tests(void);
+
 /* The node normally provides these from src/mining/datum_bridge.cpp. */
 void datum_bridge_log(int level, const char* message)
 {
@@ -118,6 +120,7 @@ int main(void)
 
     datum_utils_tests_nbits_to_target();
     datum_utils_tests_round_down_to_power_of_two();
+    datum_stratum_dupes_tests();
 
     if (datum_test_failed) {
         fprintf(stderr, "%u DATUM test assertion(s) failed\n", datum_test_failed);

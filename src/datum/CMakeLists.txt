@@ -92,6 +92,7 @@ if(BUILD_TESTS)
   # later upstream commits; see NOTICE.md.
   add_executable(test_datum
     test/test_datum.c
+    test/datum_stratum_dupes_tests.c
   )
   target_compile_definitions(test_datum PRIVATE
     DATUM_EMBEDDED=1
