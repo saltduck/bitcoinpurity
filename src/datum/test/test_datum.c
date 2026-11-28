@@ -1,7 +1,8 @@
 /* Bitcoin Purity unit tests for the upstream-derived DATUM C subsystem.
  *
  * The nbits_to_target cases are taken from OCEAN-xyz/datum_gateway commit
- * 53971f5 (src/datum_utils_tests.c), which is MIT licensed; see ../LICENSE.
+ * 53971f5 (src/datum_utils_tests.c); the roundDownToPowerOfTwo_64 case covers
+ * upstream commit 4c323f6. Both are MIT licensed; see ../LICENSE.
  */
 
 #include "datum_embedded.h"
@@ -102,11 +103,21 @@ static void datum_utils_tests_nbits_to_target(void)
 #undef nbits_ok
 #undef nbits_bad
 
+static void datum_utils_tests_round_down_to_power_of_two(void)
+{
+    datum_test(roundDownToPowerOfTwo_64(0) == 0);
+    datum_test(roundDownToPowerOfTwo_64(1) == 1);
+    datum_test(roundDownToPowerOfTwo_64(3) == 2);
+    datum_test(roundDownToPowerOfTwo_64(4096) == 4096);
+    datum_test(roundDownToPowerOfTwo_64(UINT64_MAX) == (1ULL << 63));
+}
+
 int main(void)
 {
     datum_utils_init();
 
     datum_utils_tests_nbits_to_target();
+    datum_utils_tests_round_down_to_power_of_two();
 
     if (datum_test_failed) {
         fprintf(stderr, "%u DATUM test assertion(s) failed\n", datum_test_failed);
