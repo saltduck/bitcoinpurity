@@ -39,6 +39,7 @@
 #include <stdbool.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include "datum_stratum_dupes.h"
 #include "datum_stratum.h"
@@ -86,24 +87,26 @@ void datum_stratum_dupes_init(void *sdata_v) {
 	return;
 }
 
+// Job timestamps for the cleanup sort and search, read once per cleanup. The template
+// thread replaces job slots, and rewrites the recycled job, while stratum threads run.
+// A comparator reading the live table could see a key change part way through the sort,
+// and qsort is undefined for an inconsistent comparator; the binary search below then
+// cuts in the wrong place. qsort passes no context, so the snapshot is shared and the
+// lock serialises cleanups across stratum threads.
+static pthread_mutex_t dupes_sort_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t dupes_sort_job_tsms[MAX_STRATUM_JOBS];
+
+static uint64_t dupe_item_job_tsms(const T_DATUM_STRATUM_DUPE_ITEM *item) {
+	// No job, or a bad index, counts as oldest, so those entries sort last and prune first
+	if (item->job_index >= MAX_STRATUM_JOBS) return 0;
+	return dupes_sort_job_tsms[item->job_index];
+}
+
 int datum_stratum_dupes_cleanup_sort_compare(const void *a, const void *b) {
-	const T_DATUM_STRATUM_DUPE_ITEM *item1 = a;
-	const T_DATUM_STRATUM_DUPE_ITEM *item2 = b;
+	const uint64_t tsms1 = dupe_item_job_tsms(a);
+	const uint64_t tsms2 = dupe_item_job_tsms(b);
 	
-	if (item1 == NULL && item2 == NULL) return 0;
-	if (item1 == NULL) return 1;
-	if (item2 == NULL) return -1;
-	
-	if (item1->job_index >= MAX_STRATUM_JOBS) return 1;
-	if (item2->job_index >= MAX_STRATUM_JOBS) return -1;
-	
-	if (global_cur_stratum_jobs[item1->job_index] == NULL && global_cur_stratum_jobs[item2->job_index] == NULL) return 0;
-	if (global_cur_stratum_jobs[item1->job_index] == NULL) return 1;
-	if (global_cur_stratum_jobs[item2->job_index] == NULL) return -1;
-	
-	uint64_t tsms1 = global_cur_stratum_jobs[item1->job_index]->tsms;
-	uint64_t tsms2 = global_cur_stratum_jobs[item2->job_index]->tsms;
-	
+	// newest job first
 	if (tsms1 > tsms2) return -1;
 	if (tsms1 < tsms2) return 1;
 	return 0;
@@ -122,14 +125,8 @@ int find_first_less_than(T_DATUM_STRATUM_DUPE_ITEM *ptr, size_t max_items, uint6
 		if (mid < 0) mid = 0;
 		if (mid > (max_items-1)) mid = max_items-1;
 		
-		// more sanity
-		if (ptr[mid].job_index < 0 || ptr[mid].job_index >= MAX_STRATUM_JOBS) {
-			tsms = 0;
-		} else if (global_cur_stratum_jobs[ptr[mid].job_index] != NULL) {
-			tsms = global_cur_stratum_jobs[ptr[mid].job_index]->tsms;
-		} else {
-			tsms = 0;  // Treat NULL as the smallest possible value... we can trim NULLs
-		}
+		// Same keys the sort used
+		tsms = dupe_item_job_tsms(&ptr[mid]);
 		
 		// bsearch until we find the first entry < given
 		if (tsms < given_tsms) {
@@ -233,6 +230,14 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 	// if there are entries after it, we're good and we can prune those
 	// fix the linked list
 	
+	pthread_mutex_lock(&dupes_sort_lock);
+	pthread_rwlock_rdlock(&stratum_global_job_ptr_lock);
+	for (int j = 0; j < MAX_STRATUM_JOBS; j++) {
+		const T_DATUM_STRATUM_JOB *job = global_cur_stratum_jobs[j];
+		dupes_sort_job_tsms[j] = job ? job->tsms : 0;
+	}
+	pthread_rwlock_unlock(&stratum_global_job_ptr_lock);
+	
 	// this breaks all links. we'll need to reconstruct them!
 	qsort(dupes->ptr, dupes->max_items, sizeof(T_DATUM_STRATUM_DUPE_ITEM), datum_stratum_dupes_cleanup_sort_compare);
 
@@ -241,6 +246,7 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 
 	// Keep records through the share acceptance window, plus a 10-second margin.
 	i = find_first_less_than(dupes->ptr, dupes->max_items, current_time_millis() - ((datum_config.stratum_v1_share_stale_seconds + datum_config.bitcoind_work_update_seconds + 10) * 1000));
+	pthread_mutex_unlock(&dupes_sort_lock);
 
 	if ((i == -1) || (i == dupes->max_items-1)) {
 		// none of the items are stale...
@@ -265,16 +271,16 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 T_DATUM_STRATUM_DUPE_ITEM *datum_stratum_add_new_dupe(T_DATUM_STRATUM_DUPES *dupes, unsigned int nonce, unsigned short job_index, unsigned int ntime_val, unsigned int version_bits, unsigned char *extranonce_bin, T_DATUM_STRATUM_DUPE_ITEM *insert_after) {
 	T_DATUM_STRATUM_DUPE_ITEM *i;
 
-	// The caller makes room before it walks the list, so this is a bug rather than a
-	// full table. Refusing the entry loses one share's dupe protection; writing past
-	// the end of the array corrupts the heap.
+	// The caller makes room before it walks the list, so the table is only full here
+	// when growing it failed (the expand panics and returns) or through a bug. Refusing
+	// the entry loses one share's dupe protection; writing past the end of the array
+	// corrupts the heap.
 	if (dupes->current_items >= dupes->max_items) {
-		// Once per run, not once per share. This fires on the share path, so a bug that
-		// made it reachable would otherwise write a line per share submitted.
-		static bool reported = false;
-		if (!reported) {
-			reported = true;
-			DLOG_ERROR("Dupe table full at insert (%d/%d); dropping the entry rather than writing past it. This should not be reachable; please report it.", dupes->current_items, dupes->max_items);
+		// Once per run, not once per share. This fires on the share path, so it would
+		// otherwise write a line per share submitted. Every stratum thread can get here.
+		static atomic_bool reported = false;
+		if (!atomic_exchange_explicit(&reported, true, memory_order_relaxed)) {
+			DLOG_ERROR("Dupe table full at insert (%d/%d); dropping this share's dupe record rather than writing past the table. Expected only after the table failed to grow; otherwise please report it.", dupes->current_items, dupes->max_items);
 		}
 		return NULL;
 	}
@@ -290,8 +296,9 @@ T_DATUM_STRATUM_DUPE_ITEM *datum_stratum_add_new_dupe(T_DATUM_STRATUM_DUPES *dup
 	i->job_index = job_index;
 	i->ntime = ntime_val;
 	i->version_bits = version_bits;
-	i->extra_nonce_a = *((uint64_t *)&extranonce_bin[0]);
-	i->extra_nonce_b = *((uint32_t *)&extranonce_bin[8]);
+	// memcpy, not a cast: the submit path's extranonce buffer is a plain char array
+	memcpy(&i->extra_nonce_a, &extranonce_bin[0], sizeof(i->extra_nonce_a));
+	memcpy(&i->extra_nonce_b, &extranonce_bin[8], sizeof(i->extra_nonce_b));
 	if (!insert_after) {
 		// is a new entry
 		i->next = NULL;
@@ -320,6 +327,8 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 	unsigned short nonce_low;
 	
 	T_DATUM_STRATUM_DUPE_ITEM *i, *p = NULL;
+	uint64_t extra_nonce_a;
+	uint32_t extra_nonce_b;
 	
 	if (!t) {
 		DLOG_FATAL("Threadpool data not available?!");
@@ -347,6 +356,9 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 	// ok, there's an entry.  go through the list
 	i = dupes->index[nonce_high];
 	nonce_low = (nonce>>16) & 0xFFFF;
+	// memcpy, not a cast: the submit path's extranonce buffer is a plain char array
+	memcpy(&extra_nonce_a, &extranonce_bin[0], sizeof(extra_nonce_a));
+	memcpy(&extra_nonce_b, &extranonce_bin[8], sizeof(extra_nonce_b));
 	
 	do {
 		if (i->nonce_low > nonce_low) {
@@ -375,9 +387,9 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 					// same ntime....!
 					if (version_bits == i->version_bits) {
 						// same version bits?!?!?!?
-						if (i->extra_nonce_a == *((uint64_t *)&extranonce_bin[0])) {
+						if (i->extra_nonce_a == extra_nonce_a) {
 							// same extra nonce 1?!?!?!??!
-							if (i->extra_nonce_b == *((uint32_t *)&extranonce_bin[8])) {
+							if (i->extra_nonce_b == extra_nonce_b) {
 								// ok, this is a duplicate :(
 								return true;
 							}

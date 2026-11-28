@@ -6,11 +6,14 @@
  */
 
 #include "datum_embedded.h"
+#include "datum_stratum.h"
+#include "datum_stratum_dupes.h"
 #include "datum_utils.h"
 
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 void datum_stratum_dupes_tests(void);
@@ -114,12 +117,38 @@ static void datum_utils_tests_round_down_to_power_of_two(void)
     datum_test(roundDownToPowerOfTwo_64(UINT64_MAX) == (1ULL << 63));
 }
 
+/* The submit path hands the dupe table a plain unsigned char[12], which need not be
+ * eight-byte aligned. UBSan flags any load through a uint64_t or uint32_t cast here. */
+static void datum_dupes_tests_misaligned_extranonce(void)
+{
+    T_DATUM_STRATUM_THREADPOOL_DATA* const thread_data = calloc(1, sizeof(*thread_data));
+    if (!datum_test(thread_data != NULL)) return;
+    /* datum_config is zeroed here, so the table gets its 16-entry floor. */
+    datum_stratum_dupes_init(thread_data);
+
+    unsigned char storage[16] = {0};
+    unsigned char* const extranonce = storage + 1;
+    for (int i = 0; i < 12; ++i) extranonce[i] = (unsigned char)(i + 1);
+
+    datum_test(!datum_stratum_check_for_dupe(thread_data, 0x12345678, 1, 1000, 0, extranonce));
+    datum_test(datum_stratum_check_for_dupe(thread_data, 0x12345678, 1, 1000, 0, extranonce));
+    /* The last extranonce byte is part of the key. */
+    extranonce[11] ^= 1;
+    datum_test(!datum_stratum_check_for_dupe(thread_data, 0x12345678, 1, 1000, 0, extranonce));
+
+    T_DATUM_STRATUM_DUPES* const dupes = thread_data->dupes;
+    free(dupes->ptr);
+    free(dupes);
+    free(thread_data);
+}
+
 int main(void)
 {
     datum_utils_init();
 
     datum_utils_tests_nbits_to_target();
     datum_utils_tests_round_down_to_power_of_two();
+    datum_dupes_tests_misaligned_extranonce();
     datum_stratum_dupes_tests();
 
     if (datum_test_failed) {
