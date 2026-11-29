@@ -39,6 +39,7 @@
 #include <stdbool.h>
 #include <inttypes.h>
 #include <stdint.h>
+#include <stdatomic.h>
 
 #include "datum_stratum_dupes.h"
 #include "datum_stratum.h"
@@ -59,15 +60,26 @@ void datum_stratum_dupes_init(void *sdata_v) {
 	}
 	
 	dupes = sdata->dupes;
-	
-	dupes->ptr = calloc((datum_config.stratum_v1_max_clients_per_thread * datum_config.stratum_v1_vardiff_target_shares_min * (datum_config.stratum_v1_share_stale_seconds/60) * 16), sizeof(T_DATUM_STRATUM_DUPE_ITEM) );
+
+	// Sized once, then allocated, so the array and max_items cannot disagree.
+	//
+	// The floor is because stratum.max_clients_per_thread is range checked for an upper
+	// bound and not a lower one, and this is the product of three configured values. A zero
+	// or a negative sizes the table at nothing, and nothing is not a table that merely
+	// overflows quickly: the expand grows it by 25%, 25% of zero is zero, and the gateway
+	// takes a share it then has nowhere to put. Sixteen is also the point below which the
+	// same rounding stops the table growing at all.
+	int max_items = datum_config.stratum_v1_max_clients_per_thread * datum_config.stratum_v1_vardiff_target_shares_min * (datum_config.stratum_v1_share_stale_seconds/60) * 16;
+	if (max_items < 16) max_items = 16;
+
+	dupes->ptr = calloc(max_items, sizeof(T_DATUM_STRATUM_DUPE_ITEM) );
 	if (!dupes->ptr) {
-		DLOG_FATAL("Could not allocate RAM for dupe struct (big one, %zu bytes)", (size_t)(datum_config.stratum_v1_max_clients_per_thread * datum_config.stratum_v1_vardiff_target_shares_min * (datum_config.stratum_v1_share_stale_seconds / 60) * 16) * sizeof(T_DATUM_STRATUM_DUPE_ITEM));
+		DLOG_FATAL("Could not allocate RAM for dupe struct (big one, %zu bytes)", (size_t)max_items * sizeof(T_DATUM_STRATUM_DUPE_ITEM));
 		panic_from_thread(__LINE__);
 		return;
 	}
-	
-	dupes->max_items = (datum_config.stratum_v1_max_clients_per_thread * datum_config.stratum_v1_vardiff_target_shares_min * (datum_config.stratum_v1_share_stale_seconds/60) * 16);
+
+	dupes->max_items = max_items;
 	dupes->current_items = 0;
 	
 	DLOG_DEBUG("Initialized dupe check thread data. %"PRIu64" bytes of RAM used for %d max entries @ %p for %p", (uint64_t)dupes->max_items * (uint64_t)sizeof(T_DATUM_STRATUM_DUPE_ITEM), dupes->max_items, dupes, sdata);
@@ -75,24 +87,26 @@ void datum_stratum_dupes_init(void *sdata_v) {
 	return;
 }
 
+// Job timestamps for the cleanup sort and search, read once per cleanup. The template
+// thread replaces job slots, and rewrites the recycled job, while stratum threads run.
+// A comparator reading the live table could see a key change part way through the sort,
+// and qsort is undefined for an inconsistent comparator; the binary search below then
+// cuts in the wrong place. qsort passes no context, so the snapshot is shared and the
+// lock serialises cleanups across stratum threads.
+static pthread_mutex_t dupes_sort_lock = PTHREAD_MUTEX_INITIALIZER;
+static uint64_t dupes_sort_job_tsms[MAX_STRATUM_JOBS];
+
+static uint64_t dupe_item_job_tsms(const T_DATUM_STRATUM_DUPE_ITEM *item) {
+	// No job, or a bad index, counts as oldest, so those entries sort last and prune first
+	if (item->job_index >= MAX_STRATUM_JOBS) return 0;
+	return dupes_sort_job_tsms[item->job_index];
+}
+
 int datum_stratum_dupes_cleanup_sort_compare(const void *a, const void *b) {
-	const T_DATUM_STRATUM_DUPE_ITEM *item1 = a;
-	const T_DATUM_STRATUM_DUPE_ITEM *item2 = b;
+	const uint64_t tsms1 = dupe_item_job_tsms(a);
+	const uint64_t tsms2 = dupe_item_job_tsms(b);
 	
-	if (item1 == NULL && item2 == NULL) return 0;
-	if (item1 == NULL) return 1;
-	if (item2 == NULL) return -1;
-	
-	if (item1->job_index >= MAX_STRATUM_JOBS) return 1;
-	if (item2->job_index >= MAX_STRATUM_JOBS) return -1;
-	
-	if (global_cur_stratum_jobs[item1->job_index] == NULL && global_cur_stratum_jobs[item2->job_index] == NULL) return 0;
-	if (global_cur_stratum_jobs[item1->job_index] == NULL) return 1;
-	if (global_cur_stratum_jobs[item2->job_index] == NULL) return -1;
-	
-	uint64_t tsms1 = global_cur_stratum_jobs[item1->job_index]->tsms;
-	uint64_t tsms2 = global_cur_stratum_jobs[item2->job_index]->tsms;
-	
+	// newest job first
 	if (tsms1 > tsms2) return -1;
 	if (tsms1 < tsms2) return 1;
 	return 0;
@@ -111,14 +125,8 @@ int find_first_less_than(T_DATUM_STRATUM_DUPE_ITEM *ptr, size_t max_items, uint6
 		if (mid < 0) mid = 0;
 		if (mid > (max_items-1)) mid = max_items-1;
 		
-		// more sanity
-		if (ptr[mid].job_index < 0 || ptr[mid].job_index >= MAX_STRATUM_JOBS) {
-			tsms = 0;
-		} else if (global_cur_stratum_jobs[ptr[mid].job_index] != NULL) {
-			tsms = global_cur_stratum_jobs[ptr[mid].job_index]->tsms;
-		} else {
-			tsms = 0;  // Treat NULL as the smallest possible value... we can trim NULLs
-		}
+		// Same keys the sort used
+		tsms = dupe_item_job_tsms(&ptr[mid]);
 		
 		// bsearch until we find the first entry < given
 		if (tsms < given_tsms) {
@@ -206,6 +214,12 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 	if (full_wipe) {
 		// we're just cleaning up after a new block or whatever
 		memset(dupes->ptr, 0, sizeof(T_DATUM_STRATUM_DUPE_ITEM) * dupes->max_items);
+		// The buckets have to go with the items they point at. Leaving them meant every
+		// bucket still named a slot that had just been zeroed and was about to be handed
+		// out again to a new entry, so the first share on such a bucket could link a slot
+		// to itself and the next walk of that chain would never terminate. Nothing calls
+		// this with full_wipe today, which is the only reason that has not been seen.
+		memset(dupes->index, 0, sizeof(dupes->index));
 		dupes->current_items = 0;
 		return;
 	}
@@ -216,15 +230,24 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 	// if there are entries after it, we're good and we can prune those
 	// fix the linked list
 	
+	pthread_mutex_lock(&dupes_sort_lock);
+	pthread_rwlock_rdlock(&stratum_global_job_ptr_lock);
+	for (int j = 0; j < MAX_STRATUM_JOBS; j++) {
+		const T_DATUM_STRATUM_JOB *job = global_cur_stratum_jobs[j];
+		dupes_sort_job_tsms[j] = job ? job->tsms : 0;
+	}
+	pthread_rwlock_unlock(&stratum_global_job_ptr_lock);
+	
 	// this breaks all links. we'll need to reconstruct them!
 	qsort(dupes->ptr, dupes->max_items, sizeof(T_DATUM_STRATUM_DUPE_ITEM), datum_stratum_dupes_cleanup_sort_compare);
-	
+
 	// links all broken, so wipe out the starting table
 	memset(dupes->index, 0, sizeof(T_DATUM_STRATUM_DUPE_ITEM *) * 65536);
-	
-	// find the first stale index
-	i = find_first_less_than(dupes->ptr, dupes->max_items, current_time_millis() - (datum_config.stratum_v1_share_stale_seconds*1000));
-	
+
+	// Keep records through the share acceptance window, plus a 10-second margin.
+	i = find_first_less_than(dupes->ptr, dupes->max_items, current_time_millis() - ((datum_config.stratum_v1_share_stale_seconds + datum_config.bitcoind_work_update_seconds + 10) * 1000));
+	pthread_mutex_unlock(&dupes_sort_lock);
+
 	if ((i == -1) || (i == dupes->max_items-1)) {
 		// none of the items are stale...
 		datum_stratum_dupes_expand(dupes);
@@ -247,7 +270,21 @@ void datum_stratum_dupes_cleanup(T_DATUM_STRATUM_DUPES *dupes, bool full_wipe) {
 
 T_DATUM_STRATUM_DUPE_ITEM *datum_stratum_add_new_dupe(T_DATUM_STRATUM_DUPES *dupes, unsigned int nonce, unsigned short job_index, unsigned int ntime_val, unsigned int version_bits, unsigned char *extranonce_bin, T_DATUM_STRATUM_DUPE_ITEM *insert_after) {
 	T_DATUM_STRATUM_DUPE_ITEM *i;
-	
+
+	// The caller makes room before it walks the list, so the table is only full here
+	// when growing it failed (the expand panics and returns) or through a bug. Refusing
+	// the entry loses one share's dupe protection; writing past the end of the array
+	// corrupts the heap.
+	if (dupes->current_items >= dupes->max_items) {
+		// Once per run, not once per share. This fires on the share path, so it would
+		// otherwise write a line per share submitted. Every stratum thread can get here.
+		static atomic_bool reported = false;
+		if (!atomic_exchange_explicit(&reported, true, memory_order_relaxed)) {
+			DLOG_ERROR("Dupe table full at insert (%d/%d); dropping this share's dupe record rather than writing past the table. Expected only after the table failed to grow; otherwise please report it.", dupes->current_items, dupes->max_items);
+		}
+		return NULL;
+	}
+
 	i = &dupes->ptr[dupes->current_items];
 	if (!i) {
 		DLOG_FATAL("Could not add entry to dupe table!");
@@ -259,8 +296,9 @@ T_DATUM_STRATUM_DUPE_ITEM *datum_stratum_add_new_dupe(T_DATUM_STRATUM_DUPES *dup
 	i->job_index = job_index;
 	i->ntime = ntime_val;
 	i->version_bits = version_bits;
-	i->extra_nonce_a = *((uint64_t *)&extranonce_bin[0]);
-	i->extra_nonce_b = *((uint32_t *)&extranonce_bin[8]);
+	// memcpy, not a cast: the submit path's extranonce buffer is a plain char array
+	memcpy(&i->extra_nonce_a, &extranonce_bin[0], sizeof(i->extra_nonce_a));
+	memcpy(&i->extra_nonce_b, &extranonce_bin[8], sizeof(i->extra_nonce_b));
 	if (!insert_after) {
 		// is a new entry
 		i->next = NULL;
@@ -269,11 +307,14 @@ T_DATUM_STRATUM_DUPE_ITEM *datum_stratum_add_new_dupe(T_DATUM_STRATUM_DUPES *dup
 		insert_after->next = i;
 	}
 	dupes->current_items++;
-	
-	if (dupes->current_items >= dupes->max_items) {
-		datum_stratum_dupes_cleanup(dupes, false);
-	}
-	
+
+	// The cleanup that used to be here ran between taking this pointer and returning it,
+	// and both of the things it can do invalidate it: the sort moves every item, and the
+	// expand reallocates the array. The caller stores what it gets back into the bucket
+	// index, so the index ended up holding a pointer into the freed array and the next
+	// share on that nonce read it. It has moved to the top of datum_stratum_check_for_dupe,
+	// which is the only place there is no insertion point to invalidate.
+
 	return i;
 }
 
@@ -286,6 +327,8 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 	unsigned short nonce_low;
 	
 	T_DATUM_STRATUM_DUPE_ITEM *i, *p = NULL;
+	uint64_t extra_nonce_a;
+	uint32_t extra_nonce_b;
 	
 	if (!t) {
 		DLOG_FATAL("Threadpool data not available?!");
@@ -294,7 +337,14 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 	}
 	
 	dupes = t->dupes;
-	
+
+	// Make room before reading anything out of the table. Everything below this line
+	// either holds a pointer into the array or an insertion point in a bucket, and a
+	// cleanup invalidates both, so this is the last moment it can safely run.
+	if (dupes->current_items >= dupes->max_items) {
+		datum_stratum_dupes_cleanup(dupes, false);
+	}
+
 	if (dupes->index[nonce_high] == NULL) {
 		// first nonce of its kind!
 		// not a duplicate
@@ -306,6 +356,9 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 	// ok, there's an entry.  go through the list
 	i = dupes->index[nonce_high];
 	nonce_low = (nonce>>16) & 0xFFFF;
+	// memcpy, not a cast: the submit path's extranonce buffer is a plain char array
+	memcpy(&extra_nonce_a, &extranonce_bin[0], sizeof(extra_nonce_a));
+	memcpy(&extra_nonce_b, &extranonce_bin[8], sizeof(extra_nonce_b));
 	
 	do {
 		if (i->nonce_low > nonce_low) {
@@ -316,6 +369,8 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 			} else {
 				// we need to replace the first item in a list, so... let's make a new entry
 				p = datum_stratum_add_new_dupe(dupes, nonce, job_index, ntime_val, version_bits, extranonce_bin, NULL);
+				// A refused entry leaves the bucket as it was rather than unlinking it
+				if (!p) return false;
 				dupes->index[nonce_high] = p;
 				p->next = i;
 			}
@@ -332,9 +387,9 @@ bool datum_stratum_check_for_dupe(T_DATUM_STRATUM_THREADPOOL_DATA *t, unsigned i
 					// same ntime....!
 					if (version_bits == i->version_bits) {
 						// same version bits?!?!?!?
-						if (i->extra_nonce_a == *((uint64_t *)&extranonce_bin[0])) {
+						if (i->extra_nonce_a == extra_nonce_a) {
 							// same extra nonce 1?!?!?!??!
-							if (i->extra_nonce_b == *((uint32_t *)&extranonce_bin[8])) {
+							if (i->extra_nonce_b == extra_nonce_b) {
 								// ok, this is a duplicate :(
 								return true;
 							}

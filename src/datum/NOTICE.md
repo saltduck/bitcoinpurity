@@ -26,15 +26,32 @@ Modified upstream-derived files:
 - `datum_sockets.c`, `datum_sockets.h`
 - `datum_stratum.c`, `datum_stratum.h`, `datum_stratum_dupes.c`
 - `datum_submitblock.c`, `datum_submitblock.h`
-- `datum_utils.c`
+- `datum_utils.c`, `datum_utils.h`
 
 Copied without source changes:
 
 - `datum_blocktemplates.h`
 - `datum_jsonrpc.c`, `datum_jsonrpc.h`
-- `datum_stratum_dupes.h`, `datum_utils.h`
+- `datum_stratum_dupes.h`
 - `thirdparty_base58.c`, `thirdparty_base58.h`
 - `thirdparty_segwit_addr.c`, `thirdparty_segwit_addr.h`
+
+Later upstream fixes backported onto the baseline, adapted where the
+surrounding code differs:
+
+- `f9cf9e6` stratum: keep the dupe index valid across a table cleanup
+- `8eeff9e` stratum: keep dupe records through the share acceptance window
+- `12f056f` stratum: reject submits for never-generated coinbase slots
+- `93691db` stratum: reject mining.submit before subscribe
+- `3192475` utils: check nbits validity
+- `4c323f6` utils: guard roundDownToPowerOfTwo_64 against zero
+
+Tests:
+
+- `test/datum_stratum_dupes_tests.c` is copied without changes from upstream
+  commit `8eeff9e`.
+- `test/test_datum.c` is Bitcoin Purity-specific; its nbits cases are taken
+  from upstream commit `53971f5`.
 
 Bitcoin Purity-specific files added in this directory:
 

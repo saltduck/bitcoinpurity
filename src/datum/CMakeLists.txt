@@ -86,3 +86,24 @@ target_link_libraries(datum_solo
     Threads::Threads
     ${DATUM_PLATFORM_LIBRARIES}
 )
+
+if(BUILD_TESTS)
+  # Standalone C tests for the upstream-derived sources. Some are ported from
+  # later upstream commits; see NOTICE.md.
+  add_executable(test_datum
+    test/test_datum.c
+    test/datum_stratum_dupes_tests.c
+  )
+  target_compile_definitions(test_datum PRIVATE
+    DATUM_EMBEDDED=1
+    $<$<NOT:$<PLATFORM_ID:Windows>>:_GNU_SOURCE>
+  )
+  if(MSVC)
+    target_compile_options(test_datum PRIVATE
+      $<$<COMPILE_LANGUAGE:C>:/experimental:c11atomics>
+      $<$<COMPILE_LANGUAGE:C>:/Zc:preprocessor>
+    )
+  endif()
+  target_link_libraries(test_datum PRIVATE datum_solo)
+  add_test(NAME datum_c_tests COMMAND test_datum)
+endif()

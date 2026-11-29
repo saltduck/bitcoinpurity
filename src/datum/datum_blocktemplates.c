@@ -253,7 +253,10 @@ T_DATUM_TEMPLATE_DATA *datum_gbt_parser(json_t *gbt) {
 		tdata->bits_bin[3-i] = hex2bin_uchar(&tdata->bits[i<<1]);
 	}
 	tdata->bits_uint = upk_u32le(tdata->bits_bin, 0);
-	nbits_to_target(tdata->bits_uint, tdata->block_target);
+	if (!nbits_to_target(tdata->bits_uint, tdata->block_target)) {
+		DLOG_ERROR("Invalid bits from GBT JSON (%s)", tdata->bits);
+		return NULL;
+	}
 	
 	// store binary default witness commitment
 	j = strlen(tdata->default_witness_commitment);
@@ -467,7 +470,10 @@ void *datum_gateway_template_thread(void *args) {
 				t = datum_gbt_parser(res_val);
 
 				if (!t) {
+					// The parser logged the specific cause; surface the failure in node status
 					work_period_start_ms = monotonic_time_millis();
+					datum_blocktemplates_error = "Could not parse GBT result!";
+					datum_embedded_record_template_result(false, datum_blocktemplates_error);
 				} else {
 					datum_blocktemplates_error = NULL;
 					datum_embedded_record_template_result(true, NULL);
