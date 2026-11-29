@@ -28,6 +28,30 @@ rescan or reindex is needed; rebuild and restart.
 Not included: #35665, #36025, #36076, #36113, #36168, #36012, #36329,
 #36261, #36591, #35516 and #36384.
 
+## DATUM Gateway upstream fix backports
+
+Six DATUM Gateway fixes merged after the `dbc3b14` baseline (up to
+v0.5.1beta) apply to the embedded solo subsystem and are backported: the dupe
+table no longer stores a pointer invalidated by its own cleanup (`f9cf9e6`)
+and keeps records through the share acceptance window (`8eeff9e`);
+`mining.submit` before `mining.subscribe` returns `not-subscribed`
+(`93691db`); GBT nbits are validated (`3192475`); and
+`roundDownToPowerOfTwo_64(0)` is defined (`4c323f6`). The empty coinbase slot
+check (`12f056f`) is defensive here, as solo jobs copy slot 0 into every slot.
+Pool, Prime, API, queue and logger fixes do not apply.
+
+Purity follow-ups in the same code: `not-subscribed` rejects are logged and
+counted as rejected shares, and are checked after the submit rate limit;
+rate-limited submits now return error code 20 instead of 25, which Stratum
+reserves for "not subscribed"; a template that fails to parse sets
+`getdatuminfo` status to `Error` with `last_template_error`; dupe records read
+the extranonce with `memcpy` instead of misaligned casts; and the dupe cleanup
+sorts on one snapshot of job times instead of the live job table.
+
+Rebuild and restart; no configuration or data change. Miners must subscribe
+before submitting, as standard firmware does. `test_datum` covers the dupe
+table, nbits and rounding.
+
 ## Default RPC binding without IPv6 (TASK-20261116-0125-01)
 
 Since #44 a node on a host without the IPv6 address family does not start with
