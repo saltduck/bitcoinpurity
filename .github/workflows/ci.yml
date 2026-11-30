@@ -286,13 +286,21 @@ jobs:
         run: |
           "CMAKE_POLICY_VERSION_MINIMUM=3.5" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
+      # A self-hosted runner keeps C:/vcpkg/downloads and the vcpkg binary
+      # archives on its disk between jobs, so the GitHub caches add nothing
+      # there. Uploading them can also fail a job whose steps all passed: on
+      # the Buildkite Windows agent the save of a 450 MB tools archive sent no
+      # bytes until the post action hit its deadline, and continue-on-error
+      # does not cover post steps. Skip every cache step on such a runner.
       - name: vcpkg tools cache
+        if: ${{ runner.environment != 'self-hosted' }}
         uses: actions/cache@v5
         with:
           path: C:/vcpkg/downloads/tools
           key: ${{ github.job }}-vcpkg-tools
 
       - name: Restore vcpkg binary cache
+        if: ${{ runner.environment != 'self-hosted' }}
         uses: actions/cache/restore@v5
         id: vcpkg-binary-cache
         with:
@@ -307,7 +315,7 @@ jobs:
 
       - name: Save vcpkg binary cache
         uses: actions/cache/save@v5
-        if: github.event_name != 'pull_request' && steps.vcpkg-binary-cache.outputs.cache-hit != 'true' && matrix.job-type == 'standard'
+        if: github.event_name != 'pull_request' && runner.environment != 'self-hosted' && steps.vcpkg-binary-cache.outputs.cache-hit != 'true' && matrix.job-type == 'standard'
         with:
           path: ~/AppData/Local/vcpkg/archives
           key: ${{ github.job }}-vcpkg-binary-${{ hashFiles('cmake_version', 'msbuild_version', 'toolset_version', 'vcpkg.json', 'depends/vcpkg-triplets/*.cmake') }}
@@ -748,24 +756,16 @@ jobs:
           choco install msys2 --version 20260927.0.0 --yes --no-progress
           C:/tools/msys64/usr/bin/bash -lc "pacman -Sy --noconfirm mingw-w64-x86_64-librsvg"
           "C:\tools\msys64\mingw64\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
-      # A self-hosted runner that kept the vcpkg binary archives of an earlier
-      # job on its disk restores the packages from them, so the cache has
-      # nothing to add there. Its post step can also fail a job whose steps
+      # A self-hosted runner keeps the vcpkg downloads, the vcpkg binary
+      # archives and the Cargo registry on its disk between jobs, so the cache
+      # has nothing to add there. Its post step can also fail a job whose steps
       # all passed: on the Buildkite Windows agent the upload of the 750 MB
-      # archive sent no bytes until the post action hit its deadline. Skip the
-      # cache on such a runner. Hosted agents start without the archives (some
-      # report themselves as self-hosted) and keep using the cache.
-      - name: Check for local vcpkg binary archives
-        id: local-vcpkg
-        if: ${{ runner.environment == 'self-hosted' }}
-        shell: pwsh
-        run: |
-          $dir = Join-Path $env:LOCALAPPDATA 'vcpkg/archives'
-          $found = (Test-Path $dir) -and [bool](Get-ChildItem $dir -Recurse -File -Filter *.zip -ErrorAction SilentlyContinue | Select-Object -First 1)
-          Write-Host "vcpkg binary archives in ${dir}: $found"
-          "archives=$($found.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+      # archive sent no bytes until the post action hit its deadline, and
+      # continue-on-error does not cover post steps. Skip the cache on such a
+      # runner whether or not the archives are on its disk yet: after they
+      # were removed, the upload at the end of the job fails the same way.
       - uses: actions/cache@v5
-        if: ${{ steps.local-vcpkg.outputs.archives != 'true' }}
+        if: ${{ runner.environment != 'self-hosted' }}
         with:
           path: |
             C:/vcpkg/downloads
