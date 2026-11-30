@@ -226,9 +226,13 @@ util::Result<void> MoveDatabase(std::unique_ptr<WalletDatabase>& db, const fs::p
     for (const fs::path& file : files) {
         const fs::path leftover{dst_path / fs::path{file.filename()}};
         if (leftover == dst_file) continue; // Replaced atomically by the rename below
-        if (fs::symlink_status(leftover, ec).type() != fs::file_type::not_found) {
-            return util::Error{strprintf(_("Error: Unable to move the wallet db, unexpected file %s found at the destination. Move it elsewhere and try again."), fs::PathToString(leftover))};
+        const fs::file_type type{fs::symlink_status(leftover, ec).type()};
+        if (type == fs::file_type::not_found) continue;
+        if (ec) {
+            // The path could not be checked, so it is unknown whether a file is there
+            return util::Error{strprintf(_("Error: Unable to move the wallet db, %s could not be checked: %s."), fs::PathToString(leftover), ec.message())};
         }
+        return util::Error{strprintf(_("Error: Unable to move the wallet db, unexpected file %s found at the destination. Move it elsewhere and try again."), fs::PathToString(leftover))};
     }
 
     try {

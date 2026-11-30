@@ -4811,9 +4811,9 @@ util::Result<MigrationResult> MigrateLegacyToDescriptor(std::shared_ptr<CWallet>
     }
 
     if (sqlite_migration_failed) {
-        const bilingual_str sqlite_error{error};
-        if (was_loaded) {
-            reload_wallet(local_wallet);
+        bilingual_str sqlite_error{error};
+        if (was_loaded && !reload_wallet(local_wallet)) {
+            sqlite_error += Untranslated("\n") + strprintf(_("The wallet was unloaded for the migration and could not be loaded again: %s"), error);
         }
         return util::Error{sqlite_error};
     }
@@ -4903,18 +4903,24 @@ util::Result<MigrationResult> MigrateLegacyToDescriptor(std::shared_ptr<CWallet>
             }
         }
 
-        // First, delete the db files we have created throughout this process and nothing else
+        // First, delete the db files we have created throughout this process and nothing else.
+        // Errors are logged rather than thrown, so the backup below is always restored.
         for (const fs::path& file : wallet_files_to_remove) {
-            fs::remove(file);
+            std::error_code ec;
+            fs::remove(file, ec);
+            if (ec) LogWarning("Failed migration cleanup: Unable to remove %s: %s", fs::PathToString(file), ec.message());
         }
 
         // Second, delete the created wallet directories and nothing else. They must be empty at this point.
         for (const fs::path& dir : wallet_empty_dirs_to_remove) {
-            if (Assume(fs::is_empty(dir))) {
-                fs::remove(dir);
-            } else {
+            std::error_code ec;
+            const bool is_empty{fs::is_empty(dir, ec)};
+            if (!ec && Assume(is_empty)) {
+                fs::remove(dir, ec);
+            } else if (!ec) {
                 LogInfo("Failed migration cleanup: Directory %s is not empty; leaving it alone\n", fs::PathToString(dir));
             }
+            if (ec) LogWarning("Failed migration cleanup: Unable to remove directory %s: %s", fs::PathToString(dir), ec.message());
         }
 
         // Restore the backup
