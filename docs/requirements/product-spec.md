@@ -219,7 +219,9 @@ With `datumauth=0`, Stratum accepts connections only from loopback, private and
 link-local source addresses (including IPv4-mapped IPv6 forms), whatever the
 listen address. Failed authentication is tracked per IPv4 address and per IPv6
 /64 in a 1024-entry table that never evicts a source in active cooldown; while
-every entry is in cooldown, authentication from new sources is refused. The
+every entry is in cooldown, sources without an entry share an allowance of
+authorization attempts (64 at once, 8 per second), and each of their
+unauthorized connections gets one attempt. The
 payout address must produce an output script that RDTS accepts in a coinbase
 (at most 34 bytes) and must not be an unknown witness version; startup and hot
 reload reject other addresses.

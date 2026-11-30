@@ -137,6 +137,19 @@ upstream protocol are unchanged.
   keeps accepting connections however many it has served.
 - Configuration options, RPC fields and the upstream protocol are unchanged.
 
+## DATUM authorization while the tracking table is full
+
+- While every entry of the authentication tracking table is in cooldown, a
+  source without an entry is not in cooldown and can connect.
+- The authorization attempts of all sources without an entry share one
+  allowance: 64 attempts at once, refilled at 8 per second. An attempt uses
+  one unit whatever the credentials are, and is refused when none is left.
+- A connection of such a source gets one attempt: if it fails, the connection
+  is closed, unless it is already authorized. The miner can connect again.
+- Sources in cooldown keep their entries and stay refused. A source gets an
+  entry again as soon as one is free.
+- Configuration options, RPC fields and the Stratum protocol are unchanged.
+
 ## Conservative catch-up end
 
 Catch-up should end only once the node's view of its qualifying peers has
@@ -527,9 +540,9 @@ precedence chain.
 - Authentication must complete within 10 seconds by default.
 - A Stratum JSON line is bounded to 16 KiB.
 - Failed authentication is tracked per IPv4 address and per IPv6 /64 and
-  causes disconnect/cooldown. The tracking table holds 1024 sources, never
-  evicts a source in active cooldown, and refuses authentication from new
-  sources while every entry is in cooldown.
+  causes disconnect/cooldown. The tracking table holds 1024 sources and never
+  evicts a source in active cooldown. "DATUM authorization while the tracking
+  table is full" below covers sources without an entry.
 - Share submissions are rate-limited per client/IP without penalizing normal
   ASIC operation.
 - Threads, queues, input/output buffers, clients, per-IP clients, and share

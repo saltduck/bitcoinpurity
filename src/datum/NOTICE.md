@@ -51,7 +51,8 @@ Tests:
 - `test/datum_stratum_dupes_tests.c` is copied without changes from upstream
   commit `8eeff9e`.
 - `test/test_datum.c` is Bitcoin Purity-specific; its nbits cases are taken
-  from upstream commit `53971f5`.
+  from upstream commit `53971f5`. It also covers the authorization tracking in
+  `datum_stratum.c`, which is a local modification.
 
 Bitcoin Purity-specific files added in this directory:
 
