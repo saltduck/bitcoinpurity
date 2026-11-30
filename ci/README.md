@@ -69,6 +69,17 @@ To configure the primary repository, follow these steps:
    1. docker/setup-buildx-action@\*
    1. actions/github-script@\*
 
+### Workflow conventions
+
+`test/lint/lint-github-actions.py` checks the files in `.github`:
+
+- Actions of other repositories are referenced by a full commit hash, followed
+  by a comment that names the version, for example
+  `actions/checkout@<hash> # v6.1.0`. To update one, replace the hash and the
+  comment together.
+- A workflow sets its top-level `permissions` without write access. A job that
+  needs more, such as the job that creates a release, asks for it itself.
+
 ### Forked repositories
 
 When used in a fork the CI will run on GitHub's free hosted runners by default.

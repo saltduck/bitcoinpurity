@@ -22,6 +22,10 @@ on:
 # run on full-ci pull requests with more than one commit.
 # The heavy jobs reuse the steps of their light counterparts via YAML anchors.
 
+# Jobs only read the repository.
+permissions:
+  contents: read
+
 env:
   CI_FAILFAST_TEST_LEAVE_DANGLING: 1  # GHA does not care about dangling processes and setting this variable avoids killing the CI script itself on error
 
@@ -32,7 +36,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - name: Install dependencies
         run: |
           sudo apt-get update
@@ -58,7 +62,7 @@ jobs:
     env:
       MAX_COUNT: 6
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -124,7 +128,7 @@ jobs:
 
     steps: &macos-native-steps
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Clang version
         run: |
@@ -175,7 +179,7 @@ jobs:
 
       - name: Restore Ccache cache
         id: ccache-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ env.CCACHE_DIR }}
           key: ${{ github.job }}-${{ matrix.job-type }}-ccache-${{ github.run_id }}
@@ -191,7 +195,7 @@ jobs:
           FILE_ENV: ${{ matrix.file-env }}
 
       - name: Save Ccache cache
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: github.event_name != 'pull_request' && steps.ccache-cache.outputs.cache-hit != 'true'
         with:
           path: ${{ env.CCACHE_DIR }}
@@ -240,7 +244,7 @@ jobs:
 
     steps: &win64-native-steps
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Set up VS Developer Prompt
         shell: pwsh -Command "$PSVersionTable; $PSNativeCommandUseErrorActionPreference = $true; $ErrorActionPreference = 'Stop'; & '{0}'"
@@ -294,14 +298,14 @@ jobs:
       # does not cover post steps. Skip every cache step on such a runner.
       - name: vcpkg tools cache
         if: ${{ runner.environment != 'self-hosted' }}
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: C:/vcpkg/downloads/tools
           key: ${{ github.job }}-vcpkg-tools
 
       - name: Restore vcpkg binary cache
         if: ${{ runner.environment != 'self-hosted' }}
-        uses: actions/cache/restore@v5
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         id: vcpkg-binary-cache
         with:
           path: ~/AppData/Local/vcpkg/archives
@@ -314,7 +318,7 @@ jobs:
           cmake -B build --preset vs2022-static -DBUILD_SV2=OFF "-DVCPKG_OVERLAY_TRIPLETS=$env:GITHUB_WORKSPACE/depends/vcpkg-triplets" -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_INSTALLATION_ROOT\scripts\buildsystems\vcpkg.cmake" -DVCPKG_INSTALL_OPTIONS="--clean-after-build" -D RDTS_CONSENT=RUNTIME_CHECK ${{ matrix.generate-options }}
 
       - name: Save vcpkg binary cache
-        uses: actions/cache/save@v5
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: github.event_name != 'pull_request' && runner.environment != 'self-hosted' && steps.vcpkg-binary-cache.outputs.cache-hit != 'true' && matrix.job-type == 'standard'
         with:
           path: ~/AppData/Local/vcpkg/archives
@@ -467,7 +471,7 @@ jobs:
 
     steps: &ci-matrix-steps
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 
       - name: Configure environment
         uses: ./.github/actions/configure-environment
@@ -592,7 +596,7 @@ jobs:
       CONTAINER_NAME: "bitcoin-linter"
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           fetch-depth: 0
 
@@ -638,7 +642,7 @@ jobs:
       RUSTUP_TOOLCHAIN: 1.96.0
       QT_QPA_PLATFORM: offscreen
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install Linux dependencies
         if: runner.os == 'Linux'
         run: |
@@ -675,7 +679,7 @@ jobs:
           "$rust_bin/cargo" --version
           printf '%s\n' "$rust_bin" >> "$GITHUB_PATH"
           printf 'CARGO_HOME=%s/.ci-cargo\n' "$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: runner.os == 'Linux'
         with:
           path: |
@@ -684,7 +688,7 @@ jobs:
           key: sv2-cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/sv2/Cargo.lock') }}
       - name: Cache macOS Cargo dependencies
         if: runner.os == 'macOS'
-        uses: actions/cache@v5
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: |
             .ci-cargo/registry
@@ -718,7 +722,7 @@ jobs:
           cmake -S . -B build-off -G Ninja -DWITH_MULTIPROCESS=OFF -DCMAKE_BUILD_TYPE=Release -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DBUILD_GUI=ON -DBUILD_TESTS=OFF -DWITH_BDB=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF -DWERROR=OFF -DSV2_CARGO=/nonexistent/cargo -DSV2_RUSTC=/nonexistent/rustc
           cmake --build build-off --target bitcoind bitcoin-qt -j 3
           if grep -q 'cargo.*build.*locked' build-off/build.ninja; then exit 1; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: sv2-${{ runner.os }}-${{ runner.arch }}-logs
@@ -736,7 +740,7 @@ jobs:
       CMAKE_POLICY_VERSION_MINIMUM: "3.5"
       QT_QPA_PLATFORM: minimal
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Set MSVC environment
         shell: pwsh
         run: |
@@ -764,7 +768,7 @@ jobs:
       # continue-on-error does not cover post steps. Skip the cache on such a
       # runner whether or not the archives are on its disk yet: after they
       # were removed, the upload at the end of the job fails the same way.
-      - uses: actions/cache@v5
+      - uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         if: ${{ runner.environment != 'self-hosted' }}
         with:
           path: |
@@ -822,7 +826,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install rustup if missing
         if: runner.os != 'Windows'
         run: |

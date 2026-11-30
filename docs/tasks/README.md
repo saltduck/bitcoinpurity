@@ -89,6 +89,8 @@ numbers.
 
 - [TASK-20261130-0404-04: DATUM authorization while the tracking table is full](TASK-20261130-0404-04.md)
 
+- [TASK-20261130-0404-05: GitHub Actions workflow conventions](TASK-20261130-0404-05.md)
+
 - [TASK-20261116-0125-01: Default RPC binding without IPv6](TASK-20261116-0125-01.md)
 
 ## Purity Signet

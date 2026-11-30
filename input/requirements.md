@@ -137,6 +137,19 @@ upstream protocol are unchanged.
   keeps accepting connections however many it has served.
 - Configuration options, RPC fields and the upstream protocol are unchanged.
 
+## GitHub Actions workflow conventions
+
+- Workflows reference actions of other repositories by a full commit hash,
+  with a comment that names the version.
+- Workflows set their top-level token permissions without write access. In the
+  release workflow only the publishing job has `contents: write`.
+- The publishing job of the release workflow runs in the `release`
+  environment, so that the environment's protection rules and secrets apply to
+  signing the manifest and creating the release.
+- A lint check enforces the first two points.
+- Build steps, triggers, runners, caches and the published files are
+  unchanged.
+
 ## DATUM authorization while the tracking table is full
 
 - While every entry of the authentication tracking table is in cooldown, a
