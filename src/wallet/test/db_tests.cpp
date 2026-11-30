@@ -430,9 +430,9 @@ BOOST_AUTO_TEST_CASE(move_database)
     const fs::path locked_dst{m_path_root / "locked_dst"};
     fs::create_directories(locked_dst);
     fs::permissions(locked_dst, fs::perms::owner_read | fs::perms::owner_write);
+    // Check the returned type rather than ec: libstdc++ also sets ec when the path is merely not found
     std::error_code ec;
-    (void)fs::symlink_status(locked_dst / "probe", ec);
-    if (ec) { // Not enforced when running as root
+    if (fs::symlink_status(locked_dst / "probe", ec).type() != fs::file_type::not_found) { // Not enforced when running as root
         db = make_db(m_path_root / "src3");
         const auto locked_res{MoveDatabase(db, locked_dst, opts)};
         BOOST_REQUIRE(!locked_res);
