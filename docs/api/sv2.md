@@ -36,7 +36,7 @@ startup with `Unable to start HTTP server. See debug log for details.`
 | sv2pool / sv2jds | Required host:port endpoints |
 | sv2poolkey / sv2jdskey | Required 32-byte hex or SRI Base58 authority public keys |
 | sv2identity | Required upstream account; excluded from status/log arguments |
-| sv2auth | 0; require local credentials when enabled |
+| sv2auth | 0; require local credentials when enabled. When 0, only loopback, private and link-local sources may connect |
 | sv2user / sv2password | Local username and password; user.worker is accepted |
 | sv2maxclients / sv2maxperip | 32 / 4; bounded to 4096 total |
 

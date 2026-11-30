@@ -42,7 +42,7 @@ void SetupSv2Args(ArgsManager& args)
     args.AddArg("-sv2pooltag=<text>","Fixed pool coinbase tag (default: empty; combined encoded tags at most 59 UTF-8 bytes)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2minertag=<text>","Fixed miner coinbase tag (default: empty)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2jobinterval=<seconds>","Periodic job refresh interval in seconds (default: 30, range: 30-60); new chain tips update immediately",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
-    args.AddArg("-sv2auth","Require local miner authentication (default: 0)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
+    args.AddArg("-sv2auth","Require local miner authentication. When 0, only loopback, private and link-local sources may connect (default: 0)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2user=<user>","Local miner username; user.worker is also accepted",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
     args.AddArg("-sv2password=<password>","Local miner password",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
     args.AddArg("-sv2maxclients=<n>","Maximum miner connections (default: 32, maximum: 4096)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);

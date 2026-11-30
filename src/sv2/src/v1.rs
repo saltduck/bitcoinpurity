@@ -87,6 +87,22 @@ impl AuthFailures {
         }
     }
 }
+// Loopback, private and link-local sources, including IPv4-mapped IPv6. Mirrors
+// the DATUM listener.
+fn is_local_source(ip: IpAddr) -> bool {
+    let v4 = |a: std::net::Ipv4Addr| a.is_loopback() || a.is_private() || a.is_link_local();
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => match a.to_ipv4_mapped() {
+            Some(mapped) => v4(mapped),
+            None => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80,
+        },
+    }
+}
+// Without authentication the listener serves only local networks.
+fn source_allowed(auth: bool, ip: IpAddr) -> bool {
+    auth || is_local_source(ip)
+}
 // Compare secrets without an early exit on the first differing byte.
 fn secret_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -141,6 +157,7 @@ pub(crate) async fn serve(
                         continue;
                     }
                 };
+                if !source_allowed(cfg.auth, address.ip()) {drop(socket);continue;}
                 let count:usize=counts.lock().unwrap_or_else(|p|p.into_inner()).values().sum();
                 let per_ip=*counts.lock().unwrap_or_else(|p|p.into_inner()).get(&address.ip()).unwrap_or(&0);
                 if count>=cfg.max_clients || per_ip>=cfg.max_per_ip || serial>=u32::MAX as u64 {drop(socket);continue;}
@@ -356,6 +373,22 @@ mod tests {
         assert!(line.contains("Upstream work unavailable"), "{line}");
         shared.stop.store(true, Ordering::Release);
         timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+    }
+    #[test]
+    fn sources_without_authentication_are_local_only() {
+        for local in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.10", "169.254.3.4",
+            "::1", "fc00::1", "fd12:3456::1", "fe80::1", "::ffff:192.168.1.10", "::ffff:127.0.0.1"] {
+            let ip: IpAddr = local.parse().unwrap();
+            assert!(is_local_source(ip), "{local}");
+            assert!(source_allowed(false, ip), "{local}");
+        }
+        for remote in ["8.8.8.8", "172.15.255.255", "172.32.0.1", "192.169.0.1", "100.64.0.1", "0.0.0.0",
+            "2001:db8::1", "fec0::1", "::ffff:8.8.8.8", "::"] {
+            let ip: IpAddr = remote.parse().unwrap();
+            assert!(!is_local_source(ip), "{remote}");
+            assert!(!source_allowed(false, ip), "{remote}");
+            assert!(source_allowed(true, ip), "{remote}");
+        }
     }
     #[test]
     fn secret_comparison_requires_exact_match() {

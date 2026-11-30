@@ -114,6 +114,14 @@ longer chain.
 Add failing regression tests first (H-1 lagging-node race, synced parking with
 warning, restart protection, peer-agreement exit, AddrMan gossip-only claims).
 
+## SV2 miner sources without authentication
+
+With `sv2auth=0`, the embedded SV2 gateway accepts Stratum V1 connections only
+from loopback, private (IPv4 RFC 1918, IPv6 `fc00::/7`) and link-local source
+addresses, including IPv4-mapped IPv6, matching `datumauth=0`. Other sources
+are closed on accept and need `sv2auth=1`. Configuration, RPC fields and the
+upstream protocol are unchanged.
+
 ## Conservative catch-up end
 
 Catch-up should end only once the node's view of its qualifying peers has
