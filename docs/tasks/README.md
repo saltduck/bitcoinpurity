@@ -85,6 +85,8 @@ numbers.
 
 - [TASK-20261130-0404-02: SV2 miner sources without authentication](TASK-20261130-0404-02.md)
 
+- [TASK-20261130-0404-03: SV2 miner connection limits](TASK-20261130-0404-03.md)
+
 - [TASK-20261116-0125-01: Default RPC binding without IPv6](TASK-20261116-0125-01.md)
 
 ## Purity Signet

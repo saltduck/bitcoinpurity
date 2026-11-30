@@ -122,6 +122,21 @@ addresses, including IPv4-mapped IPv6, matching `datumauth=0`. Other sources
 are closed on accept and need `sv2auth=1`. Configuration, RPC fields and the
 upstream protocol are unchanged.
 
+## SV2 miner connection limits
+
+- `sv2maxperip` and the tracking of failed authorizations count per source: an
+  IPv4 address, or an IPv6 /64 prefix. IPv4-mapped IPv6 addresses count as
+  their IPv4 address. This matches the DATUM listener's authorization tracking.
+- When `sv2maxclients` or the per-source limit is reached, a new connection
+  takes the place of the oldest connection that has not authorized (of the
+  same source for the per-source limit). Authorized miners are never closed
+  for this; if only they remain, the new connection is refused. The number of
+  connections never exceeds the limits.
+- The per-connection serial that prefixes a miner's extranonce is unique among
+  connected miners and is reused after a miner disconnects, so the listener
+  keeps accepting connections however many it has served.
+- Configuration options, RPC fields and the upstream protocol are unchanged.
+
 ## Conservative catch-up end
 
 Catch-up should end only once the node's view of its qualifying peers has

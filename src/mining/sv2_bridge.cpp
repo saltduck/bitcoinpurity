@@ -46,7 +46,7 @@ void SetupSv2Args(ArgsManager& args)
     args.AddArg("-sv2user=<user>","Local miner username; user.worker is also accepted",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
     args.AddArg("-sv2password=<password>","Local miner password",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
     args.AddArg("-sv2maxclients=<n>","Maximum miner connections (default: 32, maximum: 4096)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
-    args.AddArg("-sv2maxperip=<n>","Maximum miners per IP (default: 4)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
+    args.AddArg("-sv2maxperip=<n>","Maximum miners per IPv4 address or IPv6 /64 (default: 4)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
 }
 bool ValidateSv2Options(const ArgsManager& args,bilingual_str& error)
 {

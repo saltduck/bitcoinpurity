@@ -79,8 +79,12 @@ node's own computer. For miners on your LAN, use the node's LAN address as
 shown above and allow inbound TCP port `23334` from the miner network.
 `sv2listen` takes a numeric IP address, without a port.
 
-The default limits are 32 connections in total and four per source IP. If
-several miners share one source IP, adjust `sv2maxperip` accordingly.
+The default limits are 32 connections in total and four per source. A source
+is an IPv4 address or an IPv6 /64 prefix; failed authorizations are counted per
+source in the same way. If several miners share one source, adjust
+`sv2maxperip` accordingly. When a limit is reached, a new connection takes the
+place of the oldest connection that has not authorized yet; authorized miners
+keep their connections, and the new connection is refused if only those remain.
 
 Keep the local password in the configuration file. Avoid `#`, newlines and
 leading or trailing whitespace in values entered through Qt settings.
