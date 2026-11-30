@@ -19,7 +19,12 @@ startup. See [TASK-20261116-0125-01](../tasks/TASK-20261116-0125-01.md).
   `-parkcatchuppeers` (default 3, minimum 1) qualifying peers (automatic
   full-relay, block-relay-only and manual outbound, excluding demoted
   stale-consensus peers) report our tip as best known, and none reports a
-  non-failed, non-parked block with more work. No time or tip-age condition.
+  non-failed, non-parked block with more work. Block timestamps and tip age
+  are not used. Two conditions delay the end until the node's view of its
+  peers has settled: a connected qualifying peer that has not
+  reported a block yet is waited for (up to 2 minutes, including during its
+  handshake), and all of the above must hold for an unchanged tip for
+  `-parkcatchupsettle` seconds (debug option, default 60).
   Outside IBD the node requests headers (rate-limited to every 5 seconds) from
   qualifying peers that have not reported its tip while in catch-up, except
   peers whose chain-sync eviction timer is running.

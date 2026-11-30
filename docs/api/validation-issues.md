@@ -21,7 +21,11 @@ its two-day clock offset must keep `initialblockdownload` true after syncing.
 activate; rewinds of 4 or more protected blocks are parked when parking is
 enabled. Blocks connected while the node was catching up are not counted.
 `-parkcatchuppeers=<n>` (default 3, minimum 1) sets how many qualifying peers
-must report the tip before catch-up ends. `getblockchaininfo` adds required
+must report the tip before catch-up ends. Their agreement must hold for an
+unchanged tip for 60 seconds, and a connected qualifying peer that has not
+reported a block yet delays the end for up to 2 minutes. The debug option
+`-parkcatchupsettle=<seconds>` changes the 60 seconds; 0 disables that wait.
+`getblockchaininfo` adds required
 boolean `parkcatchup`. While a parked branch has more work than the active tip,
 `warnings` (getblockchaininfo/getnetworkinfo), the GUI and `-alertnotify`
 report it. Explicit values of

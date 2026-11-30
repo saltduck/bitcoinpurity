@@ -73,6 +73,9 @@ static constexpr auto HEADERS_DOWNLOAD_TIMEOUT_PER_HEADER = 1ms;
 static constexpr auto HEADERS_RESPONSE_TIME{2min};
 /** Minimum interval between catch-up tip confirmation requests to one peer. */
 static constexpr auto PARK_CATCHUP_QUERY_INTERVAL{5s};
+/** How long a qualifying peer that has not reported any block delays the end of
+ *  deep-reorg parking catch-up, counted from when it was first asked. */
+static constexpr auto PARK_CATCHUP_RESPONSE_TIMEOUT{HEADERS_RESPONSE_TIME};
 /** Protect at least this many outbound peers from disconnection due to slow/
  * behind headers chain.
  */
@@ -475,6 +478,10 @@ struct CNodeState {
     //! Outbound/manual peer, not demoted for stale consensus, whose reported tip
     //! counts toward ending deep-reorg parking catch-up.
     bool m_park_catchup_peer{false};
+    //! When this peer was first considered for confirming our tip during
+    //! catch-up outside IBD. Until it reports a block, it delays the end of
+    //! catch-up for PARK_CATCHUP_RESPONSE_TIMEOUT from then on.
+    std::optional<std::chrono::seconds> m_park_catchup_since;
     //! Last headers request sent to confirm this peer's tip during catch-up.
     std::chrono::seconds m_park_catchup_last_query{0s};
 
@@ -994,11 +1001,21 @@ private:
     bool NeedStaleOutboundPeers() const;
 
     /**
-     * End deep-reorg parking catch-up once enough qualifying peers report our
-     * tip as their best known block and none reports a valid, unparked block
-     * with more work. Blocks connected before that are not parking-protected.
+     * Whether enough qualifying peers report tip as their best known block,
+     * none reports a valid, unparked block with more work, and none is
+     * connected without having reported a block yet (for a bounded time).
+     */
+    bool ParkCatchupPeersAgree(const CBlockIndex& tip, std::chrono::seconds now) const EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
+    /**
+     * End deep-reorg parking catch-up once ParkCatchupPeersAgree() has held for
+     * an unchanged tip for -parkcatchupsettle. Blocks connected before that are
+     * not parking-protected.
      */
     void MaybeEndParkCatchup() EXCLUSIVE_LOCKS_REQUIRED(cs_main);
+
+    /** The tip the qualifying peers agree on, and since when without interruption. */
+    std::optional<std::pair<const CBlockIndex*, std::chrono::seconds>> m_park_catchup_agreed GUARDED_BY(cs_main);
 
     /**
      * To prevent fingerprinting attacks, only send blocks/headers outside of
@@ -1342,22 +1359,27 @@ bool PeerManagerImpl::NeedStaleOutboundPeers() const
     return m_best_height.load() < activation - 1;
 }
 
-void PeerManagerImpl::MaybeEndParkCatchup()
+bool PeerManagerImpl::ParkCatchupPeersAgree(const CBlockIndex& tip, std::chrono::seconds now) const
 {
     AssertLockHeld(cs_main);
-    if (!m_chainman.InParkCatchup() || m_chainman.IsInitialBlockDownload()) return;
     const CChain& active{m_chainman.ActiveChain()};
-    const CBlockIndex* tip{active.Tip()};
-    if (!tip) return;
     int agreeing{0};
     for (const auto& [_, state] : m_node_states) {
-        if (!state.m_park_catchup_peer || !state.pindexBestKnownBlock) continue;
+        if (!state.m_park_catchup_peer) continue;
         const CBlockIndex* best{state.pindexBestKnownBlock};
-        if (best == tip) {
+        if (!best) {
+            // Connected, but we do not know its chain yet: it may be about to
+            // report more work, so wait for it. The wait is bounded, because a
+            // peer may never report a block we know (it is behind, or ignores
+            // our requests).
+            if (!state.m_park_catchup_since || now - *state.m_park_catchup_since < PARK_CATCHUP_RESPONSE_TIMEOUT) return false;
+            continue;
+        }
+        if (best == &tip) {
             ++agreeing;
             continue;
         }
-        if (best->nChainWork <= tip->nChainWork) continue;
+        if (best->nChainWork <= tip.nChainWork) continue;
         bool excluded{false};
         for (const CBlockIndex* walk{best}; walk && !active.Contains(walk); walk = walk->pprev) {
             if (walk->nStatus & (BLOCK_FAILED_MASK | BLOCK_PARKED_MASK)) {
@@ -1366,9 +1388,30 @@ void PeerManagerImpl::MaybeEndParkCatchup()
             }
         }
         // A valid, unparked chain with more work: we are still catching up.
-        if (!excluded) return;
+        if (!excluded) return false;
     }
-    if (agreeing >= m_opts.park_catchup_peers) m_chainman.EndParkCatchup();
+    return agreeing >= m_opts.park_catchup_peers;
+}
+
+void PeerManagerImpl::MaybeEndParkCatchup()
+{
+    AssertLockHeld(cs_main);
+    if (!m_chainman.InParkCatchup()) return;
+    const CBlockIndex* tip{m_chainman.ActiveChain().Tip()};
+    const auto now{GetTime<std::chrono::seconds>()};
+    if (!tip || m_chainman.IsInitialBlockDownload() || !ParkCatchupPeersAgree(*tip, now)) {
+        m_park_catchup_agreed.reset();
+        return;
+    }
+    // The agreement has to last, which gives the other outbound connections
+    // time to be established and to report. Any interruption, or a new tip,
+    // starts the wait again.
+    if (!m_park_catchup_agreed || m_park_catchup_agreed->first != tip) {
+        m_park_catchup_agreed.emplace(tip, now);
+        LogDebug(BCLog::NET, "Deep-reorg parking catch-up: peers agree on tip %s; ending in %ds unless that changes\n",
+                 tip->GetBlockHash().ToString(), count_seconds(m_opts.park_catchup_settle));
+    }
+    if (now - m_park_catchup_agreed->second >= m_opts.park_catchup_settle) m_chainman.EndParkCatchup();
 }
 
 bool PeerManagerImpl::CanDirectFetch()
@@ -1608,7 +1651,11 @@ void PeerManagerImpl::InitializeNode(const CNode& node, ServiceFlags our_service
     NodeId nodeid = node.GetId();
     {
         LOCK(cs_main); // For m_node_states
-        m_node_states.try_emplace(m_node_states.end(), nodeid);
+        const auto it{m_node_states.try_emplace(m_node_states.end(), nodeid)};
+        // Counts from the start of the connection, so that deep-reorg parking
+        // catch-up waits for a peer that is still in its handshake.
+        // SendMessages() keeps the flag up to date afterwards.
+        it->second.m_park_catchup_peer = node.IsFullOutboundConn() || node.IsBlockOnlyConn() || node.IsManualConn();
     }
     WITH_LOCK(m_tx_download_mutex, m_txdownloadman.CheckIsEmpty(nodeid));
 
@@ -5785,6 +5832,7 @@ bool PeerManagerImpl::SendMessages(CNode* pto)
         if (m_chainman.InParkCatchup() && !m_chainman.IsInitialBlockDownload()) {
             const CBlockIndex* tip{m_chainman.ActiveChain().Tip()};
             const auto now{GetTime<std::chrono::seconds>()};
+            if (state.m_park_catchup_peer && !state.m_park_catchup_since) state.m_park_catchup_since = now;
             if (state.m_park_catchup_peer && CanServeBlocks(*peer) && state.pindexBestKnownBlock != tip &&
                 state.m_chain_sync.m_timeout == 0s &&
                 now - state.m_park_catchup_last_query >= PARK_CATCHUP_QUERY_INTERVAL &&

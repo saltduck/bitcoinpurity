@@ -81,6 +81,8 @@ numbers.
 
 - [TASK-036: Verified-only Purity peer preference](TASK-036.md)
 
+- [TASK-20261130-0404-01: Conservative catch-up end](TASK-20261130-0404-01.md)
+
 - [TASK-20261116-0125-01: Default RPC binding without IPv6](TASK-20261116-0125-01.md)
 
 ## Purity Signet

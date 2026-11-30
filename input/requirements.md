@@ -85,8 +85,9 @@ longer chain.
   peers report our tip as their best known block, and no qualifying peer
   reports a non-failed, non-parked block with more work than our tip.
   Qualifying peers are automatic full-relay, block-relay-only and manual
-  outbound peers, excluding demoted stale-consensus peers. Time and tip age
-  are not used.
+  outbound peers, excluding demoted stale-consensus peers. Block timestamps
+  and tip age are not used. "Conservative catch-up end" below adds
+  two conditions that only delay the end.
 - During catch-up outside IBD, request headers (at most every 5 seconds) from
   each qualifying peer that has not reported our tip, so agreement can be
   observed on a quiet chain. Skip peers whose chain-sync eviction timer runs so
@@ -112,6 +113,32 @@ longer chain.
 
 Add failing regression tests first (H-1 lagging-node race, synced parking with
 warning, restart protection, peer-agreement exit, AddrMan gossip-only claims).
+
+## Conservative catch-up end
+
+Catch-up should end only once the node's view of its qualifying peers has
+settled, because outbound connections are established one after another.
+
+- A qualifying peer that is connected but has not reported any block we know
+  delays the end of catch-up, until it reports one or until 2 minutes
+  (`HEADERS_RESPONSE_TIME`) after it was first considered during catch-up
+  outside IBD. A peer that is still in its version handshake counts as such a
+  peer.
+- The conditions for ending catch-up must hold without interruption and for an
+  unchanged tip for `-parkcatchupsettle` seconds (default 60) before catch-up
+  ends. An interruption or a new tip starts the interval again.
+- `-parkcatchupsettle=<seconds>` is a debug option (listed by `-help-debug`).
+  Negative values are treated as 0, which disables the interval. Functional
+  tests that are not about the interval use 0.
+- Both waits run on the node's own clock and only delay the decision.
+  Agreement is still established only by what qualifying peers report; block
+  timestamps and tip age remain unused.
+- A longer catch-up leaves newly connected blocks unprotected for longer, which
+  degrades to ordinary most-work selection rather than locking a chain.
+- Consensus, P2P messages, RPC fields and disk formats are unchanged.
+
+Add regression tests first (the interval, and a qualifying peer that has not
+reported a block).
 
 ## Guix release manifest artifacts
 
