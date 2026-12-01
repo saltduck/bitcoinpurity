@@ -4,8 +4,11 @@ There are no new RPCs, P2P messages, configuration options or consensus rules.
 Configured send/receive buffer thresholds retain their meaning. Peers paused
 for sending continuously for more than 20 minutes are disconnected, including
 legacy peers lacking nonced ping support. TCP urgent data cannot bypass a
-receive pause on select platforms; receive-enabled sockets retain exception
-monitoring needed for Windows failed connections.
+receive pause on select platforms. Since the
+[bitcoin/bitcoin#36716](https://github.com/bitcoin/bitcoin/pull/36716)
+follow-up, only a pending non-blocking connect monitors select's exception set,
+which Windows needs to report a failed connection; established connections
+never do, so urgent data does not wake them at all.
 
 Block/undo offsets and file byte counters become uint64_t internally. Existing
 VARINT-encoded positions retain identical bytes; block/undo payloads, indexes
