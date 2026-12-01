@@ -690,6 +690,25 @@ jobs:
             .ci-cargo/registry
             .ci-cargo/git
           key: sv2-cargo-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src/sv2/Cargo.lock') }}
+      # The Buildkite macOS agent runs the job in its TMPDIR (/var/folders/.../T),
+      # where macOS dirhelper deletes files older than three days every day at
+      # 03:35. Cargo unpacks crates with the 2006 timestamps of the .crate
+      # files and the cache restores them as they were. Building a crate leaves
+      # the access time of its sources unchanged, while cargo's reads of
+      # Cargo.toml update it. So a job running at 03:35 loses the src/ of crates
+      # but keeps their Cargo.toml, and the next cargo build fails with "no
+      # targets specified in the manifest".
+      # Unpack every crate now and give all files the current time, which keeps
+      # them for longer than the job may run.
+      - name: Keep macOS Cargo sources from the temporary file cleaner
+        if: runner.os == 'macOS'
+        run: |
+          cargo fetch --locked --manifest-path src/sv2/Cargo.toml
+          for dir in "$CARGO_HOME/registry" "$CARGO_HOME/git"; do
+            if [ -d "$dir" ]; then
+              find "$dir" -exec touch -c {} +
+            fi
+          done
       - name: Build pinned IPC dependencies
         run: sh contrib/devtools/build-ipc-deps.sh "$RUNNER_TEMP/ipc-deps" "$RUNNER_TEMP/ipc-prefix" 3
       - name: Configure SV2 and Qt
