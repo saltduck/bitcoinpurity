@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <qt/officialnetwork.h>
 #include <qt/packagedownloader.h>
 
 #include <qt/guiutil.h>
@@ -30,6 +31,7 @@
 #include <QNetworkRequest>
 #include <QProgressBar>
 #include <QTimer>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -39,14 +41,15 @@
 #include <functional>
 #include <optional>
 #include <string_view>
+#include <set>
 #include <vector>
+#include <utility>
 
 namespace {
 
 //! Restart the download when no bytes arrive for this long.
 static constexpr qint64 STALL_TIMEOUT_MS{45'000};
 //! Maximum resume attempts when the server ignores byte-range requests.
-static constexpr int MAX_RANGE_RESUME_RETRIES{5};
 //! How often to refresh the UI while hashing or extracting large archives.
 static constexpr uint64_t HASH_PROGRESS_BYTES{64ULL << 20};
 
@@ -101,7 +104,7 @@ std::string StandardSha256Hex(const uint256& hash)
 std::optional<UniValue> ReadPackageManifest(const fs::path& datadir)
 {
     const fs::path manifest_path = datadir / "bitcoinpurity-package.json";
-    if (!fs::exists(manifest_path)) return std::nullopt;
+    if (!fs::exists(manifest_path) || fs::file_size(manifest_path) > 64 * 1024) return std::nullopt;
     std::ifstream manifest_file{manifest_path};
     if (!manifest_file) return std::nullopt;
     const std::string contents((std::istreambuf_iterator<char>(manifest_file)), std::istreambuf_iterator<char>());
@@ -154,35 +157,46 @@ bool ValidateExtractedPackage(const fs::path& datadir, const OfficialDataPackage
     }
 
     auto manifest = ReadPackageManifest(datadir);
-    if (!manifest) {
+    if (!manifest && !fs::exists(datadir / "bitcoinpurity-package.json")) {
         // Published archives may omit bitcoinpurity-package.json. The signed
         // package catalog already supplies id / height / hash.
         if (!WritePackageManifest(datadir, package, error)) return false;
         return true;
     }
-    if (!manifest->isObject()) {
+    if (!manifest || !manifest->isObject() || JsonHasDuplicateKeys(*manifest)) {
         error = QObject::tr("Extracted data is missing a valid package manifest.");
         return false;
     }
 
-    const std::string id = manifest->exists("id") ? manifest->find_value("id").get_str() : "";
-    if (!id.empty() && id != package.id) {
-        error = QObject::tr("Package manifest id does not match the selected package.");
+    for (const auto& key : manifest->getKeys()) {
+        if (key != "id" && key != "base_blockhash" && key != "snapshot_height" && key != "prune_mib") {
+            error = QObject::tr("Unexpected field in package metadata.");
+            return false;
+        }
+    }
+    try {
+        const std::string id = manifest->exists("id") ? manifest->find_value("id").get_str() : "";
+        if (!id.empty() && id != package.id) {
+            error = QObject::tr("Package manifest id does not match the selected package.");
+            return false;
+        }
+        if (manifest->exists("base_blockhash")) {
+            const auto hash = uint256::FromUserHex(manifest->find_value("base_blockhash").get_str());
+            if (!hash || *hash != package.base_blockhash) {
+                error = QObject::tr("Package base block hash does not match the expected value.");
+                return false;
+            }
+        }
+        if (manifest->exists("snapshot_height")) {
+            const int height = manifest->find_value("snapshot_height").getInt<int>();
+            if (height != package.snapshot_height) {
+                error = QObject::tr("Package snapshot height does not match the expected value.");
+                return false;
+            }
+        }
+    } catch (const std::runtime_error&) {
+        error = QObject::tr("Invalid package metadata field.");
         return false;
-    }
-    if (manifest->exists("base_blockhash")) {
-        const auto hash = uint256::FromUserHex(manifest->find_value("base_blockhash").get_str());
-        if (!hash || *hash != package.base_blockhash) {
-            error = QObject::tr("Package base block hash does not match the expected value.");
-            return false;
-        }
-    }
-    if (manifest->exists("snapshot_height")) {
-        const int height = manifest->find_value("snapshot_height").getInt<int>();
-        if (height != package.snapshot_height) {
-            error = QObject::tr("Package snapshot height does not match the expected value.");
-            return false;
-        }
     }
     return true;
 }
@@ -196,99 +210,6 @@ bool PathEndsWithIgnoreCase(const fs::path& path, std::string_view suffix)
     });
 }
 
-std::string ArchiveFilenameFromUri(const std::string& uri, const std::string& package_id)
-{
-    const QUrl url(QString::fromStdString(uri));
-    const QString filename = url.fileName(QUrl::FullyDecoded);
-    if (!filename.isEmpty()) {
-        return filename.toStdString();
-    }
-    return package_id + ".zip";
-}
-
-bool ShouldSkipZipEntryPath(std::string_view entry)
-{
-    if (entry.starts_with("__MACOSX/") || entry.starts_with("._") || entry.find("/._") != std::string_view::npos) {
-        return true;
-    }
-
-    const size_t slash = entry.find_last_of('/');
-    const std::string_view base = slash == std::string_view::npos ? entry : entry.substr(slash + 1);
-    // Skip runtime/user state that must not overwrite the local datadir.
-    // bitcoin.conf is intentionally extracted so packages can ship defaults.
-    static constexpr std::string_view skip_names[] = {
-        ".DS_Store",
-        ".lock",
-        "bitcoin_rw.conf",
-        "settings.json",
-        "debug.log",
-        "db.log",
-        "mempool.dat",
-        "banlist.json",
-        "banlist.dat",
-        "peers.dat",
-        "anchors.dat",
-        "onion_private_key",
-        "i2p_private_key",
-    };
-    for (const auto name : skip_names) {
-        if (base == name) return true;
-    }
-
-    auto is_wallets_path = [](std::string_view path) {
-        return path == "wallets" || path == "wallets/" || path.starts_with("wallets/") ||
-               path.ends_with("/wallets") || path.find("/wallets/") != std::string_view::npos;
-    };
-    return is_wallets_path(entry);
-}
-
-bool ValidateZipEntryPaths(const std::vector<std::string>& entries, QString& error)
-{
-    for (const std::string& entry : entries) {
-        if (ShouldSkipZipEntryPath(entry)) continue;
-        if (!IsZipArchiveEntryPathSafe(entry)) {
-            error = QObject::tr("Archive contains an unsafe path and cannot be extracted.");
-            return false;
-        }
-    }
-    return true;
-}
-
-bool AllExtractedPathsContained(const fs::path& root, QString& error)
-{
-    std::error_code ec;
-    const fs::path canonical_root = fs::weakly_canonical(root, ec);
-    if (ec) {
-        error = QObject::tr("Failed to verify extracted package paths.");
-        return false;
-    }
-
-    for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
-        const fs::path canonical_entry = fs::weakly_canonical(it->path(), ec);
-        if (ec) {
-            error = QObject::tr("Failed to verify extracted package paths.");
-            return false;
-        }
-        auto mismatch = std::mismatch(canonical_root.begin(), canonical_root.end(), canonical_entry.begin(), canonical_entry.end());
-        if (mismatch.first != canonical_root.end()) {
-            error = QObject::tr("Archive extraction escaped the destination directory.");
-            return false;
-        }
-    }
-    return true;
-}
-
-OfficialPackageTrustPolicy PackageDownloadTrustPolicy()
-{
-    if (gArgs.IsArgSet("-officialpackages")) {
-        return OfficialPackageTrustPolicy::LOCAL;
-    }
-    if (FindDatadirOfficialPackagesConfigPath(gArgs, gArgs.GetChainType())) {
-        return OfficialPackageTrustPolicy::LOCAL;
-    }
-    return OfficialPackageTrustPolicy::REMOTE_SIGNED;
-}
-
 std::optional<std::vector<std::string>> ListZipEntryNames(const fs::path& archive_path, QString& error)
 {
     std::string native_error;
@@ -300,118 +221,6 @@ std::optional<std::vector<std::string>> ListZipEntryNames(const fs::path& archiv
         return std::nullopt;
     }
     return entries;
-}
-
-std::optional<int> DetectZipStripComponents(const std::vector<std::string>& entries)
-{
-    bool root_layout{false};
-    std::optional<std::string> package_prefix;
-
-    const auto consider_marker = [&](std::string_view marker) {
-        for (const std::string& entry : entries) {
-            if (ShouldSkipZipEntryPath(entry)) continue;
-
-            if (entry == marker || entry.starts_with(marker)) {
-                root_layout = true;
-                return;
-            }
-
-            const std::string nested = std::string("/") + std::string(marker);
-            const size_t pos = entry.find(nested);
-            if (pos == std::string::npos) continue;
-
-            const std::string prefix = entry.substr(0, pos);
-            if (prefix.empty()) {
-                root_layout = true;
-                return;
-            }
-            if (!package_prefix) {
-                package_prefix = prefix;
-            } else if (*package_prefix != prefix) {
-                package_prefix = std::nullopt;
-                return;
-            }
-        }
-    };
-
-    consider_marker("blocks/");
-    consider_marker("chainstate/");
-
-    if (root_layout) return 0;
-    if (!package_prefix) return std::nullopt;
-
-    const int slash_count = static_cast<int>(std::count(package_prefix->begin(), package_prefix->end(), '/'));
-    return slash_count + 1;
-}
-
-bool IsPackageDataRoot(const fs::path& path)
-{
-    return fs::exists(path / "blocks") && fs::is_directory(path / "blocks") &&
-           fs::exists(path / "chainstate") && fs::is_directory(path / "chainstate");
-}
-
-bool ShouldSkipExtractEntryName(const std::string& name)
-{
-    return name == ".package-download" || name == "__MACOSX";
-}
-
-bool HoistWrappedExtractRoot(const fs::path& datadir, QString& error)
-{
-    if (IsPackageDataRoot(datadir)) {
-        return true;
-    }
-
-    fs::path wrapper;
-    int wrapper_count{0};
-    std::error_code ec;
-    for (const auto& entry : fs::directory_iterator(datadir, ec)) {
-        if (ec || !entry.is_directory()) continue;
-        const std::string name = fs::PathToString(entry.path().filename());
-        if (ShouldSkipExtractEntryName(name)) continue;
-        if (IsPackageDataRoot(entry.path())) {
-            wrapper = entry.path();
-            ++wrapper_count;
-        }
-    }
-
-    if (wrapper_count == 0) {
-        error = QObject::tr("Extracted data is missing the blocks directory.");
-        return false;
-    }
-    if (wrapper_count > 1) {
-        error = QObject::tr("Archive contains multiple data roots; expected a single package layout.");
-        return false;
-    }
-
-    for (const auto& entry : fs::directory_iterator(wrapper, ec)) {
-        if (ec) {
-            error = QObject::tr("Failed to normalize extracted package layout.");
-            return false;
-        }
-        fs::path dest{datadir};
-        dest /= entry.path().filename();
-        if (fs::exists(dest)) {
-            fs::remove_all(dest, ec);
-            if (ec) {
-                error = QObject::tr("Failed to normalize extracted package layout.");
-                return false;
-            }
-        }
-        fs::rename(entry.path(), dest, ec);
-        if (ec) {
-            error = QObject::tr("Failed to normalize extracted package layout.");
-            return false;
-        }
-    }
-
-    fs::remove(wrapper, ec);
-    fs::remove_all(datadir / "__MACOSX", ec);
-
-    if (!IsPackageDataRoot(datadir)) {
-        error = QObject::tr("Extracted data is missing the blocks directory.");
-        return false;
-    }
-    return true;
 }
 
 bool ExtractArchive(const fs::path& archive_path, const fs::path& datadir, QString& error, const ProgressPumpFn& pump = {})
@@ -430,20 +239,36 @@ bool ExtractArchive(const fs::path& archive_path, const fs::path& datadir, QStri
         return false;
     }
 
-    if (!ValidateZipEntryPaths(*entries, error)) {
+    std::optional<std::string> prefix;
+    for (const auto& name : *entries) {
+        constexpr std::string_view marker{"chainstate/CURRENT"};
+        if (name == marker || name.ends_with("/chainstate/CURRENT")) {
+            if (prefix) {
+                error = QObject::tr("Archive has multiple chainstate roots.");
+                return false;
+            }
+            prefix = name.substr(0, name.size() - marker.size());
+        }
+    }
+    if (!prefix) {
+        error = QObject::tr("Archive is missing chainstate/CURRENT.");
         return false;
     }
-
-    const auto strip_components = DetectZipStripComponents(*entries);
-    if (!strip_components) {
-        error = QObject::tr("Could not determine the layout of the archive.");
-        return false;
+    std::set<std::string> seen;
+    for (const auto& name : *entries) {
+        if (!IsZipArchiveEntryPathSafe(name) || !seen.insert(name).second ||
+            (!(name.ends_with('/') && prefix->starts_with(name)) &&
+             (!name.starts_with(*prefix) || !IsOfficialPackageEntry(std::string_view{name}.substr(prefix->size()))))) {
+            error = QObject::tr("Unexpected or unsafe file in data package.");
+            return false;
+        }
     }
+    const int strip_components = std::count(prefix->begin(), prefix->end(), '/');
 
     if (pump) pump(-1, QObject::tr("Extracting archive…"));
 
     std::string extract_error;
-    if (!ZipExtractTo(archive_path, datadir, *strip_components, ShouldSkipZipEntryPath, extract_error,
+    if (!ZipExtractTo(archive_path, datadir, strip_components, {}, extract_error,
                       [&](uint64_t) {
                           if (pump) pump(-1, QString());
                       })) {
@@ -453,17 +278,7 @@ bool ExtractArchive(const fs::path& archive_path, const fs::path& datadir, QStri
         return false;
     }
 
-    fs::remove_all(datadir / "__MACOSX");
-    if (!AllExtractedPathsContained(datadir, error)) {
-        return false;
-    }
-    if (IsPackageDataRoot(datadir)) {
-        return true;
-    }
-    if (!HoistWrappedExtractRoot(datadir, error)) {
-        return false;
-    }
-    return AllExtractedPathsContained(datadir, error);
+    return true;
 }
 
 std::optional<uint64_t> ParseContentRangeTotal(const QByteArray& header)
@@ -477,27 +292,12 @@ std::optional<uint64_t> ParseContentRangeTotal(const QByteArray& header)
     return total;
 }
 
-bool AppendFileToFile(const fs::path& source, std::ofstream& out)
-{
-    std::ifstream in{source, std::ios::binary};
-    if (!in) return false;
-    std::array<char, 1 << 16> buffer{};
-    while (in) {
-        in.read(buffer.data(), buffer.size());
-        const std::streamsize bytes = in.gcount();
-        if (bytes > 0) {
-            out.write(buffer.data(), bytes);
-        }
-    }
-    return static_cast<bool>(in) || in.eof();
-}
-
 class PackageDownloadDialog : public QDialog
 {
     Q_OBJECT
 
 public:
-    PackageDownloadDialog(const OfficialDataPackage& package, const fs::path& datadir, QWidget* parent)
+    PackageDownloadDialog(const OfficialDataPackage& package, const fs::path& datadir, const ArgsManager& settings, QWidget* parent)
         : QDialog(parent, GUIUtil::dialog_flags),
           m_package(package),
           m_datadir(datadir)
@@ -569,13 +369,23 @@ public:
         m_progress_timer->setInterval(250);
         connect(m_progress_timer, &QTimer::timeout, this, &PackageDownloadDialog::updateProgress);
 
-        if (!IsOfficialDownloadUriAllowed(m_package.download_uri, PackageDownloadTrustPolicy())) {
-            fail(tr("The selected package download URL is not allowed."));
-            return;
-        }
+        const bool local_file = m_package.trust_policy == OfficialPackageTrustPolicy::LOCAL &&
+            QUrl(QString::fromStdString(m_package.download_uri)).isLocalFile();
+        const bool network_allowed = local_file || ConfigureOfficialNetwork(*m_manager, settings);
+        QTimer::singleShot(0, this, [this, network_allowed] {
+            if (!network_allowed) {
+                fail(tr("Cannot use the configured network for official downloads."));
+                return;
+            }
+            if (m_package.trust_policy == OfficialPackageTrustPolicy::REMOTE_SIGNED &&
+                !PackageRedirectAllowed({}, QUrl(QString::fromStdString(m_package.download_uri)))) {
+                fail(tr("The selected package download URL is not allowed."));
+                return;
+            }
 
-        preparePaths();
-        probeDownload();
+            if (!preparePaths()) return;
+            probeDownload();
+        });
     }
 
     bool succeeded() const { return m_success; }
@@ -794,19 +604,51 @@ private:
         }
     }
 
-    void preparePaths()
+    bool preparePaths()
     {
         m_download_dir = m_datadir / ".package-download";
-        fs::create_directories(m_download_dir);
-        const std::string archive_name = ArchiveFilenameFromUri(m_package.download_uri, m_package.id);
-        m_download_path = m_download_dir / fs::PathFromString(archive_name);
+        if (fs::is_symlink(fs::symlink_status(m_download_dir))) {
+            fail(tr("The package cache must be a local directory."));
+            return false;
+        }
+        try {
+            fs::create_directories(m_download_dir);
+        } catch (const fs::filesystem_error&) {
+            fail(tr("Cannot create the package download cache."));
+            return false;
+        }
+        const auto name = PackageCacheFilename(QUrl(QString::fromStdString(m_package.download_uri)), m_package.archive_sha256);
+        m_download_path = m_download_dir / GUIUtil::QStringToPath(name);
         m_meta_path = fs::PathFromString(fs::PathToString(m_download_path) + ".download.json");
+        for (const auto& path : {m_download_path, m_meta_path}) {
+            const auto type = fs::symlink_status(path).type();
+            if (type != fs::file_type::not_found && type != fs::file_type::regular) {
+                fail(tr("Unsafe package cache file."));
+                return false;
+            }
+        }
+        return true;
+    }
+
+    void checkRedirects(QNetworkReply* reply)
+    {
+        if (m_package.trust_policy == OfficialPackageTrustPolicy::LOCAL) return;
+        connect(reply, &QNetworkReply::redirected, reply, [reply](const QUrl& target) {
+            if (PackageRedirectAllowed(reply->url(), target)) reply->redirectAllowed();
+            else reply->abort();
+        });
+    }
+
+    bool destinationAllowed(QNetworkReply* reply) const
+    {
+        return m_package.trust_policy == OfficialPackageTrustPolicy::LOCAL || PackageRedirectAllowed(reply->url(), reply->url());
     }
 
     QNetworkRequest makeDownloadRequest() const
     {
         QNetworkRequest request(QUrl(QString::fromStdString(m_package.download_uri)));
-        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
+        request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, m_package.trust_policy == OfficialPackageTrustPolicy::LOCAL ?
+            QNetworkRequest::NoLessSafeRedirectPolicy : QNetworkRequest::UserVerifiedRedirectPolicy);
         return request;
     }
 
@@ -845,16 +687,16 @@ private:
 
     void abortActiveDownload()
     {
-        if (m_probe_reply) {
-            m_probe_reply->abort();
-            m_probe_reply = nullptr;
+        if (auto* reply = std::exchange(m_probe_reply, nullptr)) {
+            disconnect(reply, nullptr, this, nullptr);
+            reply->abort();
+            reply->deleteLater();
         }
         if (m_download_reply) {
-            m_recovering_stall = true;
+            disconnect(m_download_reply, nullptr, this, nullptr);
             m_download_reply->abort();
             m_download_reply->deleteLater();
             m_download_reply = nullptr;
-            m_recovering_stall = false;
         }
         m_download_output.close();
     }
@@ -863,6 +705,7 @@ private:
     {
         QNetworkRequest request = makeDownloadRequest();
         m_probe_reply = m_manager->head(request);
+        checkRedirects(m_probe_reply);
         connect(m_probe_reply, &QNetworkReply::finished, this, &PackageDownloadDialog::onHeadProbeFinished);
     }
 
@@ -871,10 +714,17 @@ private:
         QNetworkRequest request = makeDownloadRequest();
         request.setRawHeader("Range", "bytes=0-0");
         m_probe_reply = m_manager->get(request);
+        checkRedirects(m_probe_reply);
+        m_probe_reply->setReadBufferSize(1);
+        connect(m_probe_reply, &QNetworkReply::metaDataChanged, this, [this] {
+            if (!m_probe_reply) return;
+            const auto status = HttpStatusCode(m_probe_reply);
+            if (status && (*status == 200 || *status == 206)) onGetProbeFinished();
+        });
         connect(m_probe_reply, &QNetworkReply::finished, this, &PackageDownloadDialog::onGetProbeFinished);
     }
 
-    void startDownloadAfterProbe(uint64_t total_bytes, bool supports_ranges)
+    void startDownloadAfterProbe(uint64_t total_bytes)
     {
         if (m_package.archive_size_bytes > 0) {
             total_bytes = m_package.archive_size_bytes;
@@ -886,7 +736,6 @@ private:
         }
 
         m_total_bytes = total_bytes;
-        m_supports_ranges = supports_ranges;
         if (!initDownload()) return;
 
         resetDownloadProgressMetrics();
@@ -900,17 +749,14 @@ private:
         if (m_cancelled) return;
 
         uint64_t total_bytes{0};
-        bool supports_ranges{false};
         bool head_usable{false};
 
         if (m_probe_reply) {
-            if (m_probe_reply->error() == QNetworkReply::NoError && HttpStatusOk(m_probe_reply)) {
+            if (destinationAllowed(m_probe_reply) && m_probe_reply->error() == QNetworkReply::NoError && HttpStatusOk(m_probe_reply)) {
                 const QVariant length_header = m_probe_reply->header(QNetworkRequest::ContentLengthHeader);
                 if (length_header.isValid()) {
                     total_bytes = length_header.toULongLong();
                 }
-                const QByteArray accept_ranges = m_probe_reply->rawHeader("Accept-Ranges");
-                supports_ranges = accept_ranges.compare("bytes", Qt::CaseInsensitive) == 0;
                 head_usable = total_bytes > 0;
             }
         }
@@ -920,8 +766,8 @@ private:
             m_probe_reply = nullptr;
         }
 
-        if (head_usable) {
-            startDownloadAfterProbe(total_bytes, supports_ranges);
+        if (head_usable || m_package.archive_size_bytes > 0) {
+            startDownloadAfterProbe(total_bytes);
             return;
         }
 
@@ -930,48 +776,21 @@ private:
 
     void onGetProbeFinished()
     {
-        if (m_cancelled) return;
-
-        uint64_t total_bytes{0};
-        bool supports_ranges{false};
-
-        if (m_probe_reply) {
-            const auto status = HttpStatusCode(m_probe_reply);
-            if (status && *status == 206) {
-                if (const auto total = ParseContentRangeTotal(m_probe_reply->rawHeader("Content-Range"))) {
-                    total_bytes = *total;
-                }
-                supports_ranges = true;
-            } else if (m_probe_reply->error() == QNetworkReply::NoError && status && *status == 200) {
-                const QVariant length_header = m_probe_reply->header(QNetworkRequest::ContentLengthHeader);
-                if (length_header.isValid()) {
-                    total_bytes = length_header.toULongLong();
-                }
-            } else if (status && *status >= 400) {
-                fail(tr("The download URL returned HTTP %1.\n\n%2")
-                    .arg(*status)
-                    .arg(QString::fromStdString(m_package.download_uri)));
-                m_probe_reply->deleteLater();
-                m_probe_reply = nullptr;
-                return;
-            } else if (m_probe_reply->error() != QNetworkReply::NoError) {
-                fail(tr("Could not probe download URL: %1").arg(m_probe_reply->errorString()));
-                m_probe_reply->deleteLater();
-                m_probe_reply = nullptr;
-                return;
-            }
-
-            const QByteArray accept_ranges = m_probe_reply->rawHeader("Accept-Ranges");
-            if (accept_ranges.compare("bytes", Qt::CaseInsensitive) == 0) {
-                supports_ranges = true;
-            }
+        if (m_cancelled || !m_probe_reply) return;
+        QNetworkReply* reply = std::exchange(m_probe_reply, nullptr);
+        disconnect(reply, nullptr, this, nullptr);
+        const auto status = HttpStatusCode(reply);
+        const bool ok = destinationAllowed(reply) && reply->error() == QNetworkReply::NoError && HttpStatusOk(reply);
+        const uint64_t total_bytes = status == 206
+            ? ParseContentRangeTotal(reply->rawHeader("Content-Range")).value_or(0)
+            : reply->header(QNetworkRequest::ContentLengthHeader).toULongLong();
+        reply->abort();
+        reply->deleteLater();
+        if (!ok) {
+            fail(tr("Could not probe the package URL."));
+            return;
         }
-        if (m_probe_reply) {
-            m_probe_reply->deleteLater();
-            m_probe_reply = nullptr;
-        }
-
-        startDownloadAfterProbe(total_bytes, supports_ranges);
+        startDownloadAfterProbe(total_bytes);
     }
 
     struct DownloadMetaIdentity {
@@ -1044,6 +863,10 @@ private:
         for (int i = 0; ; ++i) {
             const fs::path part = fs::PathFromString(strprintf("%s.part.%04d", base, i));
             if (!fs::exists(part)) break;
+            if (!fs::is_regular_file(fs::symlink_status(part))) {
+                fail(tr("Unsafe partial download file."));
+                return false;
+            }
             parts.push_back(part);
         }
         if (parts.empty()) return true;
@@ -1056,19 +879,23 @@ private:
             return true;
         }
 
-        std::ofstream out{m_download_path, std::ios::binary | std::ios::trunc};
-        if (!out) {
+        QSaveFile out(GUIUtil::PathToQString(m_download_path));
+        if (!out.open(QIODevice::WriteOnly)) {
             fail(tr("Cannot write download file while migrating previous partial download."));
             return false;
         }
-
-        for (const fs::path& part : parts) {
-            if (!AppendFileToFile(part, out)) {
+        for (const auto& path : parts) {
+            QFile part(GUIUtil::PathToQString(path));
+            if (!part.open(QIODevice::ReadOnly) || !CopyAvailable(part, out, m_total_bytes)) {
                 fail(tr("Failed to migrate a previous partial download."));
                 return false;
             }
-            fs::remove(part);
         }
+        if (!out.commit()) {
+            fail(tr("Failed to save the migrated partial download."));
+            return false;
+        }
+        for (const auto& path : parts) fs::remove(path);
         return true;
     }
 
@@ -1110,11 +937,10 @@ private:
     void startDownload()
     {
         if (m_download_reply) {
-            m_recovering_stall = true;
+            disconnect(m_download_reply, nullptr, this, nullptr);
             m_download_reply->abort();
             m_download_reply->deleteLater();
             m_download_reply = nullptr;
-            m_recovering_stall = false;
         }
         m_download_output.close();
 
@@ -1144,41 +970,44 @@ private:
         }
 
         m_download_reply = m_manager->get(request);
+        checkRedirects(m_download_reply);
+        m_download_reply->setReadBufferSize(64 * 1024);
         connect(m_download_reply, &QNetworkReply::readyRead, this, [this]() {
-            if (m_download_reply) {
-                m_download_output.write(m_download_reply->readAll());
-                m_download_output.flush();
+            if (m_download_reply && !readDownloadData()) {
+                fail(tr("Download exceeded its size limit or could not be written."));
             }
         });
-        connect(m_download_reply, &QNetworkReply::finished, this, [this, resuming]() {
-            onDownloadFinished(resuming);
+        connect(m_download_reply, &QNetworkReply::finished, this, [this, existing]() {
+            onDownloadFinished(existing);
         });
 
         resetStallCheckpoint();
     }
 
-    void onDownloadFinished(bool resuming)
+    bool readDownloadData()
+    {
+        // If a server ignored Range, discard the old partial file before accepting its full response.
+        if (m_bytes_at_request_start && HttpStatusCode(m_download_reply) == 200) {
+            if (!m_download_output.resize(0) || !m_download_output.seek(0)) return false;
+            m_bytes_at_request_start = 0;
+        }
+        return CopyAvailable(*m_download_reply, m_download_output, m_total_bytes);
+    }
+
+    void onDownloadFinished(uint64_t start_size)
     {
         if (m_cancelled) return;
         if (!m_download_reply) return;
 
         const QNetworkReply::NetworkError error = m_download_reply->error();
         const QString error_string = m_download_reply->errorString();
-        const bool http_ok = HttpStatusOk(m_download_reply);
+        const bool http_ok = destinationAllowed(m_download_reply) && HttpStatusOk(m_download_reply) && readDownloadData() && m_download_output.flush();
         const QString http_error = HttpStatusMessage(m_download_reply, tr("Download failed."));
-        const auto status = HttpStatusCode(m_download_reply);
         m_download_reply->deleteLater();
         m_download_reply = nullptr;
         m_download_output.close();
 
         if (error != QNetworkReply::NoError) {
-            if (error == QNetworkReply::OperationCanceledError) {
-                if (!m_cancelled && !m_recovering_stall) {
-                    saveDownloadMeta();
-                    startDownload();
-                }
-                return;
-            }
             saveDownloadMeta();
             fail(tr("Download failed: %1").arg(error_string));
             return;
@@ -1190,28 +1019,13 @@ private:
             return;
         }
 
-        if (status && *status == 200 && resuming) {
-            TruncateFile(m_download_path, m_bytes_at_request_start);
-            if (++m_range_resume_retries > MAX_RANGE_RESUME_RETRIES) {
-                saveDownloadMeta();
-                fail(tr("Download server ignored byte-range resume requests too many times. Remove %1 and try again.")
-                    .arg(GUIUtil::PathToQString(m_download_dir)));
+        const uint64_t file_size = GetFileSize(m_download_path);
+        if (file_size != m_total_bytes) {
+            saveDownloadMeta();
+            if (file_size <= start_size || file_size > m_total_bytes) {
+                fail(tr("The package download did not reach its expected size."));
                 return;
             }
-            saveDownloadMeta();
-            startDownload();
-            return;
-        }
-
-        m_range_resume_retries = 0;
-
-        const uint64_t file_size = GetFileSize(m_download_path);
-        if (file_size > m_total_bytes) {
-            TruncateFile(m_download_path, m_total_bytes);
-        }
-
-        if (downloadedBytes() < m_total_bytes) {
-            saveDownloadMeta();
             startDownload();
             return;
         }
@@ -1266,17 +1080,28 @@ private:
 
         beginProcessingPhase(tr("Extracting data package…"), tr("This may take several minutes…"));
 
-        QString extract_error;
-        if (!ExtractArchive(m_download_path, m_datadir, extract_error, pump)) {
-            fail(extract_error);
+        QTemporaryDir temp(GUIUtil::PathToQString(m_datadir / ".package-download" / "install-XXXXXX"));
+        if (!temp.isValid()) {
+            fail(tr("Cannot create installation staging directory."));
             return;
         }
-
-        beginProcessingPhase(tr("Extracting data package…"), tr("Validating extracted data…"));
-
-        QString validate_error;
-        if (!ValidateExtractedPackage(m_datadir, m_package, validate_error)) {
-            fail(validate_error);
+        const fs::path stage = GUIUtil::QStringToPath(temp.path()) / "data";
+        QString detail;
+        if (!fs::exists(m_datadir / PACKAGE_INSTALL_PENDING)) {
+            std::error_code ec;
+            if (!fs::create_directory(stage, ec)) {
+                fail(tr("Cannot create the staging directory."));
+                return;
+            }
+            if (!ExtractArchive(m_download_path, stage, detail, pump) ||
+                !ValidateExtractedPackage(stage, m_package, detail)) {
+                fail(detail);
+                return;
+            }
+        }
+        std::string publish_error;
+        if (!PublishOfficialPackage(stage, m_datadir, file_hash, publish_error)) {
+            fail(QString::fromStdString(publish_error));
             return;
         }
 
@@ -1306,8 +1131,6 @@ private:
 
     uint64_t m_total_bytes{0};
     uint64_t m_bytes_at_request_start{0};
-    bool m_supports_ranges{false};
-    int m_range_resume_retries{0};
 
     QLabel* m_status{nullptr};
     QProgressBar* m_progress{nullptr};
@@ -1319,7 +1142,6 @@ private:
     uint64_t m_last_progress_bytes{0};
     double m_smoothed_bytes_per_sec{0};
     bool m_cancelled{false};
-    bool m_recovering_stall{false};
     bool m_success{false};
     QString m_last_error;
     uint64_t m_stall_checkpoint_bytes{0};
@@ -1332,7 +1154,36 @@ private:
 
 bool PackageDownloader::runBlocking(const OfficialDataPackage& package, const QString& data_dir, QWidget* parent)
 {
-    PackageDownloadDialog dialog(package, GUIUtil::QStringToPath(data_dir), parent);
+    ArgsManager preview;
+    QString error;
+    if (!ReadWizardNetworkSettings(preview, error)) {
+        QMessageBox::critical(parent, QApplication::applicationName(), error);
+        return false;
+    }
+    std::error_code ec;
+    if (preview.IsArgSet("-blocksdir") || !fs::equivalent(preview.GetDataDirBase(), GUIUtil::QStringToPath(data_dir), ec)) {
+        QMessageBox::critical(parent, QApplication::applicationName(), QObject::tr("Select the configured data directory with local block storage before installing a package."));
+        return false;
+    }
+    const fs::path target = preview.GetDataDirNet();
+    struct Locks {
+        std::vector<fs::path> paths;
+        ~Locks() { for (const auto& path : paths) UnlockDirectory(path, ".lock"); }
+    } locks;
+    for (const auto& path : {target, target / "blocks"}) {
+        try {
+            fs::create_directories(path);
+        } catch (const fs::filesystem_error&) {
+            QMessageBox::critical(parent, QApplication::applicationName(), QObject::tr("Cannot create the installation directory."));
+            return false;
+        }
+        if (fs::is_symlink(fs::symlink_status(path)) || util::LockDirectory(path, ".lock") != util::LockResult::Success) {
+            QMessageBox::critical(parent, QApplication::applicationName(), QObject::tr("Cannot lock the installation directory. Close any node using it."));
+            return false;
+        }
+        locks.paths.push_back(path);
+    }
+    PackageDownloadDialog dialog(package, target, preview, parent);
     if (dialog.exec() != QDialog::Accepted || !dialog.succeeded()) {
         const QString detail = dialog.lastError();
         const QString message = detail.isEmpty()

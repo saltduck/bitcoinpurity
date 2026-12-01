@@ -64,11 +64,11 @@ static size_t all_data_cb(const void *ptr, size_t size, size_t nmemb, void *user
 	size_t len, oldlen, newlen;
 	void *newmem;
 	
-	if (SIZE_MAX / size < nmemb) abort();
+	if (!size || SIZE_MAX / size < nmemb) return 0;
 	len = size * nmemb;
 	
 	oldlen = db->len;
-	if (SIZE_MAX - oldlen < len) abort();
+	if (!datum_rpc_can_append(oldlen, len)) return 0;
 	newlen = oldlen + len;
 	
 	newmem = realloc(db->buf, newlen + 1);
@@ -149,6 +149,7 @@ json_t *json_rpc_call_full(CURL *curl, const char *url, const char *userpass, co
 	char curl_err_str[CURL_ERROR_SIZE];
 	bool check_for_result = true;
 	
+	if (curl_easy_setopt(curl, CURLOPT_PROXY, "") != CURLE_OK) return NULL;
 	curl_easy_setopt(curl, CURLOPT_URL, url);
 	curl_easy_setopt(curl, CURLOPT_ENCODING, "");
 	curl_easy_setopt(curl, CURLOPT_FAILONERROR, 1L);

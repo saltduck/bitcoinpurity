@@ -1,0 +1,5 @@
+<RCC>
+    <qresource prefix="/test">
+        <file>data/node-package.zip</file>
+    </qresource>
+</RCC>

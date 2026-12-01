@@ -92,17 +92,23 @@ bool ExternalSigner::SignTransaction(PartiallySignedTransaction& psbtx, std::str
     };
 
     if (!std::any_of(psbtx.inputs.begin(), psbtx.inputs.end(), matches_signer_fingerprint)) {
-        error = "Signer fingerprint " + m_fingerprint + " does not match any of the inputs:\n" + EncodeBase64(ssTx.str());
+        error = "Signer fingerprint does not match any transaction input";
         return false;
     }
 
     const std::string command = m_command + " --stdin --fingerprint " + m_fingerprint + NetworkArg();
     const std::string stdinStr = "signtx " + EncodeBase64(ssTx.str());
 
-    const UniValue signer_result = RunCommandParseJSON(command, stdinStr);
+    UniValue signer_result;
+    try {
+        signer_result = RunCommandParseJSON(command, stdinStr);
+    } catch (const std::runtime_error&) {
+        error = "Could not read the external signer response";
+        return false;
+    }
 
     if (signer_result.find_value("error").isStr()) {
-        error = signer_result.find_value("error").get_str();
+        error = "External signer reported an error";
         return false;
     }
 
@@ -114,11 +120,14 @@ bool ExternalSigner::SignTransaction(PartiallySignedTransaction& psbtx, std::str
     PartiallySignedTransaction signer_psbtx;
     std::string signer_psbt_error;
     if (!DecodeBase64PSBT(signer_psbtx, signer_result.find_value("psbt").get_str(), signer_psbt_error)) {
-        error = strprintf("TX decode failed %s", signer_psbt_error);
+        error = "External signer returned an invalid PSBT";
         return false;
     }
 
-    psbtx = signer_psbtx;
+    if (!psbtx.Merge(signer_psbtx)) {
+        error = "Signer returned a different transaction";
+        return false;
+    }
 
     return true;
 }

@@ -4,6 +4,7 @@
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
+#include <qt/officialnetwork.h>
 #include <qt/officialbroadcasts.h>
 
 #include <clientversion.h>
@@ -11,12 +12,9 @@
 #include <kernel/official_broadcasts.h>
 #include <logging.h>
 
-#include <QCoreApplication>
 #include <QDateTime>
-#include <QEventLoop>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSettings>
 #include <QTimer>
@@ -60,20 +58,6 @@ void ConfigureBroadcastRequest(QNetworkRequest& request)
     request.setRawHeader("Cache-Control", "no-cache");
 }
 
-std::optional<int> HttpStatusCode(const QNetworkReply* reply)
-{
-    if (!reply) return std::nullopt;
-    const QVariant status = reply->attribute(QNetworkRequest::HttpStatusCodeAttribute);
-    if (!status.isValid()) return std::nullopt;
-    return status.toInt();
-}
-
-bool HttpStatusOk(const QNetworkReply* reply)
-{
-    const auto status = HttpStatusCode(reply);
-    return status && *status >= 200 && *status < 300;
-}
-
 enum class ManifestFetchStatus {
     Ok,
     NotFound, //!< HTTP 404: treat as no published notices.
@@ -92,44 +76,13 @@ ManifestFetchResult FetchManifestJson(const QUrl& url)
     QNetworkRequest request(url);
     ConfigureBroadcastRequest(request);
 
-    QNetworkReply* reply = manager.get(request);
-    QEventLoop loop;
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    timeout.setInterval(MANIFEST_FETCH_TIMEOUT_MS);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timeout.start();
-    loop.exec();
-
-    auto finish = [&](ManifestFetchResult result) {
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        return result;
-    };
-
-    if (!reply->isFinished()) {
-        reply->abort();
-        return finish({ManifestFetchStatus::Failed, {}, QObject::tr("Timed out loading official notices.")});
+    if (!ConfigureOfficialNetwork(manager, gArgs)) {
+        return {ManifestFetchStatus::Failed, {}, QObject::tr("Cannot use the configured network for official notices.")};
     }
-
-    const auto status = HttpStatusCode(reply);
-    if ((status && *status == 404) || reply->error() == QNetworkReply::ContentNotFoundError) {
-        // Missing broadcasts.json means there are currently no official notices.
-        return finish({ManifestFetchStatus::NotFound, {}, {}});
-    }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        return finish({ManifestFetchStatus::Failed, {}, reply->errorString()});
-    }
-
-    if (!HttpStatusOk(reply)) {
-        return finish({ManifestFetchStatus::Failed, {},
-            QObject::tr("Failed to load official notices (HTTP %1).").arg(status.value_or(0))});
-    }
-
-    const QByteArray body = reply->readAll();
-    return finish({ManifestFetchStatus::Ok, std::string(body.constData(), body.size()), {}});
+    const auto result = FetchOfficialManifest(manager, request, MANIFEST_FETCH_TIMEOUT_MS);
+    if (result.status == 404) return {ManifestFetchStatus::NotFound, {}, {}};
+    if (!result.error.isEmpty()) return {ManifestFetchStatus::Failed, {}, result.error};
+    return {ManifestFetchStatus::Ok, result.body.toStdString(), {}};
 }
 
 std::vector<std::string> LoadDismissedIds()

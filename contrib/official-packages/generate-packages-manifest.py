@@ -19,6 +19,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import stat
 from urllib.parse import urlsplit
 import zipfile
 
@@ -94,15 +95,31 @@ def main() -> int:
                     raise ValueError("ZIP is missing chainstate/CURRENT")
                 print(f"Detected data root: {prefix or '(ZIP root)'}", flush=True)
 
+                allowed = re.compile(
+                    r"bitcoinpurity-package\.json|blocks/|chainstate/|blocks/index/|"
+                    r"blocks/(?:xor\.dat|(?:blk|rev)[0-9]{5,}\.dat)|"
+                    r"(?:chainstate|blocks/index)/(?:CURRENT|MANIFEST-[0-9]+|[0-9]+\.(?:ldb|sst|log))"
+                )
+                for name, info in members.items():
+                    mode = stat.S_IFMT(info.external_attr >> 16)
+                    if mode not in (0, stat.S_IFDIR, stat.S_IFREG) or name != info.filename:
+                        raise ValueError(f"unsupported ZIP member: {name}")
+                    if info.is_dir() and prefix.startswith(name):
+                        continue
+                    if not name.startswith(prefix) or not allowed.fullmatch(name[len(prefix):]):
+                        raise ValueError(f"unexpected ZIP entry: {name}")
+
                 metadata = {}
                 metadata_path = prefix + "bitcoinpurity-package.json"
                 if metadata_path in members:
+                    if members[metadata_path].file_size > 64 * 1024:
+                        raise ValueError("oversized ZIP metadata")
                     try:
                         metadata = json.loads(archive.read(members[metadata_path]),
                                               object_pairs_hook=unique_object)
                     except (ValueError, UnicodeError) as error:
                         raise ValueError(f"invalid ZIP metadata: {error}") from error
-                    if not isinstance(metadata, dict):
+                    if not isinstance(metadata, dict) or set(metadata) - {"id", "snapshot_height", "base_blockhash", "prune_mib"}:
                         raise ValueError("invalid ZIP metadata: expected an object")
                 extracted_size = sum(info.file_size for info in members.values() if not info.is_dir())
 

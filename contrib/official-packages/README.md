@@ -64,7 +64,7 @@ contrib/official-packages/sign-manifest.py --sign official-packages-mainnet.json
 | `prune_mib` | `0` = full node; `>= 550` = automatic prune target in MiB |
 | `download_uri` | Official download URL for the `.zip` archive |
 | `archive_sha256` | SHA256 of the compressed archive (required, non-zero) |
-| `archive_size_bytes` | Estimated download size (for UI disk-space hints) |
+| `archive_size_bytes` | Exact compressed size in bytes, required for signed remote downloads |
 | `extracted_size_bytes` | Estimated size after extraction (for UI disk-space hints) |
 | `signature` | Required for remote manifests: base64 ECDSA signature over SHA-256 of the JSON object with this field removed |
 
@@ -96,9 +96,7 @@ chainstate/
 bitcoinpurity-package.json
 ```
 
-Optionally include `bitcoin.conf` with package-specific defaults; it is extracted
-into the datadir. Do **not** include runtime/user state such as `bitcoin_rw.conf`,
-`settings.json`, `wallets/`, peer databases, or log files.
+Only chain database files, block and undo files, the block XOR key and package metadata are accepted. The wizard takes the prune setting from the manifest. Install into unused chain storage. The installer holds the node directory locks and stages the verified content alongside the destination. After an interruption, select the same archive to resume.
 
 The manifest file documents the package identity and is validated on extraction:
 
@@ -133,22 +131,13 @@ cat > "${WORKDIR}/bitcoinpurity-package.json" <<EOF
 }
 EOF
 
-(cd "${DATADIR}" && zip -r "${WORKDIR}/${PACKAGE_ID}.zip" blocks chainstate)
+(cd "${DATADIR}" && zip -r "${WORKDIR}/${PACKAGE_ID}.zip" blocks chainstate -x "*/.lock" "*/LOCK" "*/LOG" "*/LOG.old" "*/.DS_Store")
 (cd "${WORKDIR}" && zip -u "${PACKAGE_ID}.zip" bitcoinpurity-package.json)
-# Optional: ship package defaults
-# (cd "${DATADIR}" && zip -u "${WORKDIR}/${PACKAGE_ID}.zip" bitcoin.conf)
 ```
 
-4. Compute the archive SHA256:
-
-```bash
-sha256sum "${WORKDIR}/${PACKAGE_ID}.zip"
-```
-
-5. Upload the archive to the URI referenced in the JSON config.
-
-6. Add or update the package entry in the remote `official-packages-<chain>.json`
-   hosted at `https://downloads.bitcoinpurity.org/`. No client recompile is required.
+4. Run the catalog generator below against this final ZIP. It verifies the file list and records the archive digest and size.
+5. Sign the generated catalog using the trusted manifest key.
+6. Upload the exact ZIP to its catalog URL, then publish the signed catalog.
 
 ## Generating an unsigned mainnet catalog
 
@@ -165,12 +154,11 @@ python3 contrib/official-packages/generate-packages-manifest.py \
 The script detects the common data root containing `blocks/` and `chainstate/`,
 either directly in the ZIP or inside an enclosing directory such as
 `BitcoinPurity968190/`. Multiple enclosing levels are supported; inconsistent
-or multiple data roots are rejected. macOS resource-fork entries are ignored
-when detecting the root. It reads `id`, `snapshot_height`, `base_blockhash` and
+or multiple data roots are rejected. The final archive must exclude macOS resource forks and other extra files. It reads `id`, `snapshot_height`, `base_blockhash` and
 `prune_mib` from `bitcoinpurity-package.json` at that root, prints the detected
 root, streams SHA256 over the entire ZIP,
 records its byte size, and sums the uncompressed sizes of all file entries,
-including package metadata and optional configuration. Directory entries do
+including package metadata. Directory entries do
 not contribute to the extracted size. ZIP64 archives are supported.
 
 Published older ZIPs may lack the metadata file. In that case, append all four
@@ -201,7 +189,7 @@ remote signature requirements described above remain unchanged.
 Run the standalone regressions (no node build required):
 
 ```bash
-python3 contrib/official-packages/test_generate_packages_manifest.py
+python3 -m unittest discover -s contrib/official-packages
 ```
 
 ## Download behaviour

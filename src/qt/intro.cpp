@@ -7,6 +7,7 @@
 #include <chainparams.h>
 #include <chainparamsbase.h>
 #include <clientversion.h>
+#include <qt/officialnetwork.h>
 #include <qt/intro.h>
 #include <kernel/official_packages.h>
 #include <util/chaintype.h>
@@ -28,7 +29,6 @@
 
 #include <QButtonGroup>
 #include <QCheckBox>
-#include <QCoreApplication>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
@@ -41,10 +41,7 @@
 #include <QMessageBox>
 #include <QApplication>
 #include <QNetworkAccessManager>
-#include <QNetworkReply>
 #include <QNetworkRequest>
-#include <QEventLoop>
-#include <QTimer>
 #include <QUrl>
 #include <QPushButton>
 #include <QRadioButton>
@@ -61,46 +58,21 @@ namespace {
 
 static constexpr int OFFICIAL_PACKAGES_FETCH_TIMEOUT_MS{30'000};
 
-std::optional<std::string> FetchOfficialPackagesJson(const QUrl& url, QString& error_out)
+std::optional<std::string> FetchOfficialPackagesJson(const QUrl& url, const ArgsManager& settings, QString& error_out)
 {
     QNetworkAccessManager manager;
     QNetworkRequest request(url);
     request.setHeader(QNetworkRequest::UserAgentHeader,
         QStringLiteral("%1/%2").arg(CLIENT_NAME, QString::fromStdString(FormatFullVersion())));
     request.setAttribute(QNetworkRequest::RedirectPolicyAttribute, QNetworkRequest::NoLessSafeRedirectPolicy);
-    QNetworkReply* reply = manager.get(request);
-
-    QEventLoop loop;
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    timeout.setInterval(OFFICIAL_PACKAGES_FETCH_TIMEOUT_MS);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timeout.start();
-    loop.exec();
-
-    if (!reply->isFinished()) {
-        error_out = QStringLiteral("Timed out loading the official package list.");
-        reply->abort();
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    if (!ConfigureOfficialNetwork(manager, settings)) {
+        error_out = QObject::tr("Cannot use the configured proxy for official requests.");
         return std::nullopt;
     }
-    if (reply->error() != QNetworkReply::NoError) {
-        error_out = reply->errorString();
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        return std::nullopt;
-    }
-
-    std::string contents = reply->readAll().toStdString();
-    reply->deleteLater();
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    if (contents.empty()) {
-        error_out = QStringLiteral("The official package list was empty.");
-        return std::nullopt;
-    }
-    return contents;
+    const auto result = FetchOfficialManifest(manager, request, OFFICIAL_PACKAGES_FETCH_TIMEOUT_MS);
+    error_out = result.error;
+    if (!error_out.isEmpty()) return std::nullopt;
+    return result.body.toStdString();
 }
 
 } // namespace
@@ -227,6 +199,7 @@ bool NeedsSyncSetup(const fs::path& base_datadir)
 {
     const fs::path settings_path = NetworkSettingsPath(base_datadir);
     std::error_code ec;
+    if (fs::exists(settings_path.parent_path() / PACKAGE_INSTALL_PENDING, ec)) return true;
     if (!fs::exists(settings_path, ec) || ec) {
         return true;
     }
@@ -467,7 +440,10 @@ IntroSyncModePage::IntroSyncModePage(Intro* wizard, int64_t blockchain_size_gb)
     package_detail->setIndent(20);
     layout->addWidget(package_detail);
 
-    m_official_package->setEnabled(false);
+    connect(m_official_package, &QRadioButton::clicked, this, [this] {
+        m_wizard->reloadOfficialPackages();
+        m_wizard->updateOfficialPackageAvailability();
+    });
 
     connect(m_p2p_full, &QRadioButton::toggled, m_wizard, &Intro::onSyncModeChanged);
     connect(m_official_package, &QRadioButton::toggled, m_wizard, &Intro::onSyncModeChanged);
@@ -480,11 +456,12 @@ IntroSyncMode IntroSyncModePage::syncMode() const
 
 void IntroSyncModePage::initializePage()
 {
-    m_official_package->setEnabled(false);
-    m_official_package->setToolTip(Intro::tr("Loading official package list…"));
-    QApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    m_wizard->reloadOfficialPackages();
-    m_wizard->updateOfficialPackageAvailability();
+    m_p2p_full->setChecked(true);
+    m_official_package->setEnabled(true);
+    if (gArgs.IsArgSet("-officialpackages") || FindDatadirOfficialPackagesConfigPath(gArgs, Params().GetChainType())) {
+        m_wizard->reloadOfficialPackages();
+        m_wizard->updateOfficialPackageAvailability();
+    }
 }
 
 IntroStoragePage::IntroStoragePage(Intro* wizard)
@@ -802,17 +779,31 @@ void Intro::reloadOfficialPackages()
 {
     const ChainType chain = Params().GetChainType();
     m_official_packages_load_error.clear();
+    // GetDataDirBase can only resolve a custom directory after it exists.
+    const fs::path selected = GUIUtil::QStringToPath(getDataDirectory());
+    try {
+        fs::create_directories(selected);
+    } catch (const fs::filesystem_error&) {
+        m_official_packages.clear();
+        m_official_packages_load_error = tr("Cannot open the selected data directory.");
+        return;
+    }
 
-    if (gArgs.IsArgSet("-officialpackages")) {
-        m_official_packages = LoadOfficialDataPackages(gArgs, chain);
+    ArgsManager settings;
+    if (!ReadWizardNetworkSettings(settings, m_official_packages_load_error)) {
+        m_official_packages.clear();
+        return;
+    }
+    if (settings.IsArgSet("-officialpackages")) {
+        m_official_packages = LoadOfficialDataPackages(settings, chain);
         if (m_official_packages.empty()) {
             m_official_packages_load_error = tr("Could not read the file specified by -officialpackages.");
         }
         return;
     }
 
-    if (FindDatadirOfficialPackagesConfigPath(gArgs, chain)) {
-        m_official_packages = LoadOfficialDataPackages(gArgs, chain);
+    if (FindDatadirOfficialPackagesConfigPath(settings, chain)) {
+        m_official_packages = LoadOfficialDataPackages(settings, chain);
         if (m_official_packages.empty()) {
             m_official_packages_load_error = tr("Could not read the official package list from the data directory.");
         }
@@ -827,7 +818,7 @@ void Intro::reloadOfficialPackages()
     }
 
     QString fetch_error;
-    const auto contents = FetchOfficialPackagesJson(QUrl(QString::fromStdString(*url)), fetch_error);
+    const auto contents = FetchOfficialPackagesJson(QUrl(QString::fromStdString(*url)), settings, fetch_error);
     if (!contents) {
         LogPrintf("Failed to fetch official packages from %s: %s\n", *url, fetch_error.toStdString());
         m_official_packages.clear();
@@ -903,7 +894,7 @@ bool Intro::confirmNonEmptyDataDirectory()
         QMessageBox::Cancel, this);
     message.setTextFormat(Qt::PlainText);
     message.setInformativeText(syncMode() == IntroSyncMode::OFFICIAL_PACKAGE
-        ? tr("Installing the official data package may overwrite existing blockchain data (blocks/ and chainstate/) and bitcoin.conf in this directory. Back up any data you want to keep before continuing.")
+        ? tr("Installing the official data package requires unused blocks/ and chainstate/ storage. Your existing bitcoin.conf and wallets are preserved.")
         : tr("Continuing will use this directory and may update existing node data and settings. Make sure this is the directory you intend to use."));
     QPushButton* continue_button = message.addButton(tr("Continue"), QMessageBox::AcceptRole);
     message.setDefaultButton(QMessageBox::Cancel);

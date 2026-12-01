@@ -265,7 +265,7 @@ typedef struct {
 	T_DATUM_STRATUM_THREADPOOL_DATA *sdata;
 } T_DATUM_MINER_DATA;
 
-extern int global_latest_stratum_job_index;
+extern atomic_int global_latest_stratum_job_index;
 extern pthread_rwlock_t stratum_global_job_ptr_lock;
 extern T_DATUM_STRATUM_JOB *global_cur_stratum_jobs[MAX_STRATUM_JOBS];
 

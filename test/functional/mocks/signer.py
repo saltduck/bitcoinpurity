@@ -7,6 +7,8 @@ import os
 import sys
 import argparse
 import json
+import time
+from pathlib import Path
 
 def perform_pre_checks():
     mock_result_path = os.path.join(os.getcwd(), "mock_result")
@@ -60,16 +62,19 @@ def signtx(args):
     if args.fingerprint != "00000001":
         return sys.stdout.write(json.dumps({"error": "Unexpected fingerprint", "fingerprint": args.fingerprint}))
 
-    with open(os.path.join(os.getcwd(), "mock_psbt"), "r", encoding="utf8") as f:
-        mock_psbt = f.read()
-
-    if args.fingerprint == "00000001" :
-        sys.stdout.write(json.dumps({
-            "psbt": mock_psbt,
-            "complete": True
-        }))
-    else:
-        sys.stdout.write(json.dumps({"psbt": args.psbt}))
+    if Path("mock_sign_error").exists():
+        return sys.stdout.write(json.dumps({"error": "fixture-only-wallet-data"}))
+    response = Path("mock_psbt")
+    if not response.exists():
+        request = Path("sign-request.tmp")
+        request.write_text(args.psbt, encoding="utf8")
+        request.replace("sign-request")
+        deadline = time.monotonic() + 30
+        while not response.exists():
+            if time.monotonic() >= deadline:
+                return sys.stdout.write(json.dumps({"error": "Timed out waiting for test signature"}))
+            time.sleep(0.05)
+    sys.stdout.write(json.dumps({"psbt": response.read_text(encoding="utf8"), "complete": True}))
 
 parser = argparse.ArgumentParser(prog='./signer.py', description='External signer mock')
 parser.add_argument('--fingerprint')

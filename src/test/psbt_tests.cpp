@@ -2,6 +2,7 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or https://opensource.org/license/mit/.
 
+#include <external_signer.h>
 #include <psbt.h>
 #include <test/util/setup_common.h>
 
@@ -17,6 +18,17 @@ static PSBTProprietary MakeProprietary(uint64_t subtype, uint8_t key_data, uint8
         .key = {key_data},
         .value = {value},
     };
+}
+
+BOOST_AUTO_TEST_CASE(signer_fingerprint_error_excludes_wallet_data)
+{
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{});
+    PartiallySignedTransaction psbt(tx);
+    ExternalSigner signer("", "regtest", "00000001", "fixture");
+    std::string error;
+    BOOST_CHECK(!signer.SignTransaction(psbt, error));
+    BOOST_CHECK_EQUAL(error, "Signer fingerprint does not match any transaction input");
 }
 
 BOOST_AUTO_TEST_CASE(merge_proprietary_fields)

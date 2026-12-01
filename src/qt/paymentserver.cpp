@@ -31,6 +31,8 @@
 #include <QLocalSocket>
 #include <QStringList>
 #include <QUrlQuery>
+#include <QTimer>
+#include <QtEndian>
 
 const int BITCOIN_IPC_CONNECT_TIMEOUT = 1000; // milliseconds
 const QString BITCOIN_IPC_PREFIX("bitcoin:");
@@ -238,24 +240,38 @@ void PaymentServer::handleURIOrFile(const QString& s)
     }
 }
 
+static constexpr quint32 MAX_URI_BYTES{64 * 1024};
+
+PaymentServer::Frame PaymentServer::readFrame(QIODevice& socket, QString& uri)
+{
+    const auto header = socket.peek(sizeof(quint32));
+    if (header.size() != sizeof(quint32)) return Frame::Incomplete;
+    const quint32 length = qFromBigEndian<quint32>(header.constData());
+    if (length == 0 || length > MAX_URI_BYTES || length % 2 != 0) return Frame::Invalid;
+    if (socket.bytesAvailable() < qint64(sizeof(quint32) + length)) return Frame::Incomplete;
+    QDataStream in(&socket);
+    in.setVersion(QDataStream::Qt_4_0);
+    in >> uri;
+    return in.status() == QDataStream::Ok ? Frame::Complete : Frame::Invalid;
+}
+
 void PaymentServer::handleURIConnection()
 {
-    QLocalSocket *clientConnection = uriServer->nextPendingConnection();
-
-    while (clientConnection->bytesAvailable() < (int)sizeof(quint32))
-        clientConnection->waitForReadyRead();
-
-    connect(clientConnection, &QLocalSocket::disconnected, clientConnection, &QLocalSocket::deleteLater);
-
-    QDataStream in(clientConnection);
-    in.setVersion(QDataStream::Qt_4_0);
-    if (clientConnection->bytesAvailable() < (int)sizeof(quint16)) {
-        return;
-    }
-    QString msg;
-    in >> msg;
-
-    handleURIOrFile(msg);
+    auto* socket = uriServer->nextPendingConnection();
+    if (!socket) return;
+    socket->setReadBufferSize(MAX_URI_BYTES + sizeof(quint32));
+    connect(socket, &QLocalSocket::disconnected, socket, &QObject::deleteLater);
+    QTimer::singleShot(BITCOIN_IPC_CONNECT_TIMEOUT, socket, &QObject::deleteLater);
+    const auto read = [this, socket] {
+        QString uri;
+        const Frame frame = readFrame(*socket, uri);
+        if (frame == Frame::Incomplete) return;
+        socket->abort();
+        socket->deleteLater();
+        if (frame == Frame::Complete) handleURIOrFile(uri);
+    };
+    connect(socket, &QLocalSocket::readyRead, this, read);
+    read();
 }
 
 void PaymentServer::setOptionsModel(OptionsModel *_optionsModel)

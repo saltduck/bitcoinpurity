@@ -4,25 +4,21 @@
 
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
+#include <qt/officialnetwork.h>
 #include <qt/softwareupdater.h>
 
 #include <qt/guiutil.h>
 
 #include <clientversion.h>
 #include <common/args.h>
-#include <crypto/sha256.h>
 #include <kernel/software_updates.h>
 #include <logging.h>
 #include <util/fs.h>
-#include <util/strencodings.h>
 
-#include <QApplication>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
-#include <QEventLoop>
-#include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QMessageBox>
@@ -38,8 +34,6 @@
 #include <QVariant>
 #include <QVBoxLayout>
 
-#include <array>
-#include <fstream>
 #include <optional>
 
 namespace {
@@ -127,61 +121,14 @@ std::optional<std::string> FetchManifestJson(const QUrl& url, QString& error_out
     QNetworkRequest request(url);
     ConfigureUpdateRequest(request);
 
-    QNetworkReply* reply = manager.get(request);
-    QEventLoop loop;
-    QTimer timeout;
-    timeout.setSingleShot(true);
-    timeout.setInterval(MANIFEST_FETCH_TIMEOUT_MS);
-    QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-    QObject::connect(&timeout, &QTimer::timeout, &loop, &QEventLoop::quit);
-    timeout.start();
-    loop.exec();
-
-    if (!reply->isFinished()) {
-        error_out = QObject::tr("Timed out loading the release manifest.");
-        reply->abort();
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
+    if (!ConfigureOfficialNetwork(manager, gArgs)) {
+        error_out = QObject::tr("Cannot use the configured network for official updates.");
         return std::nullopt;
     }
-
-    if (reply->error() != QNetworkReply::NoError) {
-        error_out = reply->errorString();
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        return std::nullopt;
-    }
-
-    if (!HttpStatusOk(reply)) {
-        const auto status = HttpStatusCode(reply);
-        error_out = QObject::tr("Failed to load the release manifest (HTTP %1).").arg(status.value_or(0));
-        reply->deleteLater();
-        QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-        return std::nullopt;
-    }
-
-    const QByteArray body = reply->readAll();
-    reply->deleteLater();
-    QCoreApplication::processEvents(QEventLoop::ExcludeUserInputEvents);
-    return std::string(body.constData(), body.size());
-}
-
-bool HashFileSha256(const fs::path& path, uint256& hash_out)
-{
-    CSHA256 hasher;
-    std::ifstream file{path, std::ios::binary};
-    if (!file) return false;
-    std::array<unsigned char, 1 << 16> buffer{};
-    while (file) {
-        file.read(reinterpret_cast<char*>(buffer.data()), buffer.size());
-        const std::streamsize bytes = file.gcount();
-        if (bytes > 0) {
-            hasher.Write(buffer.data(), static_cast<size_t>(bytes));
-        }
-    }
-    if (!file.eof() && file.fail()) return false;
-    hasher.Finalize(hash_out.begin());
-    return true;
+    const auto result = FetchOfficialManifest(manager, request, MANIFEST_FETCH_TIMEOUT_MS);
+    error_out = result.error;
+    if (!error_out.isEmpty()) return std::nullopt;
+    return result.body.toStdString();
 }
 
 class SoftwareUpdateDownloadDialog : public QDialog
@@ -195,7 +142,8 @@ public:
         QWidget* parent)
         : QDialog(parent, GUIUtil::dialog_flags),
           m_release(release),
-          m_artifact(artifact)
+          m_artifact(artifact),
+          m_output(QString{}, artifact.archive_size_bytes, artifact.archive_sha256)
     {
         setWindowTitle(tr("Download Update"));
         auto* layout = new QVBoxLayout(this);
@@ -224,7 +172,7 @@ public:
         m_stall_timer->setInterval(1000);
         connect(m_stall_timer, &QTimer::timeout, this, &SoftwareUpdateDownloadDialog::checkStall);
 
-        startDownload();
+        QTimer::singleShot(0, this, &SoftwareUpdateDownloadDialog::startDownload);
     }
 
 private Q_SLOTS:
@@ -240,8 +188,10 @@ private Q_SLOTS:
     void onReadyRead()
     {
         if (!m_reply || !m_output.isOpen()) return;
-        m_output.write(m_reply->readAll());
-        m_output.flush();
+        if (!CopyAvailable(*m_reply, m_output, m_artifact.archive_size_bytes)) {
+            m_reply->abort();
+            return;
+        }
         m_last_progress_ms = QDateTime::currentMSecsSinceEpoch();
         updateProgress();
     }
@@ -258,11 +208,8 @@ private Q_SLOTS:
         const bool http_ok = HttpStatusOk(m_reply) && destination_allowed;
         const auto http_status = HttpStatusCode(m_reply);
 
-        if (m_output.isOpen()) {
-            m_output.write(m_reply->readAll());
-            m_output.flush();
-            m_output.close();
-        }
+        const bool written = !cancelled && error == QNetworkReply::NoError && http_ok &&
+            CopyAvailable(*m_reply, m_output, m_artifact.archive_size_bytes);
 
         m_reply->deleteLater();
         m_reply = nullptr;
@@ -271,24 +218,17 @@ private Q_SLOTS:
         if (cancelled) return;
 
         if (error != QNetworkReply::NoError) {
-            fs::remove(m_download_path);
             fail(error_string);
             return;
         }
 
         if (!http_ok) {
-            fs::remove(m_download_path);
             fail(tr("Download failed (HTTP %1).").arg(http_status.value_or(0)));
             return;
         }
 
-        std::error_code ec;
-        const uint64_t file_size = fs::file_size(m_download_path, ec);
-        if (ec || file_size != m_artifact.archive_size_bytes) {
-            fs::remove(m_download_path);
-            fail(tr("Download verification failed: expected %1 bytes, got %2.")
-                .arg(m_artifact.archive_size_bytes)
-                .arg(ec ? 0 : file_size));
+        if (!written) {
+            fail(tr("Download exceeded its signed size or could not be written."));
             return;
         }
 
@@ -297,19 +237,23 @@ private Q_SLOTS:
 
     void checkStall()
     {
-        if (!m_reply || m_total_bytes == 0) return;
+        if (!m_reply) return;
         const qint64 now = QDateTime::currentMSecsSinceEpoch();
         if (now - m_last_progress_ms > DOWNLOAD_STALL_TIMEOUT_MS) {
-            fail(tr("Download stalled. Please try again."));
+            disconnect(m_reply, nullptr, this, nullptr);
             m_reply->abort();
+            m_reply->deleteLater();
+            m_reply = nullptr;
+            fail(tr("Download stalled. Please try again."));
         }
     }
 
 private:
     void startDownload()
     {
-        if (fs::exists(m_download_path)) {
-            fs::remove(m_download_path);
+        if (!ConfigureOfficialNetwork(*m_manager, gArgs)) {
+            fail(tr("Cannot use the configured network for official updates."));
+            return;
         }
 
         QNetworkRequest request(QUrl(QString::fromStdString(m_artifact.download_uri)));
@@ -323,6 +267,7 @@ private:
         }
 
         m_reply = m_manager->get(request);
+        m_reply->setReadBufferSize(64 * 1024);
         connect(m_reply, &QNetworkReply::redirected, this, [this](const QUrl& target) {
             const auto policy = target.isRelative() ? m_reply->url().resolved(target) : target;
             if (!IsSoftwareUpdateDownloadUriAllowed(policy.toString(QUrl::FullyEncoded).toStdString(), SoftwareUpdateTrustPolicy::REMOTE_SIGNED)) {
@@ -363,13 +308,8 @@ private:
         m_status->setText(tr("Verifying download…"));
         m_progress->setRange(0, 0);
 
-        uint256 digest;
-        if (!HashFileSha256(m_download_path, digest) || digest != m_artifact.archive_sha256) {
-            const QString expected = QString::fromStdString(HexStr(Span<const uint8_t>(m_artifact.archive_sha256.begin(), m_artifact.archive_sha256.size())));
-            const QString actual = QString::fromStdString(HexStr(Span<const uint8_t>(digest.begin(), digest.size())));
-            fs::remove(m_download_path);
-            fail(tr("Download verification failed: SHA256 mismatch.\n\nExpected: %1\nActual:   %2\n\nThe file was removed.")
-                .arg(expected, actual));
+        if (!m_output.verifyAndCommit()) {
+            fail(tr("The download could not be verified or saved."));
             return;
         }
 
@@ -409,7 +349,7 @@ private:
     QProgressBar* m_progress{nullptr};
     QNetworkAccessManager* m_manager{nullptr};
     QNetworkReply* m_reply{nullptr};
-    QFile m_output;
+    VerifiedArtifact m_output;
     QTimer* m_stall_timer{nullptr};
     uint64_t m_total_bytes{0};
     qint64 m_last_progress_ms{0};

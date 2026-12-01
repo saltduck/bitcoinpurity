@@ -45,6 +45,12 @@ class FilelockTest(BitcoinTestFramework):
         pid_file = datadir / BITCOIN_PID_FILENAME_DEFAULT
         assert pid_file.exists()
 
+        self.log.info("Check that a pending package blocks node startup until publication completes")
+        pending = self.nodes[1].chain_path / ".package-install-pending"
+        pending.mkdir(parents=True)
+        self.nodes[1].assert_start_raises_init_error(expected_msg="Error: An official package installation was interrupted.", match=ErrorMatch.PARTIAL_REGEX)
+        pending.rmdir()
+
         if self.is_wallet_compiled():
             def check_wallet_filelock(descriptors):
                 wallet_name = ''.join([random.choice(string.ascii_lowercase) for _ in range(6)])

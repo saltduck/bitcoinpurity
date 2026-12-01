@@ -83,7 +83,7 @@ static uint64_t rejected_other;
 int stratum_job_next = 0;
 T_DATUM_STRATUM_JOB stratum_job_list[MAX_STRATUM_JOBS];
 
-int global_latest_stratum_job_index = -1;
+atomic_int global_latest_stratum_job_index = -1;
 T_DATUM_STRATUM_JOB *global_cur_stratum_jobs[MAX_STRATUM_JOBS] = { 0 };
 
 pthread_rwlock_t stratum_global_job_ptr_lock = PTHREAD_RWLOCK_INITIALIZER;
@@ -393,7 +393,6 @@ void *datum_stratum_v1_socket_server(void *arg) {
 	if (i < 0) {
 		DLOG_DEBUG("Waiting for our first job before starting listening server...");
 		j = 0;
-		i = global_latest_stratum_job_index;
 		while(i<0 && !datum_embedded_should_stop()) {
 			usleep(50000);
 			pthread_rwlock_rdlock(&stratum_global_job_ptr_lock);
