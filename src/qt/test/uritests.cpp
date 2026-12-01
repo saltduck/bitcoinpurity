@@ -7,7 +7,7 @@
 #include <qt/guiutil.h>
 #include <qt/walletmodel.h>
 
-#include <bitcoin-build-config.h>
+#include <bitcoin-build-config.h> // IWYU pragma: keep
 #include <qt/officialnetwork.h>
 #ifdef ENABLE_WALLET
 #include <qt/paymentserver.h>
