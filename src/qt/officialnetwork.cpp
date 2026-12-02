@@ -161,7 +161,7 @@ QString PackageCacheFilename(const QUrl& url, const uint256& digest)
     // Keep portable existing cache names so downloads can resume after an upgrade.
     static const QRegularExpression safe("^[a-zA-Z0-9_-][a-zA-Z0-9_. -]{0,180}\\.zip$", QRegularExpression::CaseInsensitiveOption);
     static const QRegularExpression reserved("^(con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\\.|$)", QRegularExpression::CaseInsensitiveOption);
-    const QString name = url.fileName(QUrl::FullyDecoded);
+    QString name = url.fileName(QUrl::FullyDecoded);
     if (safe.match(name).capturedLength() == name.size() && !name.isEmpty() && !name.contains(" .") && !reserved.match(name).hasMatch()) return name;
     return QString::fromStdString(digest.GetHex()) + ".zip";
 }
