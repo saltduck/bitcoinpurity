@@ -288,18 +288,21 @@ class PrioritiseTransactionTest(BitcoinTestFramework):
 
         # Test that calling prioritisetransaction is sufficient to trigger
         # getblocktemplate to (eventually) return a new block.
+        # Compare the template transactions rather than the whole template,
+        # whose curtime follows the clock even when the template is reused.
+        def template_txids():
+            return [tx["txid"] for tx in self.nodes[0].getblocktemplate({'rules': ['segwit']})["transactions"]]
+
         mock_time = int(time.time())
         self.nodes[0].setmocktime(mock_time)
-        template = self.nodes[0].getblocktemplate({'rules': ['segwit']})
+        assert tx_id in template_txids()
         self.nodes[0].prioritisetransaction(txid=tx_id, fee_delta=-int(self.relayfee*COIN))
 
         # Calling prioritisetransaction with the inverse amount should delete its prioritisation entry
         assert tx_id not in self.nodes[0].getprioritisedtransactions()
 
         self.nodes[0].setmocktime(mock_time+10)
-        new_template = self.nodes[0].getblocktemplate({'rules': ['segwit']})
-
-        assert template != new_template
+        assert tx_id not in template_txids()
 
 if __name__ == '__main__':
     PrioritiseTransactionTest(__file__).main()

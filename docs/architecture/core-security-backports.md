@@ -7,6 +7,12 @@ Adaptations also match the official
   `1e0c407377034e9cbb4d52f1f534c06cdf202a36`: add sockets to select's exception
   set only when RECV is requested. This prevents urgent data from bypassing
   receive backpressure. GenerateWaitSockets already honors fPauseRecv here.
+  Follow-up [#36716](https://github.com/bitcoin/bitcoin/pull/36716), commit
+  `97e3c9562291f5bbc2b03fef1c70e4975eb2a8c6`: the exception set is used only
+  when ERR is requested, and ConnectToSocket is the only caller that requests
+  it. Established connections no longer wake up for urgent data, which recv()
+  never returns. This branch keeps the RECV/SEND/ERR names that predate
+  upstream's RecvEvent/SendEvent/ErrorEvent scripted-diff.
 - [#36667](https://github.com/bitcoin/bitcoin/pull/36667), commit
   `cc2534cdf7b14d0f1a18928ebaab7f7fdd7e839e`: record false-to-true fPauseSend
   transitions in both PushMessage and SocketSendData. Use this branch's

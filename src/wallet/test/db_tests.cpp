@@ -385,6 +385,66 @@ BOOST_AUTO_TEST_CASE(concurrent_txn_dont_interfere)
     BOOST_CHECK(handler2->Read(key, read_value));
     BOOST_CHECK_EQUAL(read_value, value2);
 }
+
+BOOST_AUTO_TEST_CASE(move_database)
+{
+    const auto make_db = [](const fs::path& path) {
+        DatabaseOptions options;
+        options.require_create = true;
+        options.require_format = DatabaseFormat::SQLITE;
+        DatabaseStatus status;
+        bilingual_str error;
+        std::unique_ptr<WalletDatabase> db{MakeDatabase(path, options, status, error)};
+        BOOST_REQUIRE_MESSAGE(db, error.original);
+        BOOST_REQUIRE(db->MakeBatch()->Write(std::string{"key"}, std::string{"value"}));
+        return db;
+    };
+    DatabaseOptions opts;
+    opts.require_format = DatabaseFormat::SQLITE;
+
+    // The db is moved into a new directory and reopened from there
+    const fs::path dst{m_path_root / "dst"};
+    std::unique_ptr<WalletDatabase> db{make_db(m_path_root / "src")};
+    BOOST_REQUIRE(MoveDatabase(db, dst, opts));
+    BOOST_CHECK_EQUAL(db->Filename(), fs::PathToString(dst / "wallet.dat"));
+    std::string value;
+    BOOST_CHECK(db->MakeBatch()->Read(std::string{"key"}, value));
+    BOOST_CHECK_EQUAL(value, "value");
+    BOOST_CHECK(!fs::exists(m_path_root / "src" / "wallet.dat"));
+    db.reset();
+
+    // A leftover file of the db at the destination stops the move
+    const fs::path leftover_dst{m_path_root / "leftover_dst"};
+    fs::create_directories(leftover_dst);
+    std::ofstream{leftover_dst / "wallet.dat-journal"} << "leftover";
+    db = make_db(m_path_root / "src2");
+    const auto leftover_res{MoveDatabase(db, leftover_dst, opts)};
+    BOOST_REQUIRE(!leftover_res);
+    BOOST_CHECK(util::ErrorString(leftover_res).original.find("unexpected file") != std::string::npos);
+    BOOST_CHECK(fs::exists(m_path_root / "src2" / "wallet.dat"));
+    BOOST_CHECK(!fs::exists(leftover_dst / "wallet.dat"));
+    db.reset();
+
+#ifndef WIN32
+    // A destination that can't be checked stops the move as well, without reporting a file that isn't there
+    const fs::path locked_dst{m_path_root / "locked_dst"};
+    fs::create_directories(locked_dst);
+    fs::permissions(locked_dst, fs::perms::owner_read | fs::perms::owner_write);
+    // Check the returned type rather than ec: libstdc++ also sets ec when the path is merely not found
+    std::error_code ec;
+    if (fs::symlink_status(locked_dst / "probe", ec).type() != fs::file_type::not_found) { // Not enforced when running as root
+        db = make_db(m_path_root / "src3");
+        const auto locked_res{MoveDatabase(db, locked_dst, opts)};
+        BOOST_REQUIRE(!locked_res);
+        const std::string locked_error{util::ErrorString(locked_res).original};
+        BOOST_CHECK_MESSAGE(locked_error.find("could not be checked") != std::string::npos, locked_error);
+        BOOST_CHECK(locked_error.find("unexpected file") == std::string::npos);
+        BOOST_CHECK(fs::exists(m_path_root / "src3" / "wallet.dat"));
+        db.reset();
+    }
+    fs::permissions(locked_dst, fs::perms::owner_all);
+#endif
+}
 #endif // USE_SQLITE
 
 BOOST_AUTO_TEST_SUITE_END()

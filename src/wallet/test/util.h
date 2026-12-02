@@ -106,6 +106,9 @@ class MockableDatabase : public WalletDatabase
 public:
     MockableData m_records;
     bool m_pass{true};
+    //! Path returned by Filename(). Code that puts files next to the wallet's database (such as the backup made
+    //! by wallet migration) uses its directory, so set it to a path inside the wallet directory in that case.
+    fs::path m_path{"mockable"};
 
     MockableDatabase(MockableData records = {}) : WalletDatabase(), m_records(records) {}
     ~MockableDatabase() = default;
@@ -115,14 +118,14 @@ public:
     void RemoveRef() override {}
 
     bool Rewrite(const char* pszSkip=nullptr) override { return m_pass; }
-    bool Backup(const std::string& strDest) const override { return m_pass; }
+    bool Backup(const std::string& strDest) const override;
     void Flush() override {}
     void Close() override {}
     bool PeriodicFlush() override { return m_pass; }
     void IncrementUpdateCounter() override {}
     void ReloadDbEnv() override {}
 
-    std::string Filename() override { return "mockable"; }
+    std::string Filename() override { return fs::PathToString(m_path); }
     std::vector<fs::path> Files() override { return {}; }
     std::string Format() override { return "mock"; }
     std::unique_ptr<DatabaseBatch> MakeBatch(bool flush_on_close = true) override { return std::make_unique<MockableBatch>(m_records, m_pass); }

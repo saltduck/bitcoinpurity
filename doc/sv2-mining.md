@@ -79,8 +79,12 @@ node's own computer. For miners on your LAN, use the node's LAN address as
 shown above and allow inbound TCP port `23334` from the miner network.
 `sv2listen` takes a numeric IP address, without a port.
 
-The default limits are 32 connections in total and four per source IP. If
-several miners share one source IP, adjust `sv2maxperip` accordingly.
+The default limits are 32 connections in total and four per source. A source
+is an IPv4 address or an IPv6 /64 prefix; failed authorizations are counted per
+source in the same way. If several miners share one source, adjust
+`sv2maxperip` accordingly. When a limit is reached, a new connection takes the
+place of the oldest connection that has not authorized yet; authorized miners
+keep their connections, and the new connection is refused if only those remain.
 
 Keep the local password in the configuration file. Avoid `#`, newlines and
 leading or trailing whitespace in values entered through Qt settings.
@@ -109,7 +113,11 @@ account: `sv2identity` identifies the gateway to the pool, and worker names
 remain local.
 
 Local authentication is optional (`sv2auth=0` by default). The example enables
-it explicitly.
+it explicitly. With `sv2auth=0` the gateway accepts miners only from loopback
+(`127.0.0.0/8`, `::1`), private (`10.0.0.0/8`, `172.16.0.0/12`,
+`192.168.0.0/16`, `fc00::/7`) and link-local (`169.254.0.0/16`, `fe80::/10`)
+addresses, as the DATUM listener does. Set `sv2auth=1` to accept miners from
+other addresses.
 
 ## 3. Check operation
 
@@ -151,7 +159,7 @@ same status snapshot as this RPC.
 
 | Symptom | Checks |
 | --- | --- |
-| Miner cannot connect | Check the node's LAN address, listener port and firewall. A listener on `127.0.0.1` is unavailable to LAN miners. Check total and per-IP connection limits. |
+| Miner cannot connect | With `sv2auth=0`, check that the miner's address is loopback, private or link-local. Check the node's LAN address, listener port and firewall. A listener on `127.0.0.1` is unavailable to LAN miners. Check total and per-IP connection limits. |
 | Miner authorization fails | Check `sv2auth`, the `sv2user` / `user.worker` format and `sv2password`. These are local credentials. |
 | Status stays at `connecting` or `retrying` | Check `stage` and the retained bounded `error`, then both endpoints, reachability, authority public keys and upstream identity. |
 | Status stays at `declaring` | Check that the pool's Mining/JDS services support this Full-Template protocol dialect and accept locally declared jobs. |

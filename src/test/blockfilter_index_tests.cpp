@@ -13,6 +13,7 @@
 #include <pow.h>
 #include <test/util/blockfilter.h>
 #include <test/util/index.h>
+#include <test/util/mining.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
 
@@ -68,23 +69,19 @@ CBlock BuildChainTestingSetup::CreateBlock(const CBlockIndex* prev,
     const CScript& scriptPubKey)
 {
     BlockAssembler::Options options;
+    options.use_mempool = false;
     options.coinbase_output_script = scriptPubKey;
     auto pblocktemplate = BlockAssembler{m_node.chainman->ActiveChainstate(), m_node.mempool.get(), options, m_node}.CreateNewBlock();
     CBlock& block = pblocktemplate->block;
-    block.hashPrevBlock = prev->GetBlockHash();
-    block.nTime = prev->nTime + 1;
 
-    // Replace mempool-selected txns with just coinbase plus passed-in txns:
-    block.vtx.resize(1);
+    // The template is built on the active tip, so repoint it at prev.
+    SwitchBlockParent(block, *prev, /*new_time=*/prev->nTime + 1, m_node.chainman->GetConsensus());
+
+    // Add the passed-in txns after the coinbase:
     for (const CMutableTransaction& tx : txns) {
         block.vtx.push_back(MakeTransactionRef(tx));
     }
-    {
-        CMutableTransaction tx_coinbase{*block.vtx.at(0)};
-        tx_coinbase.vin.at(0).scriptSig = CScript{} << prev->nHeight + 1;
-        block.vtx.at(0) = MakeTransactionRef(std::move(tx_coinbase));
-        block.hashMerkleRoot = BlockMerkleRoot(block);
-    }
+    block.hashMerkleRoot = BlockMerkleRoot(block);
 
     while (!CheckProofOfWork(block.GetHash(), block.nBits, m_node.chainman->GetConsensus())) ++block.nNonce;
 
@@ -306,6 +303,24 @@ BOOST_FIXTURE_TEST_CASE(blockfilter_index_init_destroy, BasicTestingSetup)
 
     filter_index = GetBlockFilterIndex(BlockFilterType::BASIC);
     BOOST_CHECK(filter_index == nullptr);
+}
+
+BOOST_FIXTURE_TEST_CASE(switch_block_parent_coinbase, BuildChainTestingSetup)
+{
+    auto& chainman{*Assert(m_node.chainman)};
+    const auto& consensus{chainman.GetConsensus()};
+    const CBlockIndex* genesis{WITH_LOCK(::cs_main, return chainman.ActiveChain().Genesis())};
+    const int length{consensus.nSubsidyHalvingInterval};
+    std::vector<std::shared_ptr<CBlock>> chain;
+    // The templates are built on the active tip at height 100, before the first halving.
+    BOOST_REQUIRE(BuildChain(genesis, CScript{} << OP_TRUE, length, chain));
+    BOOST_CHECK_EQUAL(chain[0]->vtx[0]->vin[0].scriptSig.size(), 2);
+    for (int i{0}; i < length; ++i) {
+        const auto& block{chain[i]};
+        BOOST_CHECK_EQUAL(block->vtx[0]->vout[0].nValue, GetBlockSubsidy(i + 1, consensus));
+        BOOST_REQUIRE(chainman.ProcessNewBlock(block, /*force_processing=*/true, /*min_pow_checked=*/true, nullptr));
+    }
+    BOOST_CHECK_EQUAL(WITH_LOCK(::cs_main, return chainman.ActiveChain().Height()), length);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

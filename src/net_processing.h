@@ -50,6 +50,10 @@ static constexpr int DEFAULT_MAXSTALEOUTBOUND{8};
  *  before newly connected blocks become deep-reorg parking protected. */
 static constexpr int DEFAULT_PARK_CATCHUP_PEERS{3};
 static constexpr int MAX_PARK_CATCHUP_PEERS{64};
+/** Default for -parkcatchupsettle: how long the qualifying peers must keep
+ *  agreeing on an unchanged tip before catch-up ends. Outbound connections are
+ *  established one after another, so this gives the later ones time to report. */
+static constexpr std::chrono::seconds DEFAULT_PARK_CATCHUP_SETTLE{60};
 
 struct CNodeStateStats {
     int nSyncHeight = -1;
@@ -99,6 +103,7 @@ public:
         uint32_t max_headers_result{MAX_HEADERS_RESULTS};
         unsigned int maxstaleoutbound{DEFAULT_MAXSTALEOUTBOUND};
         int park_catchup_peers{DEFAULT_PARK_CATCHUP_PEERS};
+        std::chrono::seconds park_catchup_settle{DEFAULT_PARK_CATCHUP_SETTLE};
     };
 
     static std::unique_ptr<PeerManager> make(CConnman& connman, AddrMan& addrman,

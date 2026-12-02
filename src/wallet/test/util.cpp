@@ -14,6 +14,7 @@
 #include <wallet/wallet.h>
 #include <wallet/walletdb.h>
 
+#include <fstream>
 #include <memory>
 
 namespace wallet {
@@ -182,6 +183,15 @@ bool MockableBatch::ErasePrefix(Span<const std::byte> prefix)
         it = m_records.erase(it);
     }
     return true;
+}
+
+bool MockableDatabase::Backup(const std::string& strDest) const
+{
+    if (!m_pass) return false;
+    // The records only live in memory, so there is nothing to copy. Still create the destination file like a real
+    // backup does, as callers may act on it afterwards (wallet migration moves it next to the new database).
+    std::ofstream file{fs::PathFromString(strDest)};
+    return file.good();
 }
 
 std::unique_ptr<WalletDatabase> CreateMockableWalletDatabase(MockableData records)

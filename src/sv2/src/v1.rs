@@ -8,7 +8,7 @@ use crate::{
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     net::{IpAddr, SocketAddr},
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -26,22 +26,74 @@ use tokio::{
     time::{sleep, sleep_until, timeout},
 };
 use tokio_util::codec::{Framed, LinesCodec};
+// Connection limits are counted per source: an IPv4 address, or an IPv6 /64,
+// since one IPv6 allocation spans many addresses. Mirrors the DATUM listener.
+fn limit_key(ip: IpAddr) -> IpAddr {
+    match ip {
+        IpAddr::V4(_) => ip,
+        IpAddr::V6(a) => match a.to_ipv4_mapped() {
+            Some(mapped) => IpAddr::V4(mapped),
+            None => IpAddr::V6((u128::from(a) & !u128::from(u64::MAX)).into()),
+        },
+    }
+}
+// Connections per source and the serials in use. A serial is the client's
+// extranonce prefix, so it is unique among connected clients and free for
+// reuse once its client is gone.
+#[derive(Default)]
+struct Slots {
+    per_source: HashMap<IpAddr, usize>,
+    serials: HashSet<u32>,
+    last_serial: u32,
+}
+impl Slots {
+    // Terminates: far fewer than 2^32 clients are connected.
+    fn take_serial(&mut self) -> u32 {
+        loop {
+            self.last_serial = self.last_serial.wrapping_add(1);
+            if self.serials.insert(self.last_serial) {
+                return self.last_serial;
+            }
+        }
+    }
+}
+// A connection that has not authorized yet, oldest first.
+struct Unauthorized {
+    source: IpAddr,
+    authorized: Arc<AtomicBool>,
+    task: tokio::task::AbortHandle,
+}
+// Make room in a full listener: close the oldest connection that has not
+// authorized, of one source if given. Authorized miners are never closed.
+fn close_oldest_unauthorized(waiting: &mut VecDeque<Unauthorized>, source: Option<IpAddr>) -> bool {
+    waiting.retain(|c| !c.authorized.load(Ordering::Relaxed) && !c.task.is_finished());
+    let Some(index) = waiting.iter().position(|c| source.is_none_or(|s| c.source == s)) else {
+        return false;
+    };
+    if let Some(client) = waiting.remove(index) {
+        client.task.abort();
+    }
+    true
+}
 struct ClientGuard {
     shared: Arc<Shared>,
-    counts: Arc<Mutex<HashMap<IpAddr, usize>>>,
-    ip: IpAddr,
+    slots: Arc<Mutex<Slots>>,
+    source: IpAddr,
+    serial: u32,
     authorized: Arc<AtomicBool>,
     subscribed: Arc<AtomicBool>,
 }
 impl Drop for ClientGuard {
     fn drop(&mut self) {
-        let mut counts = self.counts.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(n) = counts.get_mut(&self.ip) {
+        let mut slots = self.slots.lock().unwrap_or_else(|p| p.into_inner());
+        slots.serials.remove(&self.serial);
+        if let Some(n) = slots.per_source.get_mut(&self.source) {
             *n -= 1;
             if *n == 0 {
-                counts.remove(&self.ip);
+                slots.per_source.remove(&self.source);
             }
         }
+        drop(slots);
         self.shared.update(|s| {
             s.clients -= 1;
             if self.subscribed.load(Ordering::Relaxed) {
@@ -105,6 +157,22 @@ impl AuthFailures {
         }
     }
 }
+// Loopback, private and link-local sources, including IPv4-mapped IPv6. Mirrors
+// the DATUM listener.
+fn is_local_source(ip: IpAddr) -> bool {
+    let v4 = |a: std::net::Ipv4Addr| a.is_loopback() || a.is_private() || a.is_link_local();
+    match ip {
+        IpAddr::V4(a) => v4(a),
+        IpAddr::V6(a) => match a.to_ipv4_mapped() {
+            Some(mapped) => v4(mapped),
+            None => a.is_loopback() || (a.segments()[0] & 0xfe00) == 0xfc00 || (a.segments()[0] & 0xffc0) == 0xfe80,
+        },
+    }
+}
+// Without authentication the listener serves only local networks.
+fn source_allowed(auth: bool, ip: IpAddr) -> bool {
+    auth || is_local_source(ip)
+}
 // Compare secrets without an early exit on the first differing byte.
 fn secret_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
@@ -143,10 +211,10 @@ pub(crate) async fn serve(
     shares: mpsc::Sender<Share>,
     shared: Arc<Shared>,
 ) {
-    let counts = Arc::new(Mutex::new(HashMap::new()));
+    let slots = Arc::new(Mutex::new(Slots::default()));
     let auth_failures = Arc::new(AuthFailures::default());
     let mut tasks = JoinSet::new();
-    let mut serial = 0u64;
+    let mut waiting: VecDeque<Unauthorized> = VecDeque::new();
     loop {
         tokio::select! {
             _=stopped(&shared)=>break,
@@ -159,20 +227,31 @@ pub(crate) async fn serve(
                         continue;
                     }
                 };
-                let count:usize=counts.lock().unwrap_or_else(|p|p.into_inner()).values().sum();
-                let per_ip=*counts.lock().unwrap_or_else(|p|p.into_inner()).get(&address.ip()).unwrap_or(&0);
-                if count>=cfg.max_clients || per_ip>=cfg.max_per_ip || serial>=u32::MAX as u64 {drop(socket);continue;}
-                serial+=1;
-                *counts.lock().unwrap_or_else(|p|p.into_inner()).entry(address.ip()).or_insert(0)+=1;
+                if !source_allowed(cfg.auth, address.ip()) {drop(socket);continue;}
+                let source=limit_key(address.ip());
+                let (count,per_source)={
+                    let slots=slots.lock().unwrap_or_else(|p|p.into_inner());
+                    (slots.per_source.values().sum::<usize>(),*slots.per_source.get(&source).unwrap_or(&0))
+                };
+                let source_full=per_source>=cfg.max_per_ip;
+                if (source_full || count>=cfg.max_clients) && !close_oldest_unauthorized(&mut waiting,source_full.then_some(source)) {drop(socket);continue;}
+                let serial={
+                    let mut slots=slots.lock().unwrap_or_else(|p|p.into_inner());
+                    *slots.per_source.entry(source).or_insert(0)+=1;
+                    slots.take_serial()
+                };
                 shared.update(|s|s.clients+=1);
                 let authorized=Arc::new(AtomicBool::new(false));
                 let subscribed=Arc::new(AtomicBool::new(false));
-                let guard=ClientGuard{shared:shared.clone(),counts:counts.clone(),ip:address.ip(),authorized:authorized.clone(),subscribed:subscribed.clone()};
-                let cfg=cfg.clone();let jobs=jobs.clone();let shares=shares.clone();let state=shared.clone();let failures=auth_failures.clone();let ip=address.ip();
-                tasks.spawn(async move {
+                let guard=ClientGuard{shared:shared.clone(),slots:slots.clone(),source,serial,authorized:authorized.clone(),subscribed:subscribed.clone()};
+                let cfg=cfg.clone();let jobs=jobs.clone();let shares=shares.clone();let state=shared.clone();let failures=auth_failures.clone();
+                let task=tasks.spawn({let authorized=authorized.clone();async move {
                     let _guard=guard;
-                    let _=client(socket,serial as u32,cfg,jobs,shares,state,authorized,subscribed,failures,ip).await;
-                });
+                    let _=client(socket,serial,cfg,jobs,shares,state,authorized,subscribed,failures,source).await;
+                }});
+                waiting.push_back(Unauthorized{source,authorized,task});
+                // Let a closed client release its slot before the next accept.
+                tokio::task::yield_now().await;
             }
         }
     }
@@ -374,6 +453,83 @@ mod tests {
         assert!(line.contains("Upstream work unavailable"), "{line}");
         shared.stop.store(true, Ordering::Release);
         timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+    }
+    fn test_config(max_clients: usize, max_per_ip: usize) -> Config {
+        serde_json::from_value(json!({"listen":"127.0.0.1:0","pool":"127.0.0.1:1","jds":"127.0.0.1:1",
+            "pool_key":"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
+            "jds_key":"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","identity":"test",
+            "max_clients":max_clients,"max_per_ip":max_per_ip}))
+        .unwrap()
+    }
+    async fn request(socket: &mut TcpStream, line: &str) -> String {
+        socket.write_all(line.as_bytes()).await.unwrap();
+        let mut reply = String::new();
+        timeout(Duration::from_secs(5), BufReader::new(socket).read_line(&mut reply))
+            .await
+            .expect("no reply in time")
+            .unwrap();
+        reply
+    }
+    #[tokio::test]
+    async fn full_listener_makes_room_by_closing_the_oldest_unauthorized_client() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (_jobs, job_receiver) = watch::channel(None);
+        let (shares, _receiver) = mpsc::channel(1);
+        let shared = Arc::new(Shared::new(Status::default()));
+        let server = tokio::spawn(serve(listener, test_config(2, 2), job_receiver, shares, shared.clone()));
+        const AUTHORIZE: &str = "{\"id\":1,\"method\":\"mining.authorize\",\"params\":[\"a\",\"b\"]}\n";
+        const SUBSCRIBE: &str = "{\"id\":2,\"method\":\"mining.subscribe\",\"params\":[]}\n";
+
+        let mut authorized = TcpStream::connect(address).await.unwrap();
+        assert!(request(&mut authorized, AUTHORIZE).await.contains("\"result\":true"));
+        let mut idle = TcpStream::connect(address).await.unwrap();
+        // Both slots are taken. The next client gets the slot of the idle one.
+        let mut newcomer = TcpStream::connect(address).await.unwrap();
+        assert!(request(&mut newcomer, SUBSCRIBE).await.contains("Upstream work unavailable"));
+        let mut byte = [0u8; 1];
+        let closed = timeout(Duration::from_secs(5), tokio::io::AsyncReadExt::read(&mut idle, &mut byte)).await.unwrap();
+        assert!(matches!(closed, Ok(0) | Err(_)), "the idle client must be closed");
+        // The authorized client keeps its slot.
+        assert!(request(&mut authorized, AUTHORIZE).await.contains("\"result\":true"));
+
+        shared.stop.store(true, Ordering::Release);
+        timeout(Duration::from_secs(5), server).await.unwrap().unwrap();
+    }
+    #[test]
+    fn limits_are_keyed_by_ipv4_address_or_ipv6_prefix() {
+        let key = |s: &str| limit_key(s.parse().unwrap());
+        assert_eq!(key("2001:db8:1:2::1"), key("2001:db8:1:2:ffff:ffff:ffff:ffff"));
+        assert_eq!(key("2001:db8:1:2::1"), "2001:db8:1:2::".parse::<IpAddr>().unwrap());
+        assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
+        assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
+        assert_ne!(key("192.0.2.7"), key("192.0.2.8"));
+    }
+    #[test]
+    fn serials_wrap_and_skip_the_ones_in_use() {
+        let mut slots = Slots { last_serial: u32::MAX - 1, ..Slots::default() };
+        slots.serials.extend([u32::MAX, 0]);
+        assert_eq!(slots.take_serial(), 1);
+        assert_eq!(slots.take_serial(), 2);
+        slots.serials.remove(&1);
+        slots.last_serial = 0;
+        assert_eq!(slots.take_serial(), 1);
+    }
+    #[test]
+    fn sources_without_authentication_are_local_only() {
+        for local in ["127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.255", "192.168.1.10", "169.254.3.4",
+            "::1", "fc00::1", "fd12:3456::1", "fe80::1", "::ffff:192.168.1.10", "::ffff:127.0.0.1"] {
+            let ip: IpAddr = local.parse().unwrap();
+            assert!(is_local_source(ip), "{local}");
+            assert!(source_allowed(false, ip), "{local}");
+        }
+        for remote in ["8.8.8.8", "172.15.255.255", "172.32.0.1", "192.169.0.1", "100.64.0.1", "0.0.0.0",
+            "2001:db8::1", "fec0::1", "::ffff:8.8.8.8", "::"] {
+            let ip: IpAddr = remote.parse().unwrap();
+            assert!(!is_local_source(ip), "{remote}");
+            assert!(!source_allowed(false, ip), "{remote}");
+            assert!(source_allowed(true, ip), "{remote}");
+        }
     }
     #[test]
     fn secret_comparison_requires_exact_match() {

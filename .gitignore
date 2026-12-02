@@ -78,8 +78,8 @@ settings.json.bak
 # Previous releases
 /releases
 
-#build tests
-test/lint/test_runner/target/
+# cargo default target dir
+target/
 
 # Functional test cache created when running tests directly from the source tree
 /test/cache/
@@ -89,3 +89,7 @@ test/lint/test_runner/target/
 /ci/scratch/
 
 .DS_Store
+
+# Security audit reports are kept local and are not published with the source.
+/doc/security-audit*
+/docs/security-audit*
