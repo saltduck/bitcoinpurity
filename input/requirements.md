@@ -85,8 +85,9 @@ longer chain.
   peers report our tip as their best known block, and no qualifying peer
   reports a non-failed, non-parked block with more work than our tip.
   Qualifying peers are automatic full-relay, block-relay-only and manual
-  outbound peers, excluding demoted stale-consensus peers. Time and tip age
-  are not used.
+  outbound peers, excluding demoted stale-consensus peers. Block timestamps
+  and tip age are not used. "Conservative catch-up end" below adds
+  two conditions that only delay the end.
 - During catch-up outside IBD, request headers (at most every 5 seconds) from
   each qualifying peer that has not reported our tip, so agreement can be
   observed on a quiet chain. Skip peers whose chain-sync eviction timer runs so
@@ -112,6 +113,81 @@ longer chain.
 
 Add failing regression tests first (H-1 lagging-node race, synced parking with
 warning, restart protection, peer-agreement exit, AddrMan gossip-only claims).
+
+## SV2 miner sources without authentication
+
+With `sv2auth=0`, the embedded SV2 gateway accepts Stratum V1 connections only
+from loopback, private (IPv4 RFC 1918, IPv6 `fc00::/7`) and link-local source
+addresses, including IPv4-mapped IPv6, matching `datumauth=0`. Other sources
+are closed on accept and need `sv2auth=1`. Configuration, RPC fields and the
+upstream protocol are unchanged.
+
+## SV2 miner connection limits
+
+- `sv2maxperip` and the tracking of failed authorizations count per source: an
+  IPv4 address, or an IPv6 /64 prefix. IPv4-mapped IPv6 addresses count as
+  their IPv4 address. This matches the DATUM listener's authorization tracking.
+- When `sv2maxclients` or the per-source limit is reached, a new connection
+  takes the place of the oldest connection that has not authorized (of the
+  same source for the per-source limit). Authorized miners are never closed
+  for this; if only they remain, the new connection is refused. The number of
+  connections never exceeds the limits.
+- The per-connection serial that prefixes a miner's extranonce is unique among
+  connected miners and is reused after a miner disconnects, so the listener
+  keeps accepting connections however many it has served.
+- Configuration options, RPC fields and the upstream protocol are unchanged.
+
+## GitHub Actions workflow conventions
+
+- Workflows reference actions of other repositories by a full commit hash,
+  with a comment that names the version.
+- Workflows set their top-level token permissions without write access. In the
+  release workflow only the publishing job has `contents: write`.
+- The publishing job of the release workflow runs in the `release`
+  environment, so that the environment's protection rules and secrets apply to
+  signing the manifest and creating the release.
+- A lint check enforces the first two points.
+- Build steps, triggers, runners, caches and the published files are
+  unchanged.
+
+## DATUM authorization while the tracking table is full
+
+- While every entry of the authentication tracking table is in cooldown, a
+  source without an entry is not in cooldown and can connect.
+- The authorization attempts of all sources without an entry share one
+  allowance: 64 attempts at once, refilled at 8 per second. An attempt uses
+  one unit whatever the credentials are, and is refused when none is left.
+- A connection of such a source gets one attempt: if it fails, the connection
+  is closed, unless it is already authorized. The miner can connect again.
+- Sources in cooldown keep their entries and stay refused. A source gets an
+  entry again as soon as one is free.
+- Configuration options, RPC fields and the Stratum protocol are unchanged.
+
+## Conservative catch-up end
+
+Catch-up should end only once the node's view of its qualifying peers has
+settled, because outbound connections are established one after another.
+
+- A qualifying peer that is connected but has not reported any block we know
+  delays the end of catch-up, until it reports one or until 2 minutes
+  (`HEADERS_RESPONSE_TIME`) after it was first considered during catch-up
+  outside IBD. A peer that is still in its version handshake counts as such a
+  peer.
+- The conditions for ending catch-up must hold without interruption and for an
+  unchanged tip for `-parkcatchupsettle` seconds (default 60) before catch-up
+  ends. An interruption or a new tip starts the interval again.
+- `-parkcatchupsettle=<seconds>` is a debug option (listed by `-help-debug`).
+  Negative values are treated as 0, which disables the interval. Functional
+  tests that are not about the interval use 0.
+- Both waits run on the node's own clock and only delay the decision.
+  Agreement is still established only by what qualifying peers report; block
+  timestamps and tip age remain unused.
+- A longer catch-up leaves newly connected blocks unprotected for longer, which
+  degrades to ordinary most-work selection rather than locking a chain.
+- Consensus, P2P messages, RPC fields and disk formats are unchanged.
+
+Add regression tests first (the interval, and a qualifying peer that has not
+reported a block).
 
 ## Guix release manifest artifacts
 
@@ -477,9 +553,9 @@ precedence chain.
 - Authentication must complete within 10 seconds by default.
 - A Stratum JSON line is bounded to 16 KiB.
 - Failed authentication is tracked per IPv4 address and per IPv6 /64 and
-  causes disconnect/cooldown. The tracking table holds 1024 sources, never
-  evicts a source in active cooldown, and refuses authentication from new
-  sources while every entry is in cooldown.
+  causes disconnect/cooldown. The tracking table holds 1024 sources and never
+  evicts a source in active cooldown. "DATUM authorization while the tracking
+  table is full" below covers sources without an entry.
 - Share submissions are rate-limited per client/IP without penalizing normal
   ASIC operation.
 - Threads, queues, input/output buffers, clients, per-IP clients, and share

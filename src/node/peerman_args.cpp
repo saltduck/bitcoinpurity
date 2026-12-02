@@ -6,6 +6,7 @@
 #include <util/translation.h>
 
 #include <algorithm>
+#include <chrono>
 #include <limits>
 
 namespace node {
@@ -28,6 +29,10 @@ void ApplyArgsManOptions(const ArgsManager& argsman, PeerManager::Options& optio
             InitWarning(strprintf(_("-parkcatchuppeers must be between %d and %d; using %d."),
                                   1, MAX_PARK_CATCHUP_PEERS, options.park_catchup_peers));
         }
+    }
+
+    if (auto value{argsman.GetIntArg("-parkcatchupsettle")}) {
+        options.park_catchup_settle = std::chrono::seconds{std::max<int64_t>(*value, 0)};
     }
 
     if (auto value{argsman.GetBoolArg("-txreconciliation")}) options.reconcile_txs = *value;

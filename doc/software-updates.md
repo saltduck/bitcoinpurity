@@ -97,7 +97,11 @@ python3 contrib/official-packages/sign-manifest.py \
 ```
 
 GitHub Actions signs automatically when the `RELEASES_MANIFEST_SIGNING_KEY`
-repository secret contains the PEM private key.
+secret contains the PEM private key. The publishing job runs in the `release`
+environment, so the secret can be an environment secret, and the protection
+rules of that environment (for example required reviewers) apply before the
+job signs and publishes. Without the secret the manifest is published
+unsigned, to be signed as above.
 
 ### 3. Upload to the CDN
 

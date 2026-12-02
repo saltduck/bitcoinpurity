@@ -87,9 +87,22 @@ fn unavailable_clients_still_obey_connection_limits() {
     let deadline=std::time::Instant::now()+Duration::from_secs(2);
     while gateway.status().clients!=1 && std::time::Instant::now()<deadline {std::thread::sleep(Duration::from_millis(1));}
     assert_eq!(gateway.status().clients,1);
+    // The only slot is held by a client that has not authorized: it makes way.
+    let mut first=first;
     let mut second=std::net::TcpStream::connect(gateway.address).unwrap();
+    first.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    assert!(matches!(first.read(&mut [0;1]),Ok(0)|Err(_)));
     second.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-    assert_eq!(second.read(&mut [0;1]).unwrap(),0);
-    drop(first);
+    second.write_all(b"{\"id\":1,\"method\":\"mining.authorize\",\"params\":[\"a\",\"b\"]}\n").unwrap();
+    let mut reply=[0u8;64];
+    let n=second.read(&mut reply).unwrap();
+    assert!(String::from_utf8_lossy(&reply[..n]).contains("\"result\":true"));
+    assert_eq!(gateway.status().clients,1);
+    // An authorized client keeps its slot, so the limit refuses the next one.
+    let mut third=std::net::TcpStream::connect(gateway.address).unwrap();
+    third.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+    assert!(matches!(third.read(&mut [0;1]),Ok(0)|Err(_)));
+    assert_eq!(gateway.status().clients,1);
+    drop(second);
     gateway.stop();
 }

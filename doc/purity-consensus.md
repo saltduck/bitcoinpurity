@@ -208,7 +208,9 @@ Default local policy:
 - A block is *protected* (`BLOCK_PARK_PROTECTED`, persisted) only if it was
   connected after this run's catch-up ended. Catch-up begins at every start and
   ends once: not in IBD, at least `-parkcatchuppeers` (default 3) qualifying
-  outbound/manual peers report our tip, and none reports more work. Blocks
+  outbound/manual peers report our tip, and none reports more work. This
+  must hold for the same tip for 60 seconds, and a connected qualifying peer
+  that has not reported a block yet is waited for (up to 2 minutes). Blocks
   connected while catching up (after a restart or in IBD) are not protected,
   so an attacker who quickly extends a lagging node's tip cannot make it park
   the longer honest chain. Protection does not depend on elapsed time, so a
