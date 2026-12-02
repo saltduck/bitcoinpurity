@@ -105,7 +105,7 @@ impl Drop for ClientGuard {
         });
     }
 }
-// Mirrors the DATUM listener: five failed authorizations from one address
+// Mirrors the DATUM listener: five failed authorizations from one IPv4 address or IPv6 /64
 // within a minute block further attempts from it for a minute.
 const AUTH_FAILURE_LIMIT: u32 = 5;
 const AUTH_WINDOW: Duration = Duration::from_secs(60);
@@ -114,22 +114,40 @@ const AUTH_TRACKED_ADDRESSES: usize = 1024;
 #[derive(Default)]
 pub(crate) struct AuthFailures(Mutex<HashMap<IpAddr, (Instant, u32, Option<Instant>)>>);
 impl AuthFailures {
+    fn source(ip: IpAddr) -> IpAddr {
+        match ip {
+            IpAddr::V6(v6) => match v6.to_ipv4_mapped() {
+                Some(v4) => IpAddr::V4(v4),
+                None => IpAddr::V6((u128::from(v6) & (u128::MAX << 64)).into()),
+            },
+            v4 => v4,
+        }
+    }
     fn blocked(&self, ip: IpAddr) -> bool {
         let entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
-        entries.get(&ip).and_then(|e| e.2).is_some_and(|until| Instant::now() < until)
+        let now = Instant::now();
+        match entries.get(&Self::source(ip)) {
+            Some(entry) => entry.2.is_some_and(|until| now < until),
+            None => entries.len() >= AUTH_TRACKED_ADDRESSES
+                && entries.values().all(|e| e.2.is_some_and(|until| now < until)),
+        }
     }
     fn record(&self, ip: IpAddr) {
-        let now = Instant::now();
+        let ip = Self::source(ip);
         let mut entries = self.0.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
         if entries.len() >= AUTH_TRACKED_ADDRESSES && !entries.contains_key(&ip) {
-            entries.retain(|_, e| now.duration_since(e.0) < AUTH_WINDOW || e.2.is_some_and(|u| now < u));
-            if entries.len() >= AUTH_TRACKED_ADDRESSES {
-                if let Some(oldest) = entries.iter().min_by_key(|(_, e)| e.0).map(|(k, _)| *k) {
-                    entries.remove(&oldest);
-                }
-            }
+            let oldest = entries.iter()
+                .filter(|(_, e)| !e.2.is_some_and(|until| now < until))
+                .min_by_key(|(_, e)| e.0)
+                .map(|(k, _)| *k);
+            let Some(oldest) = oldest else { return };
+            entries.remove(&oldest);
         }
         let entry = entries.entry(ip).or_insert((now, 0, None));
+        if entry.2.is_some_and(|until| now < until) {
+            return;
+        }
         if now.duration_since(entry.0) >= AUTH_WINDOW {
             *entry = (now, 0, None);
         }
@@ -532,6 +550,37 @@ mod tests {
         }
         failures.record(ip);
         assert!(failures.blocked(ip));
+        assert!(!failures.blocked(other));
+    }
+    #[test]
+    fn cooldown_survives_capacity_and_covers_an_ipv6_prefix() {
+        let failures = AuthFailures::default();
+        let source: IpAddr = "2001:db8:1::1".parse().unwrap();
+        for _ in 0..AUTH_FAILURE_LIMIT {
+            failures.record(source);
+        }
+        assert!(failures.blocked("2001:db8:1::2".parse().unwrap()));
+        for i in 0..AUTH_TRACKED_ADDRESSES as u32 {
+            failures.record(IpAddr::from(i.to_be_bytes()));
+        }
+        assert!(failures.blocked(source));
+        assert!(!failures.blocked("2001:db8:2::1".parse().unwrap()));
+    }
+
+    #[test]
+    fn saturated_cooldowns_expire_and_mapped_addresses_share_a_slot() {
+        let failures = AuthFailures::default();
+        for i in 0..AUTH_TRACKED_ADDRESSES as u32 {
+            for _ in 0..AUTH_FAILURE_LIMIT {
+                failures.record(IpAddr::from(i.to_be_bytes()));
+            }
+        }
+        let other = "192.0.2.10".parse().unwrap();
+        assert!(failures.blocked(other));
+        failures.record(other);
+        let ip = IpAddr::from(1u32.to_be_bytes());
+        assert!(failures.blocked("::ffff:0.0.0.1".parse().unwrap()));
+        failures.0.lock().unwrap().get_mut(&ip).unwrap().2 = Some(Instant::now());
         assert!(!failures.blocked(other));
     }
     #[test]

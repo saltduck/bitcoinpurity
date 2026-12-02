@@ -259,6 +259,7 @@ add_library(bitcoinqt STATIC EXCLUDE_FROM_ALL
   intro.h
   packagedownloader.cpp
   packagedownloader.h
+  officialnetwork.cpp
   softwareupdater.cpp
   softwareupdater.h
   officialbroadcasts.cpp

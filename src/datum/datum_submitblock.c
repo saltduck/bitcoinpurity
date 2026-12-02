@@ -50,8 +50,7 @@ pthread_cond_t submitblock_cond = PTHREAD_COND_INITIALIZER;
 int submit_block_triggered = 0;
 const char *submitblock_ptr = NULL;
 char submitblock_hash[256] = { 0 };
-static pthread_t pthread_datum_submitblock_thread;
-static bool datum_submitblock_started;
+static struct datum_optional_thread submit_thread;
 
 void preciousblock(CURL *curl, char *blockhash) {
 	json_t *json;
@@ -174,11 +173,8 @@ void datum_submitblock_trigger(const char *ptr, const char *hash) {
 }
 
 void datum_submitblock_init(void) {
-	// TODO: Handle rare issues.
-	if (pthread_create(&pthread_datum_submitblock_thread, NULL, datum_submitblock_thread, NULL) == 0) {
-		datum_submitblock_started = true;
-	}
-	return;
+	int err = datum_optional_thread_start(&submit_thread, datum_submitblock_thread, NULL);
+	if (err) DLOG_ERROR("Could not start submitblock thread (%d)", err);
 }
 
 void datum_submitblock_interrupt(void) {
@@ -188,8 +184,7 @@ void datum_submitblock_interrupt(void) {
 }
 
 void datum_submitblock_stop(void) {
-	if (!datum_submitblock_started) return;
+	if (!submit_thread.started) return;
 	datum_submitblock_interrupt();
-	pthread_join(pthread_datum_submitblock_thread, NULL);
-	datum_submitblock_started = false;
+	datum_optional_thread_join(&submit_thread);
 }

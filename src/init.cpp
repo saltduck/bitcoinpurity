@@ -7,6 +7,7 @@
 
 #include <init.h>
 
+#include <kernel/official_packages.h>
 #include <kernel/checks.h>
 
 #include <addrman.h>
@@ -863,7 +864,7 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
     hidden_args.emplace_back("-daemonwait");
 #endif
 
-    CStats::AddStatsOptions();
+    CStats::AddStatsOptions(argsman);
 
     // Add the hidden options
     argsman.AddHiddenArgs(hidden_args);
@@ -1396,6 +1397,10 @@ bool AppInitLockDirectories()
     if (!LockDirectories(false)) {
         // Detailed error printed inside LockDirectory
         return false;
+    }
+    if (fs::exists(gArgs.GetDataDirNet() / PACKAGE_INSTALL_PENDING) ||
+        fs::exists(gArgs.GetBlocksDirPath().parent_path() / PACKAGE_INSTALL_PENDING)) {
+        return InitError(_("An official package installation was interrupted. Resume the same package in the startup wizard before starting the node."));
     }
     return true;
 }

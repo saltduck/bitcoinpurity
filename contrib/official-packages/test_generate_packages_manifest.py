@@ -62,6 +62,14 @@ class GeneratePackagesManifestTest(unittest.TestCase):
         self.assertIn(message, result.stderr)
         self.assertFalse(self.output.exists())
 
+    def test_key_generation_preserves_existing_file(self):
+        target = self.root / "signing.pem"
+        target.write_bytes(b"fixture")
+        result = subprocess.run([sys.executable, str(SCRIPT.with_name("sign-manifest.py")),
+                                 "--generate-keypair", str(target)], capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(target.read_bytes(), b"fixture")
+
     def test_generate_unsigned_manifest(self):
         self.write_zip()
         original = self.archive.read_bytes()
@@ -77,6 +85,14 @@ class GeneratePackagesManifestTest(unittest.TestCase):
         self.assertEqual(self.archive.read_bytes(), original)
         self.assertEqual(sorted(p.name for p in self.root.iterdir()),
                          ["node data.zip", "official-packages-mainnet.json"])
+
+    def test_publish_only_chain_data(self):
+        for name in ("wallet.dat", "wallets/sample/wallet.dat", "bitcoin.conf",
+                     "blocks/private.txt", "chainstate/debug.log", "__MACOSX/extra"):
+            with self.subTest(name=name):
+                self.write_zip(extra=[(name, b"fixture")])
+                self.assert_rejected(self.run_script(), "ZIP")
+                self.output.unlink(missing_ok=True)
 
     def test_missing_metadata_explicit_values(self):
         self.write_zip(metadata=None)
@@ -122,11 +138,10 @@ class GeneratePackagesManifestTest(unittest.TestCase):
                                                ("second/chainstate/CURRENT", b"current")])
         self.assert_rejected(self.run_script(), "ambiguous")
 
-    def test_mac_metadata_does_not_change_root(self):
+    def test_mac_metadata_is_not_publishable(self):
         self.write_zip(prefix="BitcoinPurity968190/",
                        extra=[("__MACOSX/BitcoinPurity968190/blocks/._blk00000.dat", b"metadata")])
-        result = self.run_script()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_rejected(self.run_script(), "ZIP")
 
     def test_wrapped_missing_chainstate_current(self):
         self.write_zip(prefix="BitcoinPurity968190/", current=False)
@@ -201,8 +216,8 @@ class GeneratePackagesManifestTest(unittest.TestCase):
             archive.writestr("blocks/unsupported.dat", b"unsupported")
         self.assert_rejected(self.run_script(), "compression")
 
-    def test_directory_sizes_and_optional_config(self):
-        self.write_zip(extra=[("blocks/", b""), ("chainstate/", b""), ("bitcoin.conf", b"prune=5500\n")])
+    def test_directory_sizes(self):
+        self.write_zip(extra=[("blocks/", b""), ("chainstate/", b"")])
         result = self.run_script()
         self.assertEqual(result.returncode, 0, result.stderr)
         with zipfile.ZipFile(self.archive) as archive:

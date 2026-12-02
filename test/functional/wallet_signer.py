@@ -9,6 +9,10 @@ See also rpc_signer.py for tests without wallet context.
 """
 import os
 import sys
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from test_framework.authproxy import AuthServiceProxy
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -217,35 +221,34 @@ class WalletSignerTest(BitcoinTestFramework):
         with open(os.path.join(self.nodes[1].cwd, "mock_psbt"), "w", encoding="utf8") as f:
             f.write(mock_psbt_signed["psbt"])
 
-        self.log.info('Test send using hww1')
+        self.log.info("Accept signatures only for the requested transaction")
+        assert_equal(hww.walletprocesspsbt(mock_psbt)["hex"], mock_tx)
+        assert_raises_rpc_error(None, "External signer failed to sign",
+                                hww.send, outputs={dest: 0.4}, add_to_wallet=False)
+        assert_raises_rpc_error(None, "External signer failed to sign",
+                                hww.sendall, recipients=[dest], add_to_wallet=False)
+        error_flag = Path(self.nodes[1].cwd) / "mock_sign_error"
+        error_flag.touch()
+        with self.nodes[1].assert_debug_log(["External signer reported an error"], ["fixture-only-wallet-data"]):
+            assert_raises_rpc_error(None, "External signer failed to sign", hww.walletprocesspsbt, mock_psbt)
+        error_flag.unlink()
+        orig_tx_id = hww.sendrawtransaction(mock_tx)
 
-        # Don't broadcast transaction yet so the RPC returns the raw hex
-        res = hww.send(outputs={dest:0.5},add_to_wallet=False)
-        assert res["complete"]
-        assert_equal(res["hex"], mock_tx)
-
-        self.log.info('Test sendall using hww1')
-
-        res = hww.sendall(recipients=[{dest:0.5}, hww.getrawchangeaddress()], add_to_wallet=False)
-        assert res["complete"]
-        assert_equal(res["hex"], mock_tx)
-        # Broadcast transaction so we can bump the fee
-        hww.sendrawtransaction(res["hex"])
-
-        self.log.info('Prepare fee bumped mock PSBT')
-
-        # Now that the transaction is broadcast, bump fee in mock wallet:
-        orig_tx_id = res["txid"]
-        mock_psbt_bumped = mock_wallet.psbtbumpfee(orig_tx_id)["psbt"]
-        mock_psbt_bumped_signed = mock_wallet.walletprocesspsbt(psbt=mock_psbt_bumped, sign=True, sighashtype="ALL", bip32derivs=True)
-
-        with open(os.path.join(self.nodes[1].cwd, "mock_psbt"), "w", encoding="utf8") as f:
-            f.write(mock_psbt_bumped_signed["psbt"])
-
-        self.log.info('Test bumpfee using hww1')
-
-        # Bump fee
-        res = hww.bumpfee(orig_tx_id)
+        self.log.info("Sign the actual replacement requested by bumpfee")
+        directory = Path(self.nodes[1].cwd)
+        request = directory / "sign-request"
+        response = directory / "mock_psbt"
+        response.unlink()
+        # Use a separate RPC connection while bumpfee waits for the signer.
+        hardware = AuthServiceProxy(self.nodes[1].url) / "wallet/hww"
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            pending = executor.submit(hardware.bumpfee, orig_tx_id)
+            self.wait_until(request.exists)
+            signed = mock_wallet.walletprocesspsbt(request.read_text(encoding="utf8"))["psbt"]
+            temporary = response.with_suffix(".tmp")
+            temporary.write_text(signed, encoding="utf8")
+            temporary.replace(response)
+            res = pending.result()
         assert_greater_than(res["fee"], res["origfee"])
         assert_equal(res["errors"], [])
 

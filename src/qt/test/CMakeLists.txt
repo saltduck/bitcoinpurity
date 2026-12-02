@@ -9,6 +9,7 @@ add_executable(test_bitcoin-qt
   introtests.cpp
   optiontests.cpp
   rpcnestedtests.cpp
+  testdata.qrc
   test_main.cpp
   uritests.cpp
   util.cpp
@@ -22,6 +23,7 @@ target_link_libraries(test_bitcoin-qt
   bitcoin_node
   Boost::headers
   "Qt${WITH_QT_VERSION}::Test"
+  "Qt${WITH_QT_VERSION}::Network"
 )
 
 import_plugins(test_bitcoin-qt)

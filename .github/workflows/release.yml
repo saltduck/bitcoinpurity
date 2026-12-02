@@ -31,6 +31,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: |
@@ -136,6 +138,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: |
@@ -240,6 +244,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Show AppleClang toolchain
         run: |
@@ -356,6 +362,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Show architecture
         run: |
@@ -476,6 +484,8 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Visual Studio Developer Prompt
         shell: pwsh
@@ -644,6 +654,7 @@ jobs:
       - name: Checkout source for manifest tooling
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           sparse-checkout: |
             contrib/official-packages
           sparse-checkout-cone-mode: false
@@ -699,11 +710,14 @@ jobs:
           RELEASES_MANIFEST_SIGNING_KEY: ${{ secrets.RELEASES_MANIFEST_SIGNING_KEY }}
         if: env.RELEASES_MANIFEST_SIGNING_KEY != ''
         run: |
-          printf '%s\n' "${RELEASES_MANIFEST_SIGNING_KEY}" > /tmp/releases-sign.pem
+          umask 077
+          key_file=$(mktemp "${RUNNER_TEMP}/releases-sign.XXXXXXXX")
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "${RELEASES_MANIFEST_SIGNING_KEY}" > "$key_file"
+          unset RELEASES_MANIFEST_SIGNING_KEY
           python3 contrib/official-packages/sign-manifest.py \
             --sign release-artifacts/releases.json \
-            --key /tmp/releases-sign.pem
-          rm -f /tmp/releases-sign.pem
+            --key "$key_file"
 
       - name: Create GitHub Release
         env:

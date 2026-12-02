@@ -18,6 +18,7 @@ private Q_SLOTS:
     void nonEmptyDirectory();
     void invalidPath();
     void officialPackageWarning();
+    void installLocalPackage();
 };
 
 #endif // BITCOIN_QT_TEST_INTROTESTS_H

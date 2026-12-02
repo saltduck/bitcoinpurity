@@ -408,6 +408,57 @@ void WriteStoredZipWithZip64Extra(const fs::path& path, const std::vector<std::p
 
 } // namespace
 
+BOOST_AUTO_TEST_CASE(package_contents_and_publish)
+{
+    BOOST_CHECK(IsOfficialPackageEntry("blocks/blk00001.dat"));
+    BOOST_CHECK(IsOfficialPackageEntry("blocks/index/000001.ldb"));
+    BOOST_CHECK(!IsOfficialPackageEntry("wallet.dat"));
+    BOOST_CHECK(!IsOfficialPackageEntry("blocks/wallet.dat"));
+    BOOST_CHECK(!IsOfficialPackageEntry("bitcoin.conf"));
+
+    const fs::path target = m_path_root / "target";
+    const fs::path staged = m_path_root / "staged";
+    fs::create_directories(staged / "blocks");
+    fs::create_directories(staged / "chainstate");
+    std::ofstream{staged / "chainstate" / "CURRENT"} << "new";
+    std::ofstream{staged / "bitcoinpurity-package.json"} << "{}";
+    fs::create_directories(target / "blocks");
+    fs::create_directories(target / "chainstate");
+    std::ofstream{target / "chainstate" / "CURRENT"} << "original";
+    std::string error;
+    BOOST_CHECK(!PublishOfficialPackage(staged, target, uint256::ONE, error));
+    BOOST_CHECK_EQUAL(fs::file_size(target / "chainstate" / "CURRENT"), 8U);
+    fs::remove_all(target / "chainstate");
+    BOOST_REQUIRE_MESSAGE(PublishOfficialPackage(staged, target, uint256::ONE, error), error);
+    BOOST_CHECK_EQUAL(fs::file_size(target / "chainstate" / "CURRENT"), 3U);
+    BOOST_CHECK(!fs::exists(target / ".package-install-pending"));
+}
+
+BOOST_AUTO_TEST_CASE(resume_interrupted_package)
+{
+    const fs::path target = m_path_root / "partial";
+    const fs::path pending = target / PACKAGE_INSTALL_PENDING;
+    fs::create_directories(target / "blocks");
+    fs::create_directories(pending / "blocks");
+    fs::create_directories(pending / "chainstate");
+    std::ofstream{pending / ".archive-hash"} << uint256::ONE.GetHex();
+    std::ofstream{target / "blocks" / "blk00000.dat"} << "first";
+    std::ofstream{pending / "blocks" / "rev00000.dat"} << "second";
+    std::ofstream{pending / "chainstate" / "CURRENT"} << "new";
+    std::ofstream{pending / "bitcoinpurity-package.json"} << "{}";
+    std::ofstream{target / "wallet.dat"} << "preserved";
+
+    const fs::path staged = m_path_root / "staged";
+    std::string error;
+    BOOST_CHECK(!PublishOfficialPackage(staged, target, uint256::ZERO, error));
+    BOOST_REQUIRE(fs::exists(pending));
+    BOOST_REQUIRE_MESSAGE(PublishOfficialPackage(staged, target, uint256::ONE, error), error);
+    BOOST_CHECK_EQUAL(fs::file_size(target / "blocks" / "blk00000.dat"), 5U);
+    BOOST_CHECK_EQUAL(fs::file_size(target / "blocks" / "rev00000.dat"), 6U);
+    BOOST_CHECK_EQUAL(fs::file_size(target / "wallet.dat"), 9U);
+    BOOST_CHECK(!fs::exists(pending));
+}
+
 BOOST_AUTO_TEST_CASE(zip_extract_package_layout)
 {
     const fs::path zip_path = m_path_root / "pkg.zip";
