@@ -8,6 +8,7 @@
 #include <logging.h>
 #include <util/fs.h>
 #include <util/fs_helpers.h>
+#include <util/translation.h>
 #include <wallet/db.h>
 
 #include <algorithm>
@@ -104,6 +105,26 @@ std::vector<std::pair<fs::path, std::string>> ListDatabases(const fs::path& wall
     return paths;
 }
 
+static bilingual_str FileError(const fs::path& path, const std::error_code& ec)
+{
+    bilingual_str error{strprintf(_("Error: Wallet db file cannot be modified. Path: %s, Error: %s."), fs::PathToString(path), ec.message())};
+    if (ec == std::errc::permission_denied || ec == std::errc::operation_not_permitted || ec == std::errc::read_only_file_system) {
+        error += Untranslated(" ") + _("Adjust directory or file permissions and try again.");
+    }
+    return error;
+}
+
+util::Result<void> WalletDatabase::Erase()
+{
+    Close();
+    for (const fs::path& file : Files()) {
+        std::error_code ec;
+        fs::remove(file, ec);
+        if (ec) return util::Error{FileError(file, ec)};
+    }
+    return {};
+}
+
 fs::path BDBDataFile(const fs::path& wallet_path)
 {
     if (fs::is_regular_file(wallet_path)) {
@@ -188,6 +209,52 @@ void ReadDatabaseArgs(const ArgsManager& args, DatabaseOptions& options)
     options.use_unsafe_sync = args.GetBoolArg("-unsafesqlitesync", options.use_unsafe_sync);
     options.use_shared_memory = !args.GetBoolArg("-privdb", !options.use_shared_memory);
     options.max_log_mb = args.GetIntArg("-dblogsize", options.max_log_mb);
+}
+
+util::Result<void> MoveDatabase(std::unique_ptr<WalletDatabase>& db, const fs::path& dst_path, DatabaseOptions& opts)
+{
+    const fs::path wallet_file{fs::PathFromString(db->Filename())};
+    const std::vector<fs::path> files{db->Files()};
+    db->Close();
+
+    const fs::path dst_file{dst_path / fs::path{wallet_file.filename()}};
+
+    // Other files of this db should never be present at the destination, but an interrupted earlier migration or an
+    // outside process may leave them there. A leftover journal, for example, would be rolled back into the moved db
+    // by SQLite, corrupting it. Return an error rather than guessing whether a file is safe to delete.
+    std::error_code ec;
+    for (const fs::path& file : files) {
+        const fs::path leftover{dst_path / fs::path{file.filename()}};
+        if (leftover == dst_file) continue; // Replaced atomically by the rename below
+        const fs::file_type type{fs::symlink_status(leftover, ec).type()};
+        if (type == fs::file_type::not_found) continue;
+        if (ec) {
+            // The path could not be checked, so it is unknown whether a file is there
+            return util::Error{strprintf(_("Error: Unable to move the wallet db, %s could not be checked: %s."), fs::PathToString(leftover), ec.message())};
+        }
+        return util::Error{strprintf(_("Error: Unable to move the wallet db, unexpected file %s found at the destination. Move it elsewhere and try again."), fs::PathToString(leftover))};
+    }
+
+    try {
+        fs::create_directories(dst_path);
+    } catch (const fs::filesystem_error& e) {
+        return util::Error{strprintf(_("Error: Unable to create wallet directory %s: %s."), fs::PathToString(dst_path), e.code().message())};
+    }
+    fs::rename(wallet_file, dst_file, ec);
+    if (ec) return util::Error{strprintf(_("Error: Unable to move the new wallet db from %s to %s: %s."), fs::PathToString(wallet_file), fs::PathToString(dst_file), ec.message())};
+
+    // Reload db connection
+    DatabaseStatus db_status;
+    opts.require_create = false;
+    opts.require_existing = true;
+    bilingual_str error;
+    std::unique_ptr<WalletDatabase> moved_db{MakeDatabase(dst_path, opts, db_status, error)};
+    if (!moved_db) {
+        fs::remove(dst_file, ec); // Don't leave a db that can't be opened at the destination
+        return util::Error{error};
+    }
+    db = std::move(moved_db);
+    return {};
 }
 
 } // namespace wallet

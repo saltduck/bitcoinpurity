@@ -1086,9 +1086,10 @@ public:
     ScriptPubKeyMan* AddWalletDescriptor(WalletDescriptor& desc, const FlatSigningProvider& signing_provider, const std::string& label, bool internal) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     /** Move all records from the BDB database to a new SQLite database for storage.
-     * The original BDB file will be deleted and replaced with a new SQLite file.
+     * The new database is built in a temporary directory and then moved into place, replacing the original one.
      * A backup is not created.
-     * May crash if something unexpected happens in the filesystem.
+     * Returns false, with the original database untouched, if the new one can't be built. Once the original
+     * database may have been erased or replaced, failures throw instead, so the caller restores the backup.
      */
     bool MigrateToSQLite(bilingual_str& error) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 

@@ -108,8 +108,13 @@ IPv4-mapped IPv6 forms. Other sources are disconnected immediately and logged.
 Failed authentication is counted per IPv4 address or IPv6 /64. Five failures
 within 60 seconds start a 60-second cooldown during which the source's
 connections are closed and authorization is refused. The tracking table holds
-1024 sources and never evicts one in active cooldown; while all entries are in
-cooldown, new sources cannot authenticate.
+1024 sources and never evicts one in active cooldown. While all entries are in
+cooldown, a source without an entry can connect, and the authorization
+attempts of all such sources share one allowance: 64 attempts at once,
+refilled at 8 per second. An attempt needs one unit of it whatever the
+credentials are. If such an attempt fails, or finds the allowance used up, the
+connection is closed without a reply unless it is already authorized; the
+miner can connect again.
 
 `datumupnp=1` first tries the miniupnpc SSDP/IGD path. If the router does not
 advertise an IGD but supports the same PCP/NAT-PMP port-mapping protocols used

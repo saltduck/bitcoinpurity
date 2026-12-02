@@ -98,10 +98,6 @@ uint64_t stratum_latest_empty_sent_count = 0;
 pthread_rwlock_t need_coinbaser_rwlocks[MAX_STRATUM_JOBS];
 bool need_coinbaser_rwlocks_init_done = false;
 
-#define DATUM_SECURITY_IP_SLOTS 1024
-#define DATUM_AUTH_FAILURE_LIMIT 5
-#define DATUM_AUTH_WINDOW_MS 60000
-#define DATUM_AUTH_COOLDOWN_MS 60000
 #define DATUM_SUBMIT_CLIENT_RATE 128.0
 #define DATUM_SUBMIT_CLIENT_BURST 256.0
 #define DATUM_SUBMIT_IP_RATE 512.0
@@ -118,6 +114,10 @@ typedef struct {
 } T_DATUM_SECURITY_IP;
 
 static T_DATUM_SECURITY_IP datum_security_ips[DATUM_SECURITY_IP_SLOTS];
+// Authorization attempts left for sources without a slot. Starts full: the
+// first refill spans the whole time since the zero timestamp.
+static double datum_security_untracked_tokens;
+static uint64_t datum_security_untracked_tsms;
 static pthread_mutex_t datum_security_lock = PTHREAD_MUTEX_INITIALIZER;
 
 // IPv6 sources are tracked per /64 so one allocation cannot rotate addresses.
@@ -136,7 +136,9 @@ static void datum_security_ip_key(const char *ip, char key[DATUM_MAX_IP_LEN + 1]
 }
 
 // Returns NULL when every slot holds a source in active cooldown; such
-// entries are never evicted so cooldowns cannot be flushed.
+// entries are never evicted so cooldowns cannot be flushed. The source then
+// has no slot: it is not in cooldown, its authorization attempts draw on the
+// shared allowance, and its submits are limited per client only.
 static T_DATUM_SECURITY_IP *datum_security_ip_locked(const char *ip, const uint64_t now)
 {
 	char key[DATUM_MAX_IP_LEN + 1];
@@ -163,28 +165,53 @@ static T_DATUM_SECURITY_IP *datum_security_ip_locked(const char *ip, const uint6
 	return evict;
 }
 
-static bool datum_security_ip_in_cooldown(const char *ip)
+bool datum_security_source_in_cooldown(const char *ip, const uint64_t now)
 {
-	const uint64_t now = current_time_millis();
 	pthread_mutex_lock(&datum_security_lock);
 	T_DATUM_SECURITY_IP *entry = datum_security_ip_locked(ip, now);
-	const bool cooldown = !entry || entry->cooldown_until_tsms > now;
+	const bool cooldown = entry && entry->cooldown_until_tsms > now;
 	pthread_mutex_unlock(&datum_security_lock);
 	return cooldown;
 }
 
-static void datum_security_auth_failure(const char *ip)
+bool datum_security_authorize(const char *ip, const uint64_t now, const bool credentials_ok, bool *tracked)
 {
-	const uint64_t now = current_time_millis();
+	bool authorized = false;
 	pthread_mutex_lock(&datum_security_lock);
 	T_DATUM_SECURITY_IP *entry = datum_security_ip_locked(ip, now);
+	*tracked = entry != NULL;
 	if (entry) {
-		if (!entry->auth_window_tsms || now - entry->auth_window_tsms >= DATUM_AUTH_WINDOW_MS) {
-			entry->auth_window_tsms = now;
-			entry->auth_failures = 0;
+		authorized = credentials_ok && entry->cooldown_until_tsms <= now;
+		if (!authorized) {
+			if (!entry->auth_window_tsms || now - entry->auth_window_tsms >= DATUM_AUTH_WINDOW_MS) {
+				entry->auth_window_tsms = now;
+				entry->auth_failures = 0;
+			}
+			if (++entry->auth_failures >= DATUM_AUTH_FAILURE_LIMIT) entry->cooldown_until_tsms = now + DATUM_AUTH_COOLDOWN_MS;
 		}
-		if (++entry->auth_failures >= DATUM_AUTH_FAILURE_LIMIT) entry->cooldown_until_tsms = now + DATUM_AUTH_COOLDOWN_MS;
+	} else {
+		// One attempt of the shared allowance, whatever the credentials are, so
+		// that the attempts of sources without a slot stay bounded.
+		if (now > datum_security_untracked_tsms) {
+			datum_security_untracked_tokens += ((double)(now - datum_security_untracked_tsms) * DATUM_AUTH_UNTRACKED_RATE) / 1000.0;
+			if (datum_security_untracked_tokens > DATUM_AUTH_UNTRACKED_BURST) datum_security_untracked_tokens = DATUM_AUTH_UNTRACKED_BURST;
+			datum_security_untracked_tsms = now;
+		}
+		if (datum_security_untracked_tokens >= 1.0) {
+			datum_security_untracked_tokens -= 1.0;
+			authorized = credentials_ok;
+		}
 	}
+	pthread_mutex_unlock(&datum_security_lock);
+	return authorized;
+}
+
+void datum_security_reset(void)
+{
+	pthread_mutex_lock(&datum_security_lock);
+	memset(datum_security_ips, 0, sizeof(datum_security_ips));
+	datum_security_untracked_tokens = 0.0;
+	datum_security_untracked_tsms = 0;
 	pthread_mutex_unlock(&datum_security_lock);
 }
 
@@ -743,7 +770,7 @@ void datum_stratum_v1_socket_thread_client_new(T_DATUM_CLIENT_DATA *c) {
 	} else {
 		m->connect_tsms = current_time_millis();
 	}
-	if (datum_security_ip_in_cooldown(c->rem_host)) {
+	if (datum_security_source_in_cooldown(c->rem_host, current_time_millis())) {
 		c->kill_request = true;
 		c->datum_thread->has_client_kill_request = true;
 	}
@@ -1964,11 +1991,14 @@ int client_mining_authorize(T_DATUM_CLIENT_DATA *c, uint64_t id, json_t *params_
 	const bool password_ok = !datum_config.stratum_v1_auth_required ||
 		datum_secure_strequals(datum_config.stratum_v1_auth_password,
 			strlen(datum_config.stratum_v1_auth_password), password_s);
-	if (!username_ok || !password_ok || datum_security_ip_in_cooldown(c->rem_host)) {
-		datum_security_auth_failure(c->rem_host);
+	bool tracked;
+	if (!datum_security_authorize(c->rem_host, current_time_millis(), username_ok && password_ok, &tracked)) {
+		DLOG_WARN("Stratum authorization failed from %s", c->rem_host);
+		// Failures of a source without a slot cannot be counted against it, so
+		// each of its unauthorized connections gets one attempt and is closed.
+		if (!tracked && !m->authorized) return -1;
 		snprintf(s, sizeof(s), "{\"error\":null,\"id\":%"PRIu64",\"result\":false}\n", id);
 		datum_socket_send_string_to_client(c, s);
-		DLOG_WARN("Stratum authorization failed from %s", c->rem_host);
 		return 0;
 	}
 	

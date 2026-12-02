@@ -296,6 +296,22 @@ void datum_stratum_v1_reset_session_stats(void);
 double datum_stratum_v1_est_total_th_sec(void);
 void datum_stratum_v1_shutdown_all(void);
 
+// Authorization tracking per source (an IPv4 address or an IPv6 /64). The
+// clock is a parameter so that tests can drive it.
+#define DATUM_SECURITY_IP_SLOTS 1024
+#define DATUM_AUTH_FAILURE_LIMIT 5
+#define DATUM_AUTH_WINDOW_MS 60000
+#define DATUM_AUTH_COOLDOWN_MS 60000
+// Authorization attempts per second, and at once, that sources without a table
+// slot share while every slot holds a source in cooldown.
+#define DATUM_AUTH_UNTRACKED_RATE 8.0
+#define DATUM_AUTH_UNTRACKED_BURST 64.0
+bool datum_security_source_in_cooldown(const char *ip, uint64_t now);
+// Accounts one authorization attempt and returns whether it succeeds. *tracked
+// reports whether the source has a table slot.
+bool datum_security_authorize(const char *ip, uint64_t now, bool credentials_ok, bool *tracked);
+void datum_security_reset(void);
+
 extern T_DATUM_SOCKET_APP *global_stratum_app;
 
 extern pthread_rwlock_t need_coinbaser_rwlocks[MAX_STRATUM_JOBS];

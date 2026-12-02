@@ -5,6 +5,7 @@
 #include <addresstype.h>
 #include <consensus/validation.h>
 #include <key.h>
+#include <node/block_validation_state_catcher.h>
 #include <random.h>
 #include <script/interpreter.h>
 #include <script/sigcache.h>
@@ -16,6 +17,9 @@
 #include <validation.h>
 
 #include <boost/test/unit_test.hpp>
+
+#include <memory>
+#include <utility>
 
 struct Dersig100Setup : public TestChain100Setup {
     Dersig100Setup()
@@ -71,21 +75,36 @@ struct DoubleSpendSetup : public Dersig100Setup {
         LOCK(cs_main);
         return m_node.chainman->ActiveChain().Tip()->GetBlockHash() == block.GetHash();
     }
+
+    // Like CreateAndProcessBlock, but also returns the validation state
+    // reported for the block, so that a test can check why it was rejected.
+    std::pair<CBlock, BlockValidationState> CreateAndProcessBlockWithState(const std::vector<CMutableTransaction>& txns)
+    {
+        const CBlock block{CreateBlock(txns, scriptPubKey, m_node.chainman->ActiveChainstate())};
+        node::BlockValidationStateCatcher catcher{block.GetHash()};
+        m_node.validation_signals->RegisterValidationInterface(&catcher);
+        m_node.chainman->ProcessNewBlock(std::make_shared<const CBlock>(block), /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/nullptr);
+        m_node.validation_signals->UnregisterValidationInterface(&catcher);
+        BOOST_REQUIRE(catcher.m_state);
+        return {block, *catcher.m_state};
+    }
 };
 
 BOOST_FIXTURE_TEST_CASE(tx_mempool_block_doublespend_both_in_block, DoubleSpendSetup)
 {
     // A block with both of those transactions should be rejected.
-    const CBlock block{CreateAndProcessBlock(spends, scriptPubKey)};
+    const auto [block, state]{CreateAndProcessBlockWithState(spends)};
     BOOST_CHECK(!IsTip(block));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-inputs-missingorspent");
 }
 
 BOOST_FIXTURE_TEST_CASE(tx_mempool_block_doublespend_first_in_mempool, DoubleSpendSetup)
 {
     // ... and should be rejected if spend1 is in the memory pool
     BOOST_CHECK(ToMemPool(spends[0]));
-    const CBlock block{CreateAndProcessBlock(spends, scriptPubKey)};
+    const auto [block, state]{CreateAndProcessBlockWithState(spends)};
     BOOST_CHECK(!IsTip(block));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-inputs-missingorspent");
     BOOST_CHECK_EQUAL(m_node.mempool->size(), 1U);
 }
 
@@ -93,8 +112,9 @@ BOOST_FIXTURE_TEST_CASE(tx_mempool_block_doublespend_second_in_mempool, DoubleSp
 {
     // ... and should be rejected if spend2 is in the memory pool
     BOOST_CHECK(ToMemPool(spends[1]));
-    const CBlock block{CreateAndProcessBlock(spends, scriptPubKey)};
+    const auto [block, state]{CreateAndProcessBlockWithState(spends)};
     BOOST_CHECK(!IsTip(block));
+    BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-inputs-missingorspent");
     BOOST_CHECK_EQUAL(m_node.mempool->size(), 1U);
 }
 

@@ -89,3 +89,7 @@ target/
 /ci/scratch/
 
 .DS_Store
+
+# Security audit reports are kept local and are not published with the source.
+/doc/security-audit*
+/docs/security-audit*

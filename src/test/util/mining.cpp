@@ -4,14 +4,18 @@
 
 #include <test/util/mining.h>
 
+#include <chain.h>
 #include <chainparams.h>
 #include <consensus/merkle.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <key_io.h>
 #include <node/block_validation_state_catcher.h>
 #include <node/context.h>
 #include <pow.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <script/script.h>
 #include <test/util/script.h>
 #include <util/check.h>
 #include <validation.h>
@@ -60,6 +64,22 @@ std::vector<std::shared_ptr<CBlock>> CreateBlockChain(size_t total_height, const
         }
     }
     return ret;
+}
+
+void SwitchBlockParent(CBlock& block, const CBlockIndex& parent, uint32_t new_time, const Consensus::Params& params)
+{
+    // Replacing the reward with the subsidy would discard any transaction fees.
+    Assert(block.vtx.size() == 1);
+    block.hashPrevBlock = parent.GetBlockHash();
+    block.nTime = new_time;
+    block.nBits = GetNextWorkRequired(&parent, &block, params);
+    const int height{parent.nHeight + 1};
+    CMutableTransaction tx_coinbase{*block.vtx.at(0)};
+    // Always pad with OP_0 as dummy extraNonce (also avoids bad-cb-length error for block <=16)
+    tx_coinbase.vin.at(0).scriptSig = CScript{} << height << OP_0;
+    tx_coinbase.vout.at(0).nValue = GetBlockSubsidy(height, params);
+    block.vtx.at(0) = MakeTransactionRef(std::move(tx_coinbase));
+    block.hashMerkleRoot = BlockMerkleRoot(block);
 }
 
 COutPoint MineBlock(const NodeContext& node, const node::BlockAssembler::Options& assembler_options)

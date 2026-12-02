@@ -6,10 +6,12 @@
 
 #include <chainparams.h>
 #include <consensus/merkle.h>
+#include <consensus/params.h>
 #include <consensus/validation.h>
 #include <node/miner.h>
 #include <pow.h>
 #include <random.h>
+#include <test/util/mining.h>
 #include <test/util/random.h>
 #include <test/util/script.h>
 #include <test/util/setup_common.h>
@@ -23,6 +25,10 @@ using node::BlockAssembler;
 
 namespace validation_block_tests {
 struct MinerTestingSetup : public RegTestingSetup {
+    /// Prepare a coinbase-only block extending the known header at `prev_hash`.
+    /// The coinbase has a unique zero-value output and a reward output spendable with OP_TRUE.
+    /// Call FinalizeBlock() after any further edits to update commitments, mine the block,
+    /// and submit its header.
     std::shared_ptr<CBlock> Block(const uint256& prev_hash);
     std::shared_ptr<const CBlock> GoodBlock(const uint256& prev_hash);
     std::shared_ptr<const CBlock> BadBlock(const uint256& prev_hash);
@@ -62,15 +68,17 @@ struct TestSubscriber final : public CValidationInterface {
 
 std::shared_ptr<CBlock> MinerTestingSetup::Block(const uint256& prev_hash)
 {
+    auto& chainman{*Assert(m_node.chainman)};
     static int i = 0;
-    static uint64_t time = Params().GenesisBlock().nTime;
+    static uint64_t time{chainman.GetParams().GenesisBlock().nTime};
 
     BlockAssembler::Options options;
+    options.use_mempool = false;
     options.coinbase_output_script = CScript{} << i++ << OP_TRUE;
-    auto ptemplate = BlockAssembler{m_node.chainman->ActiveChainstate(), m_node.mempool.get(), options, m_node}.CreateNewBlock();
+    auto ptemplate = BlockAssembler{chainman.ActiveChainstate(), m_node.mempool.get(), options, m_node}.CreateNewBlock();
     auto pblock = std::make_shared<CBlock>(ptemplate->block);
-    pblock->hashPrevBlock = prev_hash;
-    pblock->nTime = ++time;
+    const auto& parent{*Assert(WITH_LOCK(::cs_main, return chainman.m_blockman.LookupBlockIndex(prev_hash)))};
+    SwitchBlockParent(*pblock, parent, /*new_time=*/++time, chainman.GetConsensus());
 
     // Make the coinbase transaction with two outputs:
     // One zero-value one that has a unique pubkey to make sure that blocks at the same height can have a different hash
@@ -81,8 +89,6 @@ std::shared_ptr<CBlock> MinerTestingSetup::Block(const uint256& prev_hash)
     txCoinbase.vout[1].nValue = txCoinbase.vout[0].nValue;
     txCoinbase.vout[0].nValue = 0;
     txCoinbase.vin[0].scriptWitness.SetNull();
-    // Always pad with OP_0 at the end to avoid bad-cb-length error
-    txCoinbase.vin[0].scriptSig = CScript{} << WITH_LOCK(::cs_main, return m_node.chainman->m_blockman.LookupBlockIndex(prev_hash)->nHeight + 1) << OP_0;
     pblock->vtx[0] = MakeTransactionRef(std::move(txCoinbase));
 
     return pblock;
@@ -361,5 +367,25 @@ BOOST_AUTO_TEST_CASE(witness_commitment_index)
     pblock.vtx[0] = MakeTransactionRef(std::move(txCoinbase));
 
     BOOST_CHECK_EQUAL(GetWitnessCommitmentIndex(pblock), 2);
+}
+
+BOOST_FIXTURE_TEST_CASE(switch_block_parent_target, RegTestingSetup)
+{
+    const auto& params{m_node.chainman->GetParams()};
+    const auto& consensus{params.GetConsensus()};
+    const auto& genesis{params.GenesisBlock()};
+    const auto parent_hash{genesis.GetHash()};
+    CBlockIndex parent{genesis};
+    parent.phashBlock = &parent_hash;
+    // Regtest disables retargeting, so this synthetic target cannot occur in a real regtest chain.
+    // Its testnet-style 20-minute min-difficulty rule still applies, restoring the pow limit only above the threshold.
+    --parent.nBits;
+
+    const auto threshold{parent.nTime + uint32_t(2 * consensus.nPowTargetSpacing)};
+    CBlock block{genesis};
+    SwitchBlockParent(block, parent, threshold, consensus);
+    BOOST_CHECK_EQUAL(block.nBits, parent.nBits);
+    SwitchBlockParent(block, parent, threshold + 1, consensus);
+    BOOST_CHECK_EQUAL(block.nBits, genesis.nBits);
 }
 BOOST_AUTO_TEST_SUITE_END()

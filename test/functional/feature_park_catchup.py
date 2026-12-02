@@ -8,12 +8,23 @@ Blocks connected while a node is catching up (after every start, in IBD) are
 not protected, so a short sibling extension received first cannot make a
 lagging node park the longer chain. Blocks connected after catch-up ended
 remain protected, including across a restart, and parking raises a warning.
+
+Catch-up ends only once the agreeing peers have kept reporting the same tip for
+the settle interval, and not while a connected qualifying peer is still silent.
 """
 
+import time
+
+from test_framework.messages import CBlockHeader, from_hex, msg_headers
+from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
-PARK_ARGS = ["-parkdeepreorg=1", "-parkcatchuppeers=2", "-checkblockindex=1"]
+# The scenarios that are not about the settle interval end catch-up without it.
+SETTLE_ARGS = ["-parkdeepreorg=1", "-parkcatchuppeers=2", "-checkblockindex=1"]
+PARK_ARGS = [*SETTLE_ARGS, "-parkcatchupsettle=0"]
+SETTLE_INTERVAL = 60  # DEFAULT_PARK_CATCHUP_SETTLE
+RESPONSE_TIMEOUT = 2 * 60  # HEADERS_RESPONSE_TIME
 
 
 class ParkCatchupTest(BitcoinTestFramework):
@@ -40,6 +51,35 @@ class ParkCatchupTest(BitcoinTestFramework):
             self.nodes[idx].disconnectnode(nodeid=peer["id"])
         self.wait_until(lambda: not self.nodes[idx].getpeerinfo())
 
+    def reported_tip(self, node):
+        """Number of peers whose best known block is at the height of the node's tip."""
+        height = node.getblockcount()
+        return sum(peer["synced_headers"] == height for peer in node.getpeerinfo())
+
+    def restart_with_agreeing_peers(self, extra_args):
+        """Restart node 0 on a fixed clock and connect it to two peers on its tip."""
+        node = self.nodes[0]
+        self.isolate(0)
+        self.restart_node(0, extra_args=extra_args)
+        assert node.getblockchaininfo()["parkcatchup"]
+        now = int(time.time())
+        node.setmocktime(now)
+        return node, now
+
+    def connect_agreeing_peers(self, node):
+        self.connect_nodes(0, 1)
+        self.connect_nodes(0, 2)
+        self.wait_until(lambda: self.reported_tip(node) == 2)
+
+    def rejoin_caught_up(self):
+        """Leave node 0 on the system clock, connected to nodes 1 and 2 and caught up."""
+        node = self.nodes[0]
+        self.isolate(0)
+        self.restart_node(0, extra_args=PARK_ARGS)
+        self.connect_nodes(0, 1)
+        self.connect_nodes(0, 2)
+        self.wait_until(lambda: self.caught_up(node))
+
     def run_test(self):
         honest = self.nodes[1]
         self.connect_nodes(2, 1)
@@ -47,6 +87,10 @@ class ParkCatchupTest(BitcoinTestFramework):
         self.generate(honest, 10, sync_fun=lambda: self.sync_blocks(self.nodes[1:]))
 
         self.test_lagging_node_recovers()
+        self.test_agreement_must_settle()
+        self.test_silent_peer_delays_end()
+        self.test_silent_peer_reports_tip()
+        self.rejoin_caught_up()
         self.test_synced_node_parks_with_warning()
         self.test_restart_keeps_protection()
 
@@ -82,6 +126,51 @@ class ParkCatchupTest(BitcoinTestFramework):
         self.sync_blocks(self.nodes[:3])
         self.wait_until(lambda: self.caught_up(node))
         assert not self.parked_warning(node)
+
+    def test_agreement_must_settle(self):
+        self.log.info("Catch-up ends only after the peers agreed on the tip for the settle interval")
+        node, now = self.restart_with_agreeing_peers(SETTLE_ARGS)
+        self.connect_agreeing_peers(node)
+        # An inbound peer does not count; its pings show that the node went
+        # through its message loop and evaluated the end of catch-up again.
+        probe = node.add_p2p_connection(P2PInterface())
+        probe.sync_with_ping()
+        assert node.getblockchaininfo()["parkcatchup"]
+
+        node.setmocktime(now + SETTLE_INTERVAL - 1)
+        probe.sync_with_ping()
+        assert node.getblockchaininfo()["parkcatchup"]
+
+        node.setmocktime(now + SETTLE_INTERVAL)
+        self.wait_until(lambda: self.caught_up(node))
+
+    def test_silent_peer_delays_end(self):
+        self.log.info("A connected qualifying peer that has not reported a block delays the end of catch-up")
+        node, now = self.restart_with_agreeing_peers(PARK_ARGS)
+        # P2PInterface does not answer getheaders, so the node does not learn its chain.
+        silent = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=0, connection_type="outbound-full-relay")
+        self.connect_agreeing_peers(node)
+        silent.sync_with_ping()
+        assert node.getblockchaininfo()["parkcatchup"]
+
+        self.log.info("It stops delaying once it had the time to answer")
+        node.setmocktime(now + RESPONSE_TIMEOUT - 1)
+        silent.sync_with_ping()
+        assert node.getblockchaininfo()["parkcatchup"]
+        node.setmocktime(now + RESPONSE_TIMEOUT)
+        self.wait_until(lambda: self.caught_up(node))
+
+    def test_silent_peer_reports_tip(self):
+        self.log.info("Catch-up ends when the silent peer reports the tip")
+        node, _ = self.restart_with_agreeing_peers(PARK_ARGS)
+        silent = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=0, connection_type="outbound-full-relay")
+        self.connect_agreeing_peers(node)
+        silent.sync_with_ping()
+        assert node.getblockchaininfo()["parkcatchup"]
+
+        tip = from_hex(CBlockHeader(), node.getblockheader(node.getbestblockhash(), False))
+        silent.send_and_ping(msg_headers([tip]))
+        self.wait_until(lambda: self.caught_up(node))
 
     def test_synced_node_parks_with_warning(self):
         self.log.info("After catch-up, rewinding more than 3 protected blocks parks and warns")
