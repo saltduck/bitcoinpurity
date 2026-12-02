@@ -11,6 +11,8 @@
 #include <uint256.h>
 #include <util/strencodings.h>
 #include <wallet/test/util.h>
+#include <wallet/dump.h>
+#include <sstream>
 #include <wallet/wallet.h>
 
 #include <boost/test/unit_test.hpp>
@@ -19,6 +21,29 @@
 
 namespace wallet {
 BOOST_FIXTURE_TEST_SUITE(walletdb_tests, BasicTestingSetup)
+
+BOOST_AUTO_TEST_CASE(restore_requires_successful_transaction)
+{
+    struct Batch : MockableBatch {
+        using MockableBatch::MockableBatch;
+        bool begin_ok{true};
+        bool commit_ok{true};
+        bool TxnBegin() override { return begin_ok; }
+        bool TxnCommit() override { return commit_ok; }
+    };
+    MockableData records;
+    Batch batch(records, true);
+    for (int failure : {1, 2, 0}) {
+        batch.begin_ok = failure != 1;
+        batch.commit_ok = failure != 2;
+        HashWriter hasher;
+        HashWriter expected;
+        std::istringstream input("checksum," + HexStr(expected.GetHash()) + "\n");
+        bilingual_str error;
+        BOOST_CHECK_EQUAL(RestoreDumpRecords(input, batch, hasher, error), failure == 0);
+        BOOST_CHECK_EQUAL(error.empty(), failure == 0);
+    }
+}
 
 BOOST_AUTO_TEST_CASE(walletdb_readkeyvalue)
 {

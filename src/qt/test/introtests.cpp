@@ -5,7 +5,9 @@
 #include <qt/test/introtests.h>
 
 #include <common/args.h>
+#include <crypto/sha256.h>
 #include <qt/intro.h>
+#include <qt/packagedownloader.h>
 #include <test/util/setup_common.h>
 
 #include <QAbstractButton>
@@ -215,4 +217,61 @@ void IntroTests::officialPackageWarning()
         QVERIFY(result.text.contains("bitcoin.conf"));
     }
     QVERIFY(!QDir(dir.filePath(".package-download")).exists());
+}
+
+void IntroTests::installLocalPackage()
+{
+    BasicTestingSetup setup{ChainType::REGTEST, {.extra_args = {"-chain=regtest", "-networkactive=0"}}};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    gArgs.ForceSetArg("-datadir", dir.path().toStdString());
+    gArgs.ClearPathCache();
+
+    QFile source(dir.filePath("fixture.zip"));
+    QVERIFY(QFile::copy(":/test/data/node-package.zip", source.fileName()));
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const QByteArray archive = source.readAll();
+    OfficialDataPackage package{};
+    package.trust_policy = OfficialPackageTrustPolicy::LOCAL;
+    package.download_uri = QUrl::fromLocalFile(source.fileName()).toString().toStdString();
+    package.id = "local-fixture";
+    package.snapshot_height = 1;
+    package.base_blockhash = uint256::ONE;
+    package.archive_size_bytes = archive.size();
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(archive.constData()), archive.size()).Finalize(package.archive_sha256.begin());
+
+    QVERIFY(QDir(dir.path()).mkdir("regtest"));
+    QFile wallet(dir.filePath("regtest/wallet.dat"));
+    QVERIFY(wallet.open(QIODevice::WriteOnly));
+    QCOMPARE(wallet.write("fixture"), qint64{7});
+    wallet.close();
+
+    QTimer dismiss;
+    QObject::connect(&dismiss, &QTimer::timeout, this, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            if (auto* keep = box->button(QMessageBox::No)) keep->click();
+            else box->accept();
+        }
+    });
+    dismiss.start(10);
+    QByteArray unexpected = archive;
+    unexpected.replace("blocks/blk00000.dat", "blocks/wallet00.dat");
+    QFile extra(dir.filePath("unexpected.zip"));
+    QVERIFY(extra.open(QIODevice::WriteOnly));
+    QCOMPARE(extra.write(unexpected), qint64{unexpected.size()});
+    extra.close();
+    auto rejected = package;
+    rejected.download_uri = QUrl::fromLocalFile(extra.fileName()).toString().toStdString();
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(unexpected.constData()), unexpected.size()).Finalize(rejected.archive_sha256.begin());
+    QVERIFY(!PackageDownloader::runBlocking(rejected, dir.path()));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/blocks/wallet00.dat")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/chainstate")));
+
+    QVERIFY(PackageDownloader::runBlocking(package, dir.path()));
+    QVERIFY(QFile::exists(dir.filePath("regtest/blocks/blk00000.dat")));
+    QVERIFY(QFile::exists(dir.filePath("regtest/chainstate/CURRENT")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/.package-install-pending")));
+    QVERIFY(!PackageDownloader::runBlocking(package, dir.path()));
+    QVERIFY(wallet.open(QIODevice::ReadOnly));
+    QCOMPARE(wallet.readAll(), QByteArray("fixture"));
 }

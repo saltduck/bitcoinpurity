@@ -7,10 +7,13 @@
 #include <chainparams.h>
 #include <common/run_command.h>
 #include <core_io.h>
+#include <primitives/transaction.h>
 #include <psbt.h>
+#include <util/result.h>
 #include <util/strencodings.h>
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -92,17 +95,23 @@ bool ExternalSigner::SignTransaction(PartiallySignedTransaction& psbtx, std::str
     };
 
     if (!std::any_of(psbtx.inputs.begin(), psbtx.inputs.end(), matches_signer_fingerprint)) {
-        error = "Signer fingerprint " + m_fingerprint + " does not match any of the inputs:\n" + EncodeBase64(ssTx.str());
+        error = "Signer fingerprint does not match any transaction input";
         return false;
     }
 
     const std::string command = m_command + " --stdin --fingerprint " + m_fingerprint + NetworkArg();
     const std::string stdinStr = "signtx " + EncodeBase64(ssTx.str());
 
-    const UniValue signer_result = RunCommandParseJSON(command, stdinStr);
+    UniValue signer_result;
+    try {
+        signer_result = RunCommandParseJSON(command, stdinStr);
+    } catch (const std::runtime_error&) {
+        error = "Could not read the external signer response";
+        return false;
+    }
 
     if (signer_result.find_value("error").isStr()) {
-        error = signer_result.find_value("error").get_str();
+        error = "External signer reported an error";
         return false;
     }
 
@@ -113,11 +122,40 @@ bool ExternalSigner::SignTransaction(PartiallySignedTransaction& psbtx, std::str
 
     util::Result<PartiallySignedTransaction> signer_psbtx = DecodeBase64PSBT(signer_result.find_value("psbt").get_str());
     if (!signer_psbtx) {
-        error = strprintf("TX decode failed %s", util::ErrorString(signer_psbtx).original);
+        error = "External signer returned an invalid PSBT";
         return false;
     }
 
-    psbtx = *signer_psbtx;
+    // The signer must return the transaction it was asked to sign. Compare the
+    // whole unsigned transaction: the unique ID of a version 2 PSBT ignores the
+    // sequence numbers.
+    const std::optional<CMutableTransaction> tx{psbtx.GetUnsignedTx()};
+    const std::optional<CMutableTransaction> signer_tx{signer_psbtx->GetUnsignedTx()};
+    if (!tx || !signer_tx || tx->GetHash() != signer_tx->GetHash()) {
+        error = "Signer returned a different transaction";
+        return false;
+    }
+
+    // Some signers (e.g. HWI with a Coldcard) return a version 0 PSBT when given
+    // a version 2 one, but only PSBTs of the same version can be merged. Global
+    // fields don't carry signatures, so only take over inputs and outputs then.
+    bool merged{true};
+    if (signer_psbtx->GetVersion() == psbtx.GetVersion()) {
+        merged = psbtx.Merge(*signer_psbtx);
+    } else {
+        PartiallySignedTransaction converted{*signer_tx, psbtx.GetVersion()};
+        for (size_t i{0}; i < converted.inputs.size(); ++i) {
+            merged &= converted.inputs[i].Merge(signer_psbtx->inputs[i]);
+        }
+        for (size_t i{0}; i < converted.outputs.size(); ++i) {
+            merged &= converted.outputs[i].Merge(signer_psbtx->outputs[i]);
+        }
+        merged = merged && psbtx.Merge(converted);
+    }
+    if (!merged) {
+        error = "Signer returned a different transaction";
+        return false;
+    }
 
     return true;
 }

@@ -14,6 +14,13 @@ class URITests : public QObject
 
 private Q_SLOTS:
     void uriTests();
+    void officialNetworkPolicy();
+    void wizardProxySettings();
+    void boundedDownloads();
+    void verifiedArtifact();
+    void archiveFilename();
+    void packageRedirectPolicy();
+    void paymentFrame();
 };
 
 #endif // BITCOIN_QT_TEST_URITESTS_H

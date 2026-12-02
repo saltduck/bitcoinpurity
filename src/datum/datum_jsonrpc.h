@@ -57,6 +57,11 @@ _Static_assert(sizeof(json_int_t) >= 8, "Jansson with 64-bit json_int_t required
 #define bitcoin_rpc_url global_config.bitcoind_url
 #define bitcoin_rpc_userpass global_config.bitcoind_userpass
 
+#define DATUM_RPC_RESPONSE_LIMIT (64U * 1024U * 1024U)
+static inline bool datum_rpc_can_append(size_t used, size_t count) {
+    return used <= DATUM_RPC_RESPONSE_LIMIT && count <= DATUM_RPC_RESPONSE_LIMIT - used;
+}
+
 struct data_buffer {
 	void            *buf;
 	size_t          len;

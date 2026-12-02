@@ -416,7 +416,7 @@ void *datum_gateway_template_thread(void *args) {
 	// 30s refresh into ~3 minutes, letting jobs go stale and stratum proxies time out between notifies).
 	uint64_t work_period_start_ms = 0;
 	const uint64_t work_update_ms = (uint64_t)datum_config.bitcoind_work_update_seconds * 1000ULL;
-	pthread_t pthread_datum_gateway_fallback_notifier;
+	struct datum_optional_thread notifier = {0};
 	tcurl = curl_easy_init();
 	if (!tcurl) {
 		DLOG_FATAL("Could not initialize cURL");
@@ -436,7 +436,8 @@ void *datum_gateway_template_thread(void *args) {
 	if (datum_config.bitcoind_notify_fallback) {
 		// start getbestblockhash poller thread as a backup for notifications
 		DLOG_DEBUG("Starting fallback block notifier");
-		pthread_create(&pthread_datum_gateway_fallback_notifier, NULL, datum_gateway_fallback_notifier, NULL);
+		int err = datum_optional_thread_start(&notifier, datum_gateway_fallback_notifier, NULL);
+		if (err) DLOG_WARN("Could not start fallback block notifier (%d)", err);
 	}
 	
 	DLOG_DEBUG("Template fetcher thread ready.");
@@ -614,7 +615,7 @@ void *datum_gateway_template_thread(void *args) {
 			}
 		}
 	}
-	if (datum_config.bitcoind_notify_fallback) pthread_join(pthread_datum_gateway_fallback_notifier, NULL);
+	datum_optional_thread_join(&notifier);
 	curl_easy_cleanup(tcurl);
 	return NULL;
 	// this thread is never intended to exit unless the application dies

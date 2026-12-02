@@ -13,6 +13,7 @@
 #include <wallet/walletdb.h>
 
 #include <algorithm>
+#include <cerrno>
 #include <fstream>
 #include <memory>
 #include <string>
@@ -27,11 +28,11 @@ bool DumpWallet(WalletDatabase& db, bilingual_str& error, const std::string& dum
 {
     fs::path path = fs::PathFromString(dump_filename);
     path = fs::absolute(path);
-    if (fs::exists(path)) {
+    AutoFile dump_file{fsbridge::fopen(path, "wbx")};
+    if (dump_file.IsNull() && errno == EEXIST) {
         error = strprintf(_("File %s already exists. If you are sure this is what you want, move it out of the way first."), fs::PathToString(path));
         return false;
     }
-    AutoFile dump_file{fsbridge::fopen(path, "w")};
     if (dump_file.IsNull()) {
         error = strprintf(_("Unable to open %s for writing"), fs::PathToString(path));
         return false;
@@ -125,6 +126,78 @@ static void WalletToolReleaseWallet(CWallet* wallet)
     delete wallet;
 }
 
+bool RestoreDumpRecords(std::istream& dump_file, DatabaseBatch& batch, HashWriter& hasher, bilingual_str& error)
+{
+    if (!batch.TxnBegin()) {
+        error = _("Could not begin wallet restoration transaction");
+        return false;
+    }
+    bool ret{true};
+    uint256 checksum;
+    // Read the records from the dump file and write them to the database
+    size_t record_number{2};
+    while (dump_file.good()) {
+        ++record_number;
+        std::string key;
+        std::getline(dump_file, key, ',');
+        std::string value;
+        std::getline(dump_file, value, '\n');
+
+        if (key == "checksum") {
+            std::vector<unsigned char> parsed_checksum = ParseHex(value);
+            if (parsed_checksum.size() != checksum.size()) {
+                error = Untranslated("Error: Checksum is not the correct size");
+                ret = false;
+                break;
+            }
+            std::copy(parsed_checksum.begin(), parsed_checksum.end(), checksum.begin());
+            break;
+        }
+
+        std::string line = strprintf("%s,%s\n", key, value);
+        hasher << Span{line};
+
+        if (key.empty() || value.empty()) {
+            continue;
+        }
+
+        if (!IsHex(key)) {
+            error = strprintf(_("Error: Invalid hexadecimal key in dump record %u"), record_number);
+            ret = false;
+            break;
+        }
+        if (!IsHex(value)) {
+            error = strprintf(_("Error: Invalid hexadecimal value in dump record %u"), record_number);
+            ret = false;
+            break;
+        }
+
+        std::vector<unsigned char> k = ParseHex(key);
+        std::vector<unsigned char> v = ParseHex(value);
+        if (!batch.Write(Span{k}, Span{v})) {
+            error = strprintf(_("Error: Unable to write record to new wallet"));
+            ret = false;
+            break;
+        }
+    }
+
+    if (ret) {
+        uint256 comp_checksum = hasher.GetHash();
+        if (checksum.IsNull()) {
+            error = _("Error: Missing checksum");
+            ret = false;
+        } else if (checksum != comp_checksum) {
+            error = _("Error: Dumpfile checksum does not match.");
+            ret = false;
+        }
+    }
+
+    if (ret && batch.TxnCommit()) return true;
+    if (ret) error = _("Could not commit wallet restoration transaction");
+    batch.TxnAbort();
+    return false;
+}
+
 bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::path& wallet_path, bilingual_str& error, std::vector<bilingual_str>& warnings)
 {
     // Get the dumpfile
@@ -144,7 +217,6 @@ bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::
 
     // Compute the checksum
     HashWriter hasher{};
-    uint256 checksum;
 
     // Check the magic and version
     std::string magic_key;
@@ -152,19 +224,19 @@ bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::
     std::string version_value;
     std::getline(dump_file, version_value, '\n');
     if (magic_key != DUMP_MAGIC) {
-        error = strprintf(_("Error: Dumpfile identifier record is incorrect. Got \"%s\", expected \"%s\"."), magic_key, DUMP_MAGIC);
+        error = strprintf(_("Error: Invalid dumpfile identifier, expected %s."), DUMP_MAGIC);
         dump_file.close();
         return false;
     }
     // Check the version number (value of first record)
     uint32_t ver;
     if (!ParseUInt32(version_value, &ver)) {
-        error =strprintf(_("Error: Unable to parse version %u as a uint32_t"), version_value);
+        error = _("Error: Invalid dumpfile version number");
         dump_file.close();
         return false;
     }
     if (ver != DUMP_VERSION) {
-        error = strprintf(_("Error: Dumpfile version is not supported. This version of bitcoin-wallet only supports version 1 dumpfiles. Got dumpfile with version %s"), version_value);
+        error = strprintf(_("Error: Dumpfile version is not supported. This version of bitcoin-wallet only supports version 1 dumpfiles. Got dumpfile with version %u"), ver);
         dump_file.close();
         return false;
     }
@@ -177,7 +249,7 @@ bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::
     std::string format_value;
     std::getline(dump_file, format_value, '\n');
     if (format_key != "format") {
-        error = strprintf(_("Error: Dumpfile format record is incorrect. Got \"%s\", expected \"format\"."), format_key);
+        error = _("Error: Invalid dumpfile format record");
         dump_file.close();
         return false;
     }
@@ -198,11 +270,11 @@ bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::
     } else if (file_format == "bdb_swap") {
         data_format = DatabaseFormat::BERKELEY_SWAP;
     } else {
-        error = strprintf(_("Unknown wallet file format \"%s\" provided. Please provide one of \"bdb\" or \"sqlite\"."), file_format);
+        error = _("Unknown wallet file format. Please provide one of \"bdb\" or \"sqlite\".");
         return false;
     }
     if (file_format != format_value) {
-        warnings.push_back(strprintf(_("Warning: Dumpfile wallet format \"%s\" does not match command line specified format \"%s\"."), format_value, file_format));
+        warnings.push_back(strprintf(_("Warning: Using command line wallet format \"%s\" instead of the dumpfile format."), file_format));
     }
     std::string format_hasher_line = strprintf("%s,%s\n", format_key, format_value);
     hasher << Span{format_hasher_line};
@@ -229,70 +301,7 @@ bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::
         // Get the database handle
         WalletDatabase& db = wallet->GetDatabase();
         std::unique_ptr<DatabaseBatch> batch = db.MakeBatch();
-        batch->TxnBegin();
-
-        // Read the records from the dump file and write them to the database
-        while (dump_file.good()) {
-            std::string key;
-            std::getline(dump_file, key, ',');
-            std::string value;
-            std::getline(dump_file, value, '\n');
-
-            if (key == "checksum") {
-                std::vector<unsigned char> parsed_checksum = ParseHex(value);
-                if (parsed_checksum.size() != checksum.size()) {
-                    error = Untranslated("Error: Checksum is not the correct size");
-                    ret = false;
-                    break;
-                }
-                std::copy(parsed_checksum.begin(), parsed_checksum.end(), checksum.begin());
-                break;
-            }
-
-            std::string line = strprintf("%s,%s\n", key, value);
-            hasher << Span{line};
-
-            if (key.empty() || value.empty()) {
-                continue;
-            }
-
-            if (!IsHex(key)) {
-                error = strprintf(_("Error: Got key that was not hex: %s"), key);
-                ret = false;
-                break;
-            }
-            if (!IsHex(value)) {
-                error = strprintf(_("Error: Got value that was not hex: %s"), value);
-                ret = false;
-                break;
-            }
-
-            std::vector<unsigned char> k = ParseHex(key);
-            std::vector<unsigned char> v = ParseHex(value);
-            if (!batch->Write(Span{k}, Span{v})) {
-                error = strprintf(_("Error: Unable to write record to new wallet"));
-                ret = false;
-                break;
-            }
-        }
-
-        if (ret) {
-            uint256 comp_checksum = hasher.GetHash();
-            if (checksum.IsNull()) {
-                error = _("Error: Missing checksum");
-                ret = false;
-            } else if (checksum != comp_checksum) {
-                error = strprintf(_("Error: Dumpfile checksum does not match. Computed %s, expected %s"), HexStr(comp_checksum), HexStr(checksum));
-                ret = false;
-            }
-        }
-
-        if (ret) {
-            batch->TxnCommit();
-        } else {
-            batch->TxnAbort();
-        }
-
+        ret = RestoreDumpRecords(dump_file, *batch, hasher, error);
         batch.reset();
 
         dump_file.close();

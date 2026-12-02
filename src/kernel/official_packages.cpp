@@ -10,6 +10,7 @@
 #include <logging.h>
 #include <pubkey.h>
 #include <util/strencodings.h>
+#include <util/fs_helpers.h>
 
 #include <univalue.h>
 
@@ -114,6 +115,7 @@ std::optional<OfficialDataPackage> ParsePackage(
     if (!entry.isObject()) return std::nullopt;
 
     OfficialDataPackage package;
+    package.trust_policy = trust_policy;
     try {
         if (!entry.exists("id")) return std::nullopt;
         package.id = entry.find_value("id").get_str();
@@ -159,6 +161,7 @@ std::optional<OfficialDataPackage> ParsePackage(
                 LogPrintf("Official packages config: ignoring invalid archive_size_bytes for package %s\n", package.id);
             }
         }
+        if (trust_policy == OfficialPackageTrustPolicy::REMOTE_SIGNED && !package.archive_size_bytes) return std::nullopt;
         package.extracted_size_bytes = 0;
         if (entry.exists("extracted_size_bytes")) {
             try {
@@ -212,6 +215,7 @@ std::optional<fs::path> ResolveExplicitOfficialPackagesPath(const ArgsManager& a
 
 std::optional<fs::path> FindDatadirOfficialPackagesPath(const ArgsManager& args, ChainType chain)
 {
+    if (args.GetDataDirBase().empty()) return std::nullopt;
     for (const auto& filename : OfficialPackagesConfigFilenames(chain)) {
         fs::path datadir_path = AbsPathForConfigVal(args, fs::PathFromString(filename), /*net_specific=*/false);
         if (fs::exists(datadir_path)) return datadir_path;
@@ -510,4 +514,100 @@ std::optional<OfficialDataPackage> FindOfficialDataPackage(
         if (package.id == id) return package;
     }
     return std::nullopt;
+}
+
+
+bool IsOfficialPackageEntry(std::string_view path)
+{
+    if (path == "bitcoinpurity-package.json" || path == "blocks/" || path == "chainstate/" ||
+        path == "blocks/index/" || path == "blocks/xor.dat") return true;
+    const auto digits = [](std::string_view s) { return !s.empty() && s.find_first_not_of("0123456789") == s.npos; };
+    if (path.starts_with("blocks/index/")) path.remove_prefix(13);
+    else if (path.starts_with("chainstate/")) path.remove_prefix(11);
+    else if (path.starts_with("blocks/")) {
+        path.remove_prefix(7);
+        return path.size() >= 12 && (path.starts_with("blk") || path.starts_with("rev")) &&
+               path.ends_with(".dat") && digits(path.substr(3, path.size() - 7));
+    } else return false;
+
+    if (path == "CURRENT") return true;
+    if (path.starts_with("MANIFEST-")) return digits(path.substr(9));
+    return path.size() > 4 && (path.ends_with(".log") || path.ends_with(".ldb") || path.ends_with(".sst")) &&
+           digits(path.substr(0, path.size() - 4));
+}
+
+bool PublishOfficialPackage(const fs::path& staged, const fs::path& target, const uint256& digest, std::string& error)
+{
+    const fs::path pending = target / PACKAGE_INSTALL_PENDING;
+    try {
+        const auto pending_type = fs::symlink_status(pending).type();
+        if (pending_type != fs::file_type::not_found && pending_type != fs::file_type::directory) {
+            error = "Invalid package installation staging directory.";
+            return false;
+        }
+        if (pending_type == fs::file_type::not_found) {
+            for (const auto& entry : fs::directory_iterator(target / "blocks")) {
+                if (entry.path().filename() != ".lock") {
+                    error = "Existing block data would be overwritten. Choose a fresh data directory.";
+                    return false;
+                }
+            }
+            for (const auto* name : {"chainstate", "bitcoinpurity-package.json", "indexes", "chainstate_snapshot"}) {
+                if (fs::symlink_status(target / name).type() != fs::file_type::not_found) {
+                    error = "Existing chain data would be overwritten. Choose a fresh data directory.";
+                    return false;
+                }
+            }
+            std::ofstream receipt{staged / ".archive-hash"};
+            receipt << digest.GetHex();
+            receipt.close();
+            if (!receipt) {
+                error = "Could not write the package installation receipt.";
+                return false;
+            }
+            fs::rename(staged, pending);
+            DirectoryCommit(target);
+        }
+        std::string stored;
+        if (!(std::ifstream{pending / ".archive-hash"} >> stored) || stored != digest.GetHex()) {
+            error = "Resume installation with the same verified data package.";
+            return false;
+        }
+        // After interruption, only the entries still in the staging tree need publishing.
+        std::vector<fs::path> entries;
+        for (const auto& entry : fs::directory_iterator(pending / "blocks")) entries.emplace_back(entry.path());
+        for (const auto& entry : entries) {
+            const fs::path dest = target / "blocks" / entry.filename();
+            if (fs::symlink_status(dest).type() != fs::file_type::not_found) {
+                error = "Unexpected block file in installation destination.";
+                return false;
+            }
+            fs::rename(entry, dest);
+        }
+        DirectoryCommit(target / "blocks");
+        DirectoryCommit(pending / "blocks");
+        for (const auto* name : {"chainstate", "bitcoinpurity-package.json"}) {
+            if (fs::exists(pending / name)) {
+                if (fs::symlink_status(target / name).type() != fs::file_type::not_found) {
+                    error = "Unexpected file in installation destination.";
+                    return false;
+                }
+                fs::rename(pending / name, target / name);
+            } else if (!fs::exists(target / name)) {
+                error = "Incomplete package installation staging directory.";
+                return false;
+            }
+        }
+        DirectoryCommit(target);
+        DirectoryCommit(pending);
+        const fs::path completed = staged.parent_path() / "completed";
+        fs::rename(pending, completed);
+        DirectoryCommit(target);
+        std::error_code ec;
+        fs::remove_all(completed, ec);
+        return true;
+    } catch (const fs::filesystem_error& e) {
+        error = e.what();
+        return false;
+    }
 }

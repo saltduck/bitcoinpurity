@@ -36,9 +36,9 @@ startup with `Unable to start HTTP server. See debug log for details.`
 | sv2pool / sv2jds | Required host:port endpoints |
 | sv2poolkey / sv2jdskey | Required 32-byte hex or SRI Base58 authority public keys |
 | sv2identity | Required upstream account; excluded from status/log arguments |
-| sv2auth | 0; require local credentials when enabled |
+| sv2auth | 0; require local credentials when enabled. When 0, only loopback, private and link-local sources may connect |
 | sv2user / sv2password | Local username and password; user.worker is accepted |
-| sv2maxclients / sv2maxperip | 32 / 4; bounded to 4096 total |
+| sv2maxclients / sv2maxperip | 32 / 4; bounded to 4096 total. The per-source limit and authorization-failure tracking use the IPv4 address or the IPv6 /64. At a limit, a new connection replaces the oldest one that has not authorized; authorized miners are kept |
 
 The runtime uses one extended channel and one upstream identity for the gateway.
 Worker identities remain local. Shares below the negotiated upstream target are

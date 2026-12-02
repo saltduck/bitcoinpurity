@@ -3,6 +3,7 @@
 // file COPYING or https://www.opensource.org/licenses/mit-license.php.
 
 #include <addresstype.h>
+#include <external_signer.h>
 #include <key.h>
 #include <psbt.h>
 #include <script/descriptor.h>
@@ -190,6 +191,17 @@ BOOST_AUTO_TEST_CASE(psbt2_addoutput)
     PSBTOutput psbtout3(/*psbt_version=*/2, /*amount=*/1, CScript());
     BOOST_CHECK(psbt.AddOutput(psbtout3));
     BOOST_CHECK_EQUAL(psbt.outputs.size(), 2);
+}
+
+BOOST_AUTO_TEST_CASE(signer_fingerprint_error_excludes_wallet_data)
+{
+    CMutableTransaction tx;
+    tx.vin.emplace_back(COutPoint{});
+    PartiallySignedTransaction psbt(tx, /*version=*/2);
+    ExternalSigner signer("", "regtest", "00000001", "fixture");
+    std::string error;
+    BOOST_CHECK(!signer.SignTransaction(psbt, error));
+    BOOST_CHECK_EQUAL(error, "Signer fingerprint does not match any transaction input");
 }
 
 BOOST_AUTO_TEST_CASE(merge_proprietary_fields)

@@ -14,6 +14,7 @@
 #include <wallet/context.h>
 #include <wallet/receive.h>
 #include <wallet/wallet.h>
+#include <wallet/walletutil.h>
 
 #include <optional>
 
@@ -34,6 +35,9 @@ static void WalletMigration(benchmark::Bench& bench)
 
     // Setup legacy wallet
     std::unique_ptr<CWallet> wallet = std::make_unique<CWallet>(test_setup->m_node.chain.get(), "", CreateMockableWalletDatabase());
+    // Put the mock database where an unnamed wallet's database lives. Migration writes its backup next to the
+    // database and then moves it next to the new one, which would otherwise happen in the current working directory.
+    GetMockableDatabase(*wallet).m_path = GetWalletDir() / "wallet.dat";
     LegacyDataSPKM* legacy_spkm = wallet->GetOrCreateLegacyDataSPKM();
     WalletBatch batch{wallet->GetDatabase()};
 

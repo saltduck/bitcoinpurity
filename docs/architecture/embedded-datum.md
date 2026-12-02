@@ -81,9 +81,16 @@ The Stratum accept path checks the peer address before assigning a worker
 thread: with authentication disabled, only loopback, private and link-local
 sources are accepted. The authentication limiter keys IPv4 sources by address
 and IPv6 sources by /64, keeps 1024 entries, evicts the least recently seen
-entry that is not in cooldown, and treats a new source as cooling down when no
-entry can be evicted. Submit rate limiting then relies on the per-client bucket
-alone. The C++ bridge rejects payout destinations whose script exceeds
+entry that is not in cooldown, and leaves a new source without an entry when
+none can be evicted. Such a source is not in cooldown. Each of its
+authorization attempts takes one token from a bucket shared by all sources
+without an entry (`DATUM_AUTH_UNTRACKED_BURST` 64, `DATUM_AUTH_UNTRACKED_RATE`
+8 per second) before the credentials count; a failed attempt returns an error
+from the command handler, which closes the connection, unless the connection
+is already authorized. Submit rate limiting for such a source relies on the
+per-client bucket alone. `datum_security_source_in_cooldown` and
+`datum_security_authorize` take the clock as a parameter so that
+`test/test_datum.c` can drive them. The C++ bridge rejects payout destinations whose script exceeds
 `MAX_OUTPUT_SCRIPT_SIZE` or that are `WitnessUnknown`, at startup and on hot
 reload.
 The bridge records requested versus active mapping state, protocol, external

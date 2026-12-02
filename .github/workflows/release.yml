@@ -12,8 +12,9 @@ on:
   # Also allow manual test runs from the Actions page.
   workflow_dispatch:
 
+# Jobs only read the repository, except where a job asks for more.
 permissions:
-  contents: write
+  contents: read
 
 env:
   BUILD_TYPE: Release
@@ -29,7 +30,9 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: |
@@ -116,7 +119,7 @@ jobs:
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-qt" --portseed=761
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-x86_64
           path: bitcoin-purity-*.tar.gz
@@ -134,7 +137,9 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Install dependencies
         run: |
@@ -221,7 +226,7 @@ jobs:
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-qt" --portseed=761
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-arm64
           path: bitcoin-purity-*.tar.gz
@@ -238,7 +243,9 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Show AppleClang toolchain
         run: |
@@ -334,7 +341,7 @@ jobs:
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-arm64
           path: |
@@ -354,7 +361,9 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Show architecture
         run: |
@@ -452,7 +461,7 @@ jobs:
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: macos-x86_64
           path: |
@@ -474,7 +483,9 @@ jobs:
 
     steps:
       - name: Checkout source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
 
       - name: Set up Visual Studio Developer Prompt
         shell: pwsh
@@ -606,7 +617,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Upload artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-x86_64
           path: bitcoin-purity-*.zip
@@ -631,16 +642,25 @@ jobs:
     # Actual GitHub Release is created only for tags.
     if: startsWith(github.ref, 'refs/tags/')
 
+    # The protection rules of this environment (e.g. required reviewers) apply
+    # before the job starts, and its secrets are available to the signing step.
+    environment: release
+
+    # Creating the release needs write access.
+    permissions:
+      contents: write
+
     steps:
       - name: Checkout source for manifest tooling
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           sparse-checkout: |
             contrib/official-packages
           sparse-checkout-cone-mode: false
 
       - name: Download build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: release-artifacts
           merge-multiple: true
@@ -690,11 +710,14 @@ jobs:
           RELEASES_MANIFEST_SIGNING_KEY: ${{ secrets.RELEASES_MANIFEST_SIGNING_KEY }}
         if: env.RELEASES_MANIFEST_SIGNING_KEY != ''
         run: |
-          printf '%s\n' "${RELEASES_MANIFEST_SIGNING_KEY}" > /tmp/releases-sign.pem
+          umask 077
+          key_file=$(mktemp "${RUNNER_TEMP}/releases-sign.XXXXXXXX")
+          trap 'rm -f -- "$key_file"' EXIT
+          printf '%s\n' "${RELEASES_MANIFEST_SIGNING_KEY}" > "$key_file"
+          unset RELEASES_MANIFEST_SIGNING_KEY
           python3 contrib/official-packages/sign-manifest.py \
             --sign release-artifacts/releases.json \
-            --key /tmp/releases-sign.pem
-          rm -f /tmp/releases-sign.pem
+            --key "$key_file"
 
       - name: Create GitHub Release
         env:

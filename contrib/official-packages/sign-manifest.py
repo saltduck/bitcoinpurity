@@ -20,6 +20,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import os
 import json
 import subprocess
 import sys
@@ -48,7 +49,12 @@ def run_openssl(args: list[str], input_bytes: bytes | None = None) -> bytes:
 
 
 def generate_keypair(path: Path) -> None:
-    run_openssl(["ecparam", "-name", "secp256k1", "-genkey", "-noout", "-out", str(path)])
+    key = run_openssl(["ecparam", "-name", "secp256k1", "-genkey", "-noout"])
+    try:
+        with open(path, "xb", opener=lambda name, flags: os.open(name, flags, 0o600)) as private_file:
+            private_file.write(key)
+    except FileExistsError:
+        raise SystemExit(f"error: signing key already exists: {path}") from None
     print(f"Wrote private key to {path}")
     print("Update OFFICIAL_PACKAGES_SIGNING_PUBKEY_HEX in src/kernel/official_packages.cpp:")
     print(show_pubkey(path))

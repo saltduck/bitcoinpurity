@@ -7,20 +7,28 @@
 
 #include <node/miner.h>
 
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
 
 class CBlock;
+class CBlockIndex;
 class CChainParams;
 class COutPoint;
 class CScript;
+namespace Consensus {
+struct Params;
+} // namespace Consensus
 namespace node {
 struct NodeContext;
 } // namespace node
 
 /** Create a blockchain, starting from genesis */
 std::vector<std::shared_ptr<CBlock>> CreateBlockChain(size_t total_height, const CChainParams& params);
+
+/// Switch a coinbase-only block template to a different parent and timestamp, then recompute its merkle root.
+void SwitchBlockParent(CBlock& block, const CBlockIndex& parent, uint32_t new_time, const Consensus::Params& params);
 
 /** Returns the generated coin */
 COutPoint MineBlock(const node::NodeContext&,

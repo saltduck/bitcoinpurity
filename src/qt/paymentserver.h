@@ -47,6 +47,7 @@ QT_BEGIN_NAMESPACE
 class QApplication;
 class QByteArray;
 class QLocalServer;
+class QIODevice;
 class QUrl;
 QT_END_NAMESPACE
 
@@ -57,6 +58,9 @@ class PaymentServer : public QObject
     Q_OBJECT
 
 public:
+    enum class Frame { Incomplete, Invalid, Complete };
+    static Frame readFrame(QIODevice& socket, QString& uri);
+
     // Parse URIs on command line
     // Returns false on error
     static void ipcParseCommandLine(int argc, char *argv[]);

@@ -3,6 +3,8 @@
 #ifndef BITCOINPURITY_DATUM_THREAD_H
 #define BITCOINPURITY_DATUM_THREAD_H
 
+#include <stdbool.h>
+
 #ifdef _WIN32
 #include <winsock2.h>
 #include <windows.h>
@@ -70,5 +72,26 @@ static inline int pthread_cond_broadcast(pthread_cond_t *cond) { WakeAllConditio
 #else
 #include <pthread.h>
 #endif
+
+struct datum_optional_thread {
+    pthread_t thread;
+    bool started;
+};
+
+static inline int datum_optional_thread_start(struct datum_optional_thread* thread,
+                                              void* (*entry)(void*), void* arg)
+{
+    int err = pthread_create(&thread->thread, NULL, entry, arg);
+    thread->started = err == 0;
+    return err;
+}
+
+static inline void datum_optional_thread_join(struct datum_optional_thread* thread)
+{
+    if (thread->started) {
+        pthread_join(thread->thread, NULL);
+        thread->started = false;
+    }
+}
 
 #endif

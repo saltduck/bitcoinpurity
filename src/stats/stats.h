@@ -13,6 +13,8 @@
 
 #include <boost/signals2/signal.hpp>
 
+class ArgsManager;
+
 struct CStatsMempoolSample {
     uint32_t m_time_delta;    //use 32bit time delta to save memory
     int64_t m_tx_count;       //transaction count
@@ -68,7 +70,7 @@ public:
     void setMaxMemoryUsageTarget(size_t maxMem);
 
     /* register the statistics module help strings */
-    static void AddStatsOptions();
+    static void AddStatsOptions(ArgsManager& args);
 
     /* access the parameters and map it to the internal model */
     static bool parameterInteraction();

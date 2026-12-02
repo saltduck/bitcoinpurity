@@ -9,10 +9,11 @@ import socket
 import time
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
+from test_framework.netutil import test_ipv6_local
 from test_framework.segwit_addr import encode_segwit_address
 from test_framework.test_framework import BitcoinTestFramework, SkipTest
 from test_framework.test_node import ErrorMatch
-from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port
+from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port, rpc_port
 
 
 class StratumClient:
@@ -122,7 +123,9 @@ class DatumTest(BitcoinTestFramework):
 
         self.log.info("Start DATUM using the node RPC cookie fallback with authentication enabled")
         enabled = ["-server=1", "-datum=1", "-datumdiff=1", "-datumauth=1", *base]
-        self.start_node(0, extra_args=enabled)
+        # A local RPC connection must work even with an unusable process proxy.
+        proxy_env = {"http_proxy": "http://127.0.0.1:0", "no_proxy": "", "NO_PROXY": ""}
+        self.start_node(0, extra_args=enabled, env=proxy_env)
         self.wait_until(lambda: self._can_connect(), timeout=10)
         info = node.getdatuminfo()
         assert_equal(info["enabled"], True)
@@ -295,6 +298,14 @@ class DatumTest(BitcoinTestFramework):
         cooled_down.close()
 
         with node.assert_debug_log(expected_msgs=["[datum] subsystem stopped"]):
+            self.stop_node(0)
+
+        if test_ipv6_local():
+            self.log.info("Check direct IPv6 loopback RPC with a process proxy configured")
+            self.start_node(0, extra_args=[*enabled, "-rpcbind=127.0.0.1", "-rpcbind=[::1]",
+                                            "-rpcallowip=127.0.0.1", "-rpcallowip=::1",
+                                            f"-datumrpcurl=http://[::1]:{rpc_port(0)}"], env=proxy_env)
+            self.wait_until(lambda: node.getdatuminfo()["current_height"] > 0)
             self.stop_node(0)
 
     def _can_connect(self):

@@ -33,7 +33,15 @@ nStatus bit (2048) and is persisted with the index; absence means unprotected.
 it once per run when the node is out of IBD, at least `-parkcatchuppeers`
 qualifying outbound/manual peers (excluding demoted stale-consensus peers)
 report the tip as best known, and none reports a non-failed, non-parked block
-with more work. While latched and out of IBD, a qualifying peer whose best
+with more work (`PeerManagerImpl::ParkCatchupPeersAgree`). That check also
+fails while a qualifying peer is connected without a known best block, for up
+to `HEADERS_RESPONSE_TIME` after the peer was first considered; the flag is set
+when the connection is created, so a peer in its handshake is covered.
+`MaybeEndParkCatchup` ends catch-up only after the check has held without
+interruption and for the same tip for `-parkcatchupsettle` (default 60
+seconds), which gives the node's other outbound connections time to be
+established and to report. While latched and out of IBD, a
+qualifying peer whose best
 known block is not our tip gets a headers request at most every 5 seconds
 (a peer that learned our blocks from us never announces them back), so
 agreement is observable on a quiet chain. Peers whose chain-sync eviction

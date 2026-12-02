@@ -7,14 +7,18 @@
 
 #include <util/fs.h>
 
+#include <iosfwd>
 #include <string>
 #include <vector>
 
 struct bilingual_str;
 class ArgsManager;
+class HashWriter;
 
 namespace wallet {
 class WalletDatabase;
+class DatabaseBatch;
+bool RestoreDumpRecords(std::istream& input, DatabaseBatch& batch, HashWriter& hasher, bilingual_str& error);
 
 bool DumpWallet(WalletDatabase& db, bilingual_str& error, const std::string& dump_filename);
 bool CreateFromDump(const ArgsManager& args, const std::string& name, const fs::path& wallet_path, bilingual_str& error, std::vector<bilingual_str>& warnings);

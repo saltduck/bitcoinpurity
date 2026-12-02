@@ -5,13 +5,32 @@
  * upstream commit 4c323f6. Both are MIT licensed; see ../LICENSE.
  */
 
+#ifndef _WIN32
+#include <errno.h>
+#include <pthread.h>
+#include <stdbool.h>
+
+static bool simulate_thread_failure;
+static int test_pthread_create(pthread_t* thread, const pthread_attr_t* attr, void* (*start)(void*), void* arg)
+{
+    return simulate_thread_failure ? EAGAIN : pthread_create(thread, attr, start, arg);
+}
+#define pthread_create test_pthread_create
+#endif
+#include "datum_thread.h"
+#ifndef _WIN32
+#undef pthread_create
+#endif
+
 #include "datum_embedded.h"
+#include "datum_jsonrpc.h"
 #include "datum_stratum.h"
 #include "datum_stratum_dupes.h"
 #include "datum_utils.h"
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -142,13 +161,92 @@ static void datum_dupes_tests_misaligned_extranonce(void)
     free(thread_data);
 }
 
+static void* mark_started(void* context)
+{
+    *(bool*)context = true;
+    return NULL;
+}
+
+_Static_assert(_Generic(&global_latest_stratum_job_index, atomic_int*: 1, default: 0),
+               "Job publication index must permit concurrent reads");
+
+/* Authorization tracking while every slot of the table holds a source in cooldown. */
+static void datum_security_tests_full_table(void)
+{
+    const uint64_t start = 1000000;
+    bool tracked = false;
+    char ip[32];
+
+    datum_security_reset();
+    for (unsigned int i = 0; i < DATUM_SECURITY_IP_SLOTS; ++i) {
+        snprintf(ip, sizeof(ip), "10.1.%u.%u", i >> 8, i & 0xff);
+        for (int j = 0; j < DATUM_AUTH_FAILURE_LIMIT; ++j) {
+            datum_test(!datum_security_authorize(ip, start, false, &tracked));
+        }
+        datum_test(tracked);
+    }
+    datum_test(datum_security_source_in_cooldown("10.1.0.0", start + 1));
+
+    /* A source without a slot is not in cooldown and authorizes on the shared allowance. */
+    datum_test(!datum_security_source_in_cooldown("192.0.2.1", start + 1));
+    datum_test(datum_security_authorize("192.0.2.1", start + 1, true, &tracked));
+    datum_test(!tracked);
+    /* Wrong credentials fail and use the allowance as well. */
+    datum_test(!datum_security_authorize("192.0.2.2", start + 1, false, &tracked));
+    datum_test(!tracked);
+    for (int i = 2; i < (int)DATUM_AUTH_UNTRACKED_BURST; ++i) {
+        datum_test(datum_security_authorize("192.0.2.3", start + 1, true, &tracked));
+    }
+    /* With the allowance used up, correct credentials are refused too. */
+    datum_test(!datum_security_authorize("192.0.2.4", start + 1, true, &tracked));
+    datum_test(!tracked);
+    datum_test(!datum_security_source_in_cooldown("192.0.2.4", start + 1));
+
+    /* The allowance refills with time. */
+    for (int i = 0; i < (int)DATUM_AUTH_UNTRACKED_RATE; ++i) {
+        datum_test(datum_security_authorize("192.0.2.4", start + 1001, true, &tracked));
+    }
+    datum_test(!datum_security_authorize("192.0.2.4", start + 1001, true, &tracked));
+
+    /* Sources in cooldown keep their slots and stay refused. */
+    datum_test(datum_security_source_in_cooldown("10.1.0.0", start + 1001));
+    datum_test(!datum_security_authorize("10.1.3.255", start + 1001, true, &tracked));
+    datum_test(tracked);
+
+    /* Once a cooldown has ended, a new source gets a slot again. */
+    datum_test(datum_security_authorize("192.0.2.4", start + DATUM_AUTH_COOLDOWN_MS, true, &tracked));
+    datum_test(tracked);
+    datum_test(datum_security_source_in_cooldown("10.1.3.255", start + DATUM_AUTH_COOLDOWN_MS));
+
+    datum_security_reset();
+}
+
 int main(void)
 {
+    datum_test(datum_rpc_can_append(DATUM_RPC_RESPONSE_LIMIT - 1, 1));
+    datum_test(!datum_rpc_can_append(DATUM_RPC_RESPONSE_LIMIT, 1));
+    datum_test(!datum_rpc_can_append(SIZE_MAX, 2));
+    struct datum_optional_thread thread = {0};
+    bool ran = false;
+    datum_optional_thread_join(&thread);
+#ifndef _WIN32
+    simulate_thread_failure = true;
+    datum_test(datum_optional_thread_start(&thread, mark_started, &ran) == EAGAIN);
+    datum_test(!thread.started);
+    datum_optional_thread_join(&thread);
+    datum_test(!ran);
+    simulate_thread_failure = false;
+#endif
+    datum_test(datum_optional_thread_start(&thread, mark_started, &ran) == 0);
+    datum_optional_thread_join(&thread);
+    datum_test(ran && !thread.started);
+    datum_optional_thread_join(&thread);
     datum_utils_init();
 
     datum_utils_tests_nbits_to_target();
     datum_utils_tests_round_down_to_power_of_two();
     datum_dupes_tests_misaligned_extranonce();
+    datum_security_tests_full_table();
     datum_stratum_dupes_tests();
 
     if (datum_test_failed) {

@@ -36,6 +36,7 @@ enum class OfficialPackageTrustPolicy {
  * Loaded from a JSON configuration file; not hardcoded in chainparams.
  */
 struct OfficialDataPackage {
+    OfficialPackageTrustPolicy trust_policy{OfficialPackageTrustPolicy::REMOTE_SIGNED};
     std::string id;
     int snapshot_height;
     uint256 base_blockhash;
@@ -89,6 +90,11 @@ bool VerifyOfficialPackagesManifestSignature(
 
 /** Whether a zip archive entry path is safe to extract (no zip-slip). */
 bool IsZipArchiveEntryPathSafe(std::string_view entry_path);
+
+bool IsOfficialPackageEntry(std::string_view path);
+// Publish an already validated staging tree under the node directory locks.
+bool PublishOfficialPackage(const fs::path& staged, const fs::path& target, const uint256& digest, std::string& error);
+inline constexpr char PACKAGE_INSTALL_PENDING[]{".package-install-pending"};
 
 /** Parse a standard SHA-256 hex digest (same byte order as shasum / CSHA256). */
 std::optional<uint256> ParseStandardSha256Hex(const std::string& hex);
