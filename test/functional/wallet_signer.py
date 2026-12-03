@@ -63,6 +63,13 @@ class WalletSignerTest(BitcoinTestFramework):
     def clear_mock_result(self, node):
         os.remove(os.path.join(node.cwd, "mock_result"))
 
+    def read_shared_file(self, path):
+        """Return the contents of a file the mock signer moves into place, or None if it can't be read yet."""
+        try:
+            return path.read_text(encoding="utf8")
+        except (FileNotFoundError, PermissionError):
+            return None
+
     def run_test(self):
         self.test_valid_signer()
         self.test_disconnected_signer()
@@ -243,7 +250,7 @@ class WalletSignerTest(BitcoinTestFramework):
         hardware = AuthServiceProxy(self.nodes[1].url) / "wallet/hww"
         with ThreadPoolExecutor(max_workers=1) as executor:
             pending = executor.submit(hardware.bumpfee, orig_tx_id)
-            self.wait_until(request.exists)
+            self.wait_until(lambda: self.read_shared_file(request) is not None)
             signed = mock_wallet.walletprocesspsbt(request.read_text(encoding="utf8"))["psbt"]
             temporary = response.with_suffix(".tmp")
             temporary.write_text(signed, encoding="utf8")
