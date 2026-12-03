@@ -37,10 +37,12 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      # On a self-hosted runner unattended-upgrades can hold the dpkg lock, so
+      # the steps that install or remove packages wait for it.
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential cmake python3 libevent-dev zlib1g-dev libboost-dev libcurl4-openssl-dev libjansson-dev libsodium-dev
+          sudo apt-get -o DPkg::Lock::Timeout=600 install -y build-essential cmake python3 libevent-dev zlib1g-dev libboost-dev libcurl4-openssl-dev libjansson-dev libsodium-dev
       - name: Build with DATUM enabled
         run: |
           cmake -S . -B build-datum-on -DBUILD_DATUM=ON -DBUILD_SV2=OFF -DBUILD_TESTS=OFF -DBUILD_GUI=OFF -DENABLE_WALLET=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF
@@ -50,7 +52,7 @@ jobs:
           python3 test/functional/feature_datum.py --configfile="$PWD/build-datum-on/test/config.ini"
       - name: Build with DATUM disabled and no DATUM dependencies
         run: |
-          sudo apt-get remove -y libcurl4-openssl-dev libjansson-dev libsodium-dev
+          sudo apt-get -o DPkg::Lock::Timeout=600 remove -y libcurl4-openssl-dev libjansson-dev libsodium-dev
           cmake -S . -B build-datum-off -DBUILD_DATUM=OFF -DBUILD_SV2=OFF -DBUILD_TESTS=OFF -DBUILD_GUI=OFF -DENABLE_WALLET=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF
           cmake --build build-datum-off --target bitcoind -j "$(nproc)"
 
@@ -97,7 +99,7 @@ jobs:
           echo "TEST_BASE=$(git rev-list -n$((${{ env.MAX_COUNT }} + 1)) --reverse HEAD $EXCLUDE_MERGE_BASE_ANCESTORS | head -1)" >> "$GITHUB_ENV"
       - run: |
           sudo apt-get update
-          sudo apt-get install clang ccache build-essential cmake pkgconf python3-zmq libevent-dev zlib1g-dev libcurl4-openssl-dev libjansson-dev libsodium-dev libboost-dev libsqlite3-dev libdb++-dev systemtap-sdt-dev libminiupnpc-dev libzmq3-dev qtbase5-dev qttools5-dev qttools5-dev-tools qtwayland5 libqrencode-dev librsvg2-bin imagemagick -y
+          sudo apt-get -o DPkg::Lock::Timeout=600 install clang ccache build-essential cmake pkgconf python3-zmq libevent-dev zlib1g-dev libcurl4-openssl-dev libjansson-dev libsodium-dev libboost-dev libsqlite3-dev libdb++-dev systemtap-sdt-dev libminiupnpc-dev libzmq3-dev qtbase5-dev qttools5-dev qttools5-dev-tools qtwayland5 libqrencode-dev librsvg2-bin imagemagick -y
       - name: Compile and run tests
         run: |
           # Run tests on commits after the last merge commit and before the PR head commit
@@ -522,7 +524,7 @@ jobs:
         run: |
           if [ ! -e /proc/sys/fs/binfmt_misc/qemu-arm ]; then
             sudo apt-get update -qq
-            sudo apt-get install -y -qq qemu-user-static
+            sudo apt-get -o DPkg::Lock::Timeout=600 install -y -qq qemu-user-static
             if [ ! -e /proc/sys/fs/binfmt_misc/register ]; then
               sudo mount -t binfmt_misc binfmt_misc /proc/sys/fs/binfmt_misc
             fi
@@ -653,7 +655,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y cmake ninja-build pkg-config zlib1g-dev libboost-dev libevent-dev libsqlite3-dev libcurl4-openssl-dev libjansson-dev libsodium-dev qtbase5-dev qttools5-dev qttools5-dev-tools libqrencode-dev librsvg2-bin imagemagick libcapnp-dev capnproto
+          sudo apt-get -o DPkg::Lock::Timeout=600 install -y cmake ninja-build pkg-config zlib1g-dev libboost-dev libevent-dev libsqlite3-dev libcurl4-openssl-dev libjansson-dev libsodium-dev qtbase5-dev qttools5-dev qttools5-dev-tools libqrencode-dev librsvg2-bin imagemagick libcapnp-dev capnproto
       - name: Install macOS dependencies
         if: runner.os == 'macOS'
         env:

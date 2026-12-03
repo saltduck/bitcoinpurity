@@ -69,12 +69,18 @@ def signtx(args):
         request = Path("sign-request.tmp")
         request.write_text(args.psbt, encoding="utf8")
         request.replace("sign-request")
-        deadline = time.monotonic() + 30
-        while not response.exists():
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            psbt = response.read_text(encoding="utf8")
+            break
+        except (FileNotFoundError, PermissionError):
+            # The test has not answered yet. On Windows, opening a file that
+            # is just being moved into place can be refused for a moment.
             if time.monotonic() >= deadline:
                 return sys.stdout.write(json.dumps({"error": "Timed out waiting for test signature"}))
             time.sleep(0.05)
-    sys.stdout.write(json.dumps({"psbt": response.read_text(encoding="utf8"), "complete": True}))
+    sys.stdout.write(json.dumps({"psbt": psbt, "complete": True}))
 
 parser = argparse.ArgumentParser(prog='./signer.py', description='External signer mock')
 parser.add_argument('--fingerprint')
