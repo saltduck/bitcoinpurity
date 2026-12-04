@@ -19,6 +19,7 @@
              (gnu packages llvm)
              (gnu packages mingw)
              (gnu packages pkg-config)
+             ((gnu packages perl) #:select (perl))
              ((gnu packages python) #:select (python-minimal))
              ((gnu packages python-build) #:select (python-tomli python-poetry-core))
              ((gnu packages python-crypto) #:select (python-asn1crypto))
@@ -586,6 +587,7 @@ inspecting signatures in Mach-O binaries.")
                  osslsigncode))
           ((string-contains target "-linux-")
            (list bison
+                 perl
                  (list gcc-toolchain-13 "static")
                  (make-bitcoin-cross-toolchain target)))
           ((string-contains target "darwin")
