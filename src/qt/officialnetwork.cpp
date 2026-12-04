@@ -24,6 +24,10 @@
 #include <array>
 #include <memory>
 
+#ifdef Q_OS_MACOS
+static_assert(QT_CONFIG(ssl), "The macOS GUI requires Qt HTTPS support for official downloads");
+#endif
+
 bool ReadWizardNetworkSettings(ArgsManager& args, QString& error)
 {
     SetupServerArgs(args);

@@ -183,7 +183,6 @@ void IntroTests::invalidPath()
 
 void IntroTests::officialPackageWarning()
 {
-    BasicTestingSetup setup{ChainType::MAIN};
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     QFile manifest(dir.filePath("packages.json"));
@@ -195,7 +194,8 @@ void IntroTests::officialPackageWarning()
         "archive_size_bytes":1,"extracted_size_bytes":1}]})"};
     QCOMPARE(manifest.write(json), qint64{json.size()});
     manifest.close();
-    setup.m_node.args->ForceSetArg("-officialpackages", manifest.fileName().toStdString());
+    const auto manifest_arg = "-officialpackages=" + manifest.fileName().toStdString();
+    BasicTestingSetup setup{ChainType::MAIN, {.extra_args = {manifest_arg.c_str()}}};
     Intro intro;
     intro.setDataDirectory(dir.path());
     intro.setSkipDataDirPage(true);
@@ -217,6 +217,27 @@ void IntroTests::officialPackageWarning()
         QVERIFY(result.text.contains("bitcoin.conf"));
     }
     QVERIFY(!QDir(dir.filePath(".package-download")).exists());
+}
+
+void IntroTests::officialPackageHttps()
+{
+    if (!qEnvironmentVariableIsSet("PURITY_TEST_LIVE_PACKAGE_MANIFEST")) {
+        QSKIP("Set PURITY_TEST_LIVE_PACKAGE_MANIFEST to test the live signed mainnet manifest.");
+    }
+    BasicTestingSetup setup{ChainType::MAIN};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    Intro intro;
+    intro.setDataDirectory(dir.path());
+    intro.setSkipDataDirPage(true);
+    intro.restart();
+    const auto buttons = intro.page(1)->findChildren<QRadioButton*>();
+    QCOMPARE(buttons.size(), 2);
+    auto* official = buttons.at(1);
+    official->click();
+    QVERIFY2(!intro.officialPackages().empty(), qPrintable(official->toolTip()));
+    QVERIFY(official->isEnabled());
+    QVERIFY(official->isChecked());
 }
 
 void IntroTests::installLocalPackage()
