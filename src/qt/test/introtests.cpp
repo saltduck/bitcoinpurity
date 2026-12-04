@@ -34,7 +34,7 @@ struct ValidationResult {
     QString text;
 };
 
-ValidationResult ValidateStart(Intro& intro, Response response = Response::CANCEL)
+ValidationResult ValidatePage(Intro& intro, Response response = Response::CANCEL)
 {
     ValidationResult result;
     QTimer timer;
@@ -64,7 +64,12 @@ ValidationResult ValidateStart(Intro& intro, Response response = Response::CANCE
     timer.start(0);
     // The asynchronous free-space checker may have updated this during the last dialog.
     intro.setStatus(/*status=*/0, QString{}, 1ULL << 50); // 0 == Intro::ST_OK
-    result.accepted = static_cast<QWizard&>(intro).validateCurrentPage();
+    if (intro.currentId() == 0) {
+        intro.button(QWizard::NextButton)->click();
+        result.accepted = intro.currentId() == 1;
+    } else {
+        result.accepted = static_cast<QWizard&>(intro).validateCurrentPage();
+    }
     return result;
 }
 
@@ -97,8 +102,13 @@ void IntroTests::unusedDirectories()
     Intro intro;
     for (const QString& path : {dir.filePath("new-directory"), dir.path()}) {
         intro.setDataDirectory(path);
+        intro.setStartId(0);
+        intro.restart();
+        const auto next = ValidatePage(intro);
+        QVERIFY(next.accepted);
+        QVERIFY(!next.prompted);
         OpenStoragePage(intro);
-        const auto result = ValidateStart(intro);
+        const auto result = ValidatePage(intro);
         QVERIFY(result.accepted);
         QVERIFY(!result.prompted);
     }
@@ -133,11 +143,23 @@ void IntroTests::nonEmptyDirectory()
     Intro intro;
     intro.setDataDirectory(dir.path());
     intro.setSkipDataDirPage(skip_directory_page);
+    if (!skip_directory_page) {
+        intro.restart();
+        const auto original_datadir = gArgs.GetArg("-datadir", "");
+        for (const auto response : {Response::CANCEL, Response::ENTER, Response::ESCAPE, Response::CONTINUE}) {
+            const auto next = ValidatePage(intro, response);
+            QVERIFY(next.prompted);
+            QVERIFY(next.default_cancel);
+            QVERIFY(next.escape_cancel);
+            QCOMPARE(intro.currentId(), response == Response::CONTINUE ? 1 : 0);
+            if (response != Response::CONTINUE) QCOMPARE(gArgs.GetArg("-datadir", ""), original_datadir);
+        }
+    }
     OpenStoragePage(intro);
 
     for (const auto response : {Response::CANCEL, Response::ESCAPE, Response::ENTER, Response::CONTINUE, Response::CANCEL}) {
         // A previous Continue must not suppress confirmation on a subsequent Start.
-        const auto result = ValidateStart(intro, response);
+        const auto result = ValidatePage(intro, response);
         QCOMPARE(result.accepted, response == Response::CONTINUE);
         QVERIFY(result.prompted);
         QVERIFY(result.default_cancel);
@@ -158,7 +180,7 @@ void IntroTests::nonEmptyDirectory()
     QVERIFY(other.isValid());
     QVERIFY(QDir(other.path()).mkdir("existing"));
     intro.setDataDirectory(other.path());
-    const auto changed_path = ValidateStart(intro);
+    const auto changed_path = ValidatePage(intro);
     QVERIFY(changed_path.prompted);
     QVERIFY(!changed_path.accepted);
     QVERIFY(changed_path.text.contains(QDir::toNativeSeparators(other.path())));
@@ -175,7 +197,7 @@ void IntroTests::invalidPath()
     Intro intro;
     intro.setDataDirectory(file.fileName());
     OpenStoragePage(intro);
-    const auto result = ValidateStart(intro);
+    const auto result = ValidatePage(intro);
     QVERIFY(!result.accepted);
     QVERIFY(result.prompted);
     QCOMPARE(result.icon, QMessageBox::Critical);
@@ -183,7 +205,6 @@ void IntroTests::invalidPath()
 
 void IntroTests::officialPackageWarning()
 {
-    BasicTestingSetup setup{ChainType::MAIN};
     QTemporaryDir dir;
     QVERIFY(dir.isValid());
     QFile manifest(dir.filePath("packages.json"));
@@ -195,7 +216,8 @@ void IntroTests::officialPackageWarning()
         "archive_size_bytes":1,"extracted_size_bytes":1}]})"};
     QCOMPARE(manifest.write(json), qint64{json.size()});
     manifest.close();
-    setup.m_node.args->ForceSetArg("-officialpackages", manifest.fileName().toStdString());
+    const auto manifest_arg = "-officialpackages=" + manifest.fileName().toStdString();
+    BasicTestingSetup setup{ChainType::MAIN, {.extra_args = {manifest_arg.c_str()}}};
     Intro intro;
     intro.setDataDirectory(dir.path());
     intro.setSkipDataDirPage(true);
@@ -209,7 +231,7 @@ void IntroTests::officialPackageWarning()
     intro.setStatus(/*status=*/0, QString{}, 1ULL << 50); // 0 == Intro::ST_OK
     QVERIFY(intro.selectedPackage());
     for (const auto response : {Response::CANCEL, Response::CONTINUE}) {
-        const auto result = ValidateStart(intro, response);
+        const auto result = ValidatePage(intro, response);
         QCOMPARE(result.accepted, response == Response::CONTINUE);
         QVERIFY(result.prompted);
         QVERIFY(result.text.contains("blocks/"));
@@ -217,6 +239,27 @@ void IntroTests::officialPackageWarning()
         QVERIFY(result.text.contains("bitcoin.conf"));
     }
     QVERIFY(!QDir(dir.filePath(".package-download")).exists());
+}
+
+void IntroTests::officialPackageHttps()
+{
+    if (!qEnvironmentVariableIsSet("PURITY_TEST_LIVE_PACKAGE_MANIFEST")) {
+        QSKIP("Set PURITY_TEST_LIVE_PACKAGE_MANIFEST to test the live signed mainnet manifest.");
+    }
+    BasicTestingSetup setup{ChainType::MAIN};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    Intro intro;
+    intro.setDataDirectory(dir.path());
+    intro.setSkipDataDirPage(true);
+    intro.restart();
+    const auto buttons = intro.page(1)->findChildren<QRadioButton*>();
+    QCOMPARE(buttons.size(), 2);
+    auto* official = buttons.at(1);
+    official->click();
+    QVERIFY2(!intro.officialPackages().empty(), qPrintable(official->toolTip()));
+    QVERIFY(official->isEnabled());
+    QVERIFY(official->isChecked());
 }
 
 void IntroTests::installLocalPackage()

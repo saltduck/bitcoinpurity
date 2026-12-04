@@ -11,6 +11,7 @@ Example usage:
     find ../path/to/binaries -type f -executable | xargs python3 contrib/devtools/symbol-check.py
 '''
 import sys
+from pathlib import Path
 
 import lief
 
@@ -236,6 +237,9 @@ def check_ELF_libraries(binary) -> bool:
 def check_MACHO_libraries(binary) -> bool:
     ok: bool = True
     for dylib in binary.libraries:
+        # Qt Network's macOS proxy backend links the system CFNetwork framework.
+        if Path(filename).name == 'bitcoin-qt' and dylib.name == '/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork':
+            continue
         split = dylib.name.split('/')
         if split[-1] not in MACHO_ALLOWED_LIBRARIES:
             print(f'{split[-1]} is not in ALLOWED_LIBRARIES!')
