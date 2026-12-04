@@ -909,6 +909,7 @@ bool Intro::validateCurrentPage()
         // Page 0 is skipped when -datadir was given on the command line. Otherwise apply
         // the path immediately so later wizard steps (e.g. official package lookup) see it.
         if (!m_skip_data_dir_page) {
+            if (!confirmNonEmptyDataDirectory()) return false;
             ApplyIntroDataDir(getDataDirectory());
         }
         return true;
