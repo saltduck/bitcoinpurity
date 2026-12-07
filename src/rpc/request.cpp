@@ -29,10 +29,9 @@
  *
  * If the server receives a request with the JSON-RPC 2.0 marker `{"jsonrpc": "2.0"}`
  * then Bitcoin will respond with a strictly specified response.
- * It will only return an HTTP error code if an actual HTTP error is encountered
- * such as the endpoint is not found (404) or the request is not formatted correctly (500).
- * Otherwise the HTTP code is always OK (200) and RPC errors will be included in the
- * response body.
+ * Transport errors such as an unknown endpoint (404) or an invalid JSON body (500)
+ * still get HTTP error codes. JSON-RPC errors for known 2.0 requests are included
+ * in the response body with HTTP OK (200). Valid notifications get no response body.
  *
  * 2.0 spec: https://www.jsonrpc.org/specification
  *
@@ -64,7 +63,12 @@ UniValue JSONRPCReplyObj(UniValue result, UniValue error, std::optional<UniValue
         if (jsonrpc_version == JSONRPCVersion::V1_LEGACY) reply.pushKV("result", NullUniValue);
         reply.pushKV("error", std::move(error));
     }
-    if (id.has_value()) reply.pushKV("id", std::move(id.value()));
+    if (id.has_value()) {
+        reply.pushKVEnd("id", std::move(id.value()));
+    } else if (jsonrpc_version == JSONRPCVersion::V2) {
+        // JSON-RPC 2.0 responses require an id, even if the request omitted it.
+        reply.pushKVEnd("id", NullUniValue);
+    }
     return reply;
 }
 
@@ -212,6 +216,8 @@ std::vector<UniValue> JSONRPCProcessBatchReply(const UniValue& in)
 
 void JSONRPCRequest::parse(const UniValue& valRequest)
 {
+    m_notification = false;
+
     // Parse request
     if (!valRequest.isObject())
         throw JSONRPCError(RPC_INVALID_REQUEST, "Invalid Request object");
@@ -254,4 +260,6 @@ void JSONRPCRequest::parse(const UniValue& valRequest)
         params = UniValue(UniValue::VARR);
     else
         throw JSONRPCError(RPC_INVALID_REQUEST, "Params must be an array or object");
+
+    m_notification = m_json_version == JSONRPCVersion::V2 && !id.has_value();
 }
