@@ -78,6 +78,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <utility>
 #include <vector>
 
 using kernel::CCoinsStats;
@@ -191,7 +192,7 @@ UniValue blockheaderToJSON(const CBlockIndex& tip, const CBlockIndex& blockindex
     result.pushKV("target", GetTarget(blockindex, pow_limit).GetHex());
     result.pushKV("difficulty", GetDifficulty(blockindex));
     result.pushKV("chainwork", blockindex.nChainWork.GetHex());
-    result.pushKV("nTx", blockindex.nTx);
+    result.pushKV("nTx", WITH_LOCK(cs_main, return blockindex.nTx));
 
     if (blockindex.pprev)
         result.pushKV("previousblockhash", blockindex.pprev->GetBlockHash().GetHex());
@@ -2408,16 +2409,17 @@ static RPCHelpMan getchaintxstats()
 
     UniValue ret(UniValue::VOBJ);
     ret.pushKV("time", (int64_t)pindex->nTime);
-    if (pindex->m_chain_tx_count) {
-        ret.pushKV("txcount", pindex->m_chain_tx_count);
+    const auto [tx_count, past_tx_count] = WITH_LOCK(cs_main, return std::make_pair(pindex->m_chain_tx_count, past_block.m_chain_tx_count));
+    if (tx_count) {
+        ret.pushKV("txcount", tx_count);
     }
     ret.pushKV("window_final_block_hash", pindex->GetBlockHash().GetHex());
     ret.pushKV("window_final_block_height", pindex->nHeight);
     ret.pushKV("window_block_count", blockcount);
     if (blockcount > 0) {
         ret.pushKV("window_interval", nTimeDiff);
-        if (pindex->m_chain_tx_count != 0 && past_block.m_chain_tx_count != 0) {
-            const auto window_tx_count = pindex->m_chain_tx_count - past_block.m_chain_tx_count;
+        if (tx_count != 0 && past_tx_count != 0) {
+            const auto window_tx_count = tx_count - past_tx_count;
             ret.pushKV("window_tx_count", window_tx_count);
             if (nTimeDiff > 0) {
                 ret.pushKV("txrate", double(window_tx_count) / nTimeDiff);
@@ -4007,7 +4009,7 @@ UniValue WriteUTXOSnapshot(
     result.pushKV("base_height", tip->nHeight);
     result.pushKV("path", path.utf8string());
     result.pushKV("txoutset_hash", maybe_stats->hashSerialized.ToString());
-    result.pushKV("nchaintx", tip->m_chain_tx_count);
+    result.pushKV("nchaintx", WITH_LOCK(cs_main, return tip->m_chain_tx_count));
     return result;
 }
 
