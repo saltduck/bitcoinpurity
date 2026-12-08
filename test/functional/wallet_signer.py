@@ -13,6 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from test_framework.authproxy import AuthServiceProxy
+from test_framework.messages import tx_from_hex
 
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
@@ -234,6 +235,31 @@ class WalletSignerTest(BitcoinTestFramework):
                                 hww.send, outputs={dest: 0.4}, add_to_wallet=False)
         assert_raises_rpc_error(None, "External signer failed to sign",
                                 hww.sendall, recipients=[dest], add_to_wallet=False)
+        # Version 2 PSBTs are identified without their sequence numbers, so a
+        # signer that changes one must be rejected explicitly.
+        assert_equal(self.nodes[1].decodepsbt(mock_psbt)["psbt_version"], 2)
+        unsigned_tx = tx_from_hex(mock_tx)
+        unsigned_tx.wit.vtxinwit = []
+        for psbt_version in (0, 2):
+            unsigned_tx.vin[0].nSequence -= 1
+            self.set_signer_response(self.sign_raw(mock_wallet, unsigned_tx, psbt_version))
+            with self.nodes[1].assert_debug_log(["Signer returned a different transaction"]):
+                assert_raises_rpc_error(None, "External signer failed to sign", hww.walletprocesspsbt, mock_psbt)
+            unsigned_tx.vin[0].nSequence += 1
+
+        self.log.info("Accept a version 0 PSBT for a version 2 request and vice versa")
+        mock_psbt_v0 = self.nodes[1].converttopsbt(hexstring=unsigned_tx.serialize().hex(), psbt_version=0)
+        mock_psbt_v0 = mock_wallet.walletprocesspsbt(psbt=mock_psbt_v0, sign=False, bip32derivs=True)["psbt"]
+        for request_psbt, response_version in ((mock_psbt, 0), (mock_psbt_v0, 2)):
+            self.set_signer_response(self.sign_raw(mock_wallet, unsigned_tx, response_version))
+            res = hww.walletprocesspsbt(psbt=request_psbt, finalize=False)
+            assert_equal(self.nodes[1].decodepsbt(res["psbt"])["psbt_version"], 2 - response_version)
+            final = self.nodes[1].finalizepsbt(res["psbt"])
+            assert_equal(self.nodes[1].decoderawtransaction(final["hex"])["txid"],
+                         self.nodes[1].decoderawtransaction(mock_tx)["txid"])
+            assert self.nodes[1].testmempoolaccept([final["hex"]])[0]["allowed"]
+        self.set_signer_response(mock_psbt_signed["psbt"])
+
         error_flag = Path(self.nodes[1].cwd) / "mock_sign_error"
         error_flag.touch()
         with self.nodes[1].assert_debug_log(["External signer reported an error"], ["fixture-only-wallet-data"]):
@@ -265,6 +291,13 @@ class WalletSignerTest(BitcoinTestFramework):
         #     hww4.signerprocesspsbt, psbt_orig, "00000001"
         # )
         # self.clear_mock_result(self.nodes[4])
+
+    def set_signer_response(self, psbt):
+        (Path(self.nodes[1].cwd) / "mock_psbt").write_text(psbt, encoding="utf8")
+
+    def sign_raw(self, wallet, tx, psbt_version):
+        psbt = self.nodes[1].converttopsbt(hexstring=tx.serialize().hex(), psbt_version=psbt_version)
+        return wallet.walletprocesspsbt(psbt=psbt, sign=True, sighashtype="ALL", bip32derivs=True)["psbt"]
 
     def test_disconnected_signer(self):
         self.log.info('Test disconnected external signer')
