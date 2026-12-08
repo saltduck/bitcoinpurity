@@ -19,6 +19,8 @@ export RUN_CHECK_DEPS=true
 export RUN_TIDY=true
 # Bound concurrent analysis processes on shared runners.
 export MAKEJOBS="${MAKEJOBS:--j4}"
+# Use fewer concurrent clang-tidy frontends to reduce peak memory.
+export TIDY_MAKEJOBS="${TIDY_MAKEJOBS:--j2}"
 export GOAL="install"
 export BITCOIN_CONFIG="\
  -DWITH_ZMQ=ON -DBUILD_GUI=ON -DBUILD_BENCH=ON -DWITH_MINIUPNPC=ON -DWITH_USDT=ON -DWITH_BDB=ON -DWARN_INCOMPATIBLE_BDB=OFF \
