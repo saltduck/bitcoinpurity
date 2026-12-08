@@ -73,7 +73,6 @@
 #include <bitcoin-build-config.h> // IWYU pragma: keep
 
 #include <any>
-#include <compare>
 #include <memory>
 #include <optional>
 #include <numeric>
@@ -1024,8 +1023,8 @@ public:
 
     std::unique_ptr<BlockTemplate> waitNext(BlockWaitOptions options) override
     {
-        // The negated comparison also rejects NaN from IPC clients.
-        if (!(options.timeout >= 0ms)) throw std::runtime_error("Invalid timeout: must not be negative or NaN");
+        // Compare the floating-point count so NaN is rejected on older libc++ versions.
+        if (!(options.timeout.count() >= 0.0)) throw std::runtime_error("Invalid timeout: must not be negative or NaN");
         const auto duration = std::min(options.timeout, MillisecondsDouble{std::chrono::years{100}});
         const auto deadline = std::chrono::steady_clock::now() + duration;
         while (!chainman().m_interrupt) {
@@ -1094,8 +1093,8 @@ public:
 
     std::optional<BlockRef> waitTipChanged(uint256 current_tip, MillisecondsDouble timeout) override
     {
-        // The negated comparison also rejects NaN from IPC clients.
-        if (!(timeout >= 0ms)) throw std::runtime_error("Invalid timeout: must not be negative or NaN");
+        // Compare the floating-point count so NaN is rejected on older libc++ versions.
+        if (!(timeout.count() >= 0.0)) throw std::runtime_error("Invalid timeout: must not be negative or NaN");
         if (timeout > std::chrono::years{100}) timeout = std::chrono::years{100}; // Upper bound to avoid UB in std::chrono
         auto deadline{std::chrono::steady_clock::now() + timeout};
         {
