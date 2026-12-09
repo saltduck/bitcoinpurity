@@ -369,8 +369,9 @@ node::RejectedTxTodo TxDownloadManagerImpl::MempoolRejectedTx(const CTransaction
 {
     const CTransaction& tx{*ptx};
     // Results returned to caller
-    // Whether we should call AddToCompactExtraTransactions at the end
-    bool add_extra_compact_tx{first_time_failure};
+    // A block on another tip can have different RDTS rules and grandfathered inputs.
+    // Only permanent consensus failures are useless for reconstruction on every tip.
+    bool add_extra_compact_tx{first_time_failure && state.GetResult() != TxValidationResult::TX_CONSENSUS_PERMANENT};
     // Hashes to pass to AddKnownTx later
     std::vector<Txid> unique_parents;
     // Populated if failure is reconsiderable and eligible package is found.
