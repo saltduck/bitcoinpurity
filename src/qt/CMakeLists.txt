@@ -18,6 +18,10 @@ function(import_plugins target)
     set(plugins "Qt${WITH_QT_VERSION}::QMinimalIntegrationPlugin")
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
       list(APPEND plugins "Qt${WITH_QT_VERSION}::QXcbIntegrationPlugin")
+      if(WITH_QT_VERSION STREQUAL "6")
+        # Packaged GUI smoke tests use the offscreen platform.
+        list(APPEND plugins Qt6::QOffscreenIntegrationPlugin)
+      endif()
     elseif(WIN32)
       if("${WITH_QT_VERSION}" STREQUAL "5")
       list(APPEND plugins Qt5::QWindowsIntegrationPlugin Qt5::QWindowsVistaStylePlugin)
@@ -26,6 +30,23 @@ function(import_plugins target)
       endif()  # Qt version
     elseif(APPLE)
       list(APPEND plugins "Qt${WITH_QT_VERSION}::QCocoaIntegrationPlugin" "Qt${WITH_QT_VERSION}::QMacStylePlugin")
+    endif()
+    if(WITH_QT_VERSION STREQUAL "6")
+      # Official downloads require the Windows and macOS system backends and
+      # the linked OpenSSL backend on the supported Linux release hosts.
+      if(WIN32)
+        set(tls_plugin Qt6::QSchannelBackendPlugin)
+      elseif(APPLE)
+        set(tls_plugin Qt6::QSecureTransportBackendPlugin)
+      elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|arm64|AMD64)$")
+        set(tls_plugin Qt6::QTlsBackendOpenSSLPlugin)
+      endif()
+      if(DEFINED tls_plugin)
+        if(NOT TARGET "${tls_plugin}")
+          message(FATAL_ERROR "Static Qt must provide ${tls_plugin} for official HTTPS requests.")
+        endif()
+        list(APPEND plugins "${tls_plugin}")
+      endif()
     endif()
     cmake_language(CALL "qt${WITH_QT_VERSION}_import_plugins" ${target}
       INCLUDE ${plugins}
@@ -45,6 +66,28 @@ function(import_plugins target)
         networkinformation
         tls
     )
+  elseif(WIN32 AND VCPKG_TARGET_TRIPLET AND WITH_QT_VERSION STREQUAL "6")
+    # The Windows platform and system TLS plugins must accompany shared Qt.
+    foreach(plugin_type IN ITEMS platforms tls)
+      if(plugin_type STREQUAL "platforms")
+        set(plugin Qt6::QWindowsIntegrationPlugin)
+      else()
+        set(plugin Qt6::QSchannelBackendPlugin)
+      endif()
+      add_custom_command(TARGET ${target} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:${target}>/${plugin_type}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:${plugin}>" "$<TARGET_FILE_DIR:${target}>/${plugin_type}/"
+        VERBATIM
+      )
+    endforeach()
+  endif()
+
+  if(APPLE AND ENABLE_QRSCAN_CAMERA AND WITH_QT_VERSION STREQUAL "6" AND QT_FEATURE_permissions)
+    # The deploy target assembles the bundle after linking. Qt needs its
+    # camera usage description during finalization to import the permission
+    # plugin and retain its separate request implementation.
+    set_property(TARGET ${target} PROPERTY MACOSX_BUNDLE_INFO_PLIST "${PROJECT_SOURCE_DIR}/share/qt/Info.plist.in")
+    qt6_finalize_target(${target})
   endif()
 endfunction()
 
@@ -428,11 +471,10 @@ if(ENABLE_WALLET)
       "Qt${WITH_QT_VERSION}::Network"
   )
   if(ENABLE_QRSCAN_CAMERA)
-    target_link_libraries(bitcoinqt
-      PRIVATE
-        Qt5::Multimedia
-        Qt5::MultimediaWidgets
-    )
+    target_link_libraries(bitcoinqt PRIVATE "Qt${WITH_QT_VERSION}::Multimedia")
+    if("${WITH_QT_VERSION}" STREQUAL "5")
+      target_link_libraries(bitcoinqt PRIVATE Qt5::MultimediaWidgets)
+    endif()
   endif()
 endif()
 

@@ -21,7 +21,8 @@ See [dependencies.md](dependencies.md) for a complete overview.
 ### 2. Clone Bitcoin Repo
 Now that `git` and all the required dependencies are installed, let's clone the Bitcoin Purity repository to a directory. All build scripts and commands will run from this directory.
 ```bash
-git clone https://github.com/bitcoin/bitcoin.git
+git clone https://github.com/saltduck/bitcoinpurity.git
+cd bitcoinpurity
 ```
 
 ### 3. Install Optional Dependencies
@@ -65,13 +66,14 @@ sh/bash: export BDB_PREFIX=[path displayed above]
 ```
 
 #### GUI Dependencies
-###### Qt5
+###### Qt 6
 
-Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt, the libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
+For the GUI, install Qt 6 Base and Tools and configure with
+`-DBUILD_GUI=ON -DWITH_QT_VERSION=6`. The build also needs Python 3.10
+or newer, `rsvg-convert` and ImageMagick (`magick` or `convert`) on PATH.
 
 ```bash
-pkg install qt5-buildtools qt5-core qt5-gui qt5-linguisttools qt5-testlib qt5-widgets
+pkg install qt6-base qt6-tools
 ```
 
 ###### libqrencode
@@ -112,7 +114,7 @@ There are many ways to configure Bitcoin Purity, here are a few common examples:
 ##### Descriptor Wallet and GUI:
 This disables legacy wallet support and enables the GUI, assuming `sqlite` and `qt` are installed.
 ```bash
-cmake -B build -DWITH_BDB=OFF -DBUILD_GUI=ON
+cmake -B build -DWITH_BDB=OFF -DBUILD_GUI=ON -DWITH_QT_VERSION=6
 ```
 
 Run `cmake -B build -LH` to see the full list of available options.

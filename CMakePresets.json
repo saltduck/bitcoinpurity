@@ -14,6 +14,8 @@
       "toolchainFile": "$env{VCPKG_ROOT}\\scripts\\buildsystems\\vcpkg.cmake",
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "WITH_QT_VERSION": "6",
+        "REQUIRED_QT_VERSION": "6.8.4",
         "BUILD_GUI": "ON"
       }
     },
@@ -30,6 +32,8 @@
       "toolchainFile": "$env{VCPKG_ROOT}\\scripts\\buildsystems\\vcpkg.cmake",
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "x64-windows-static",
+        "WITH_QT_VERSION": "6",
+        "REQUIRED_QT_VERSION": "6.8.4",
         "BUILD_GUI": "ON"
       }
     },

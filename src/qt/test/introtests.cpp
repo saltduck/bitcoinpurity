@@ -12,11 +12,14 @@
 
 #include <QAbstractButton>
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QFile>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -317,4 +320,78 @@ void IntroTests::installLocalPackage()
     QVERIFY(!PackageDownloader::runBlocking(package, dir.path()));
     QVERIFY(wallet.open(QIODevice::ReadOnly));
     QCOMPARE(wallet.readAll(), QByteArray("fixture"));
+}
+
+void IntroTests::resumeLocalPackage()
+{
+    BasicTestingSetup setup{ChainType::REGTEST, {.extra_args = {"-chain=regtest"}}};
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    gArgs.ForceSetArg("-datadir", dir.path().toStdString());
+    gArgs.ClearPathCache();
+
+    QFile source(":/test/data/node-package.zip");
+    QVERIFY(source.open(QIODevice::ReadOnly));
+    const QByteArray archive = source.readAll();
+    const auto size = QByteArray::number(archive.size());
+    const auto split = archive.size() / 2;
+    const auto offset = QByteArray::number(split);
+    const QByteArray range_header = "\r\nrange: bytes=" + offset + "-\r\n";
+    QTcpServer server;
+    QVERIFY(server.listen(QHostAddress::LocalHost));
+    int downloads{0};
+    bool resumed{false};
+    connect(&server, &QTcpServer::newConnection, &server, [&] {
+        auto* socket = server.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, socket, [&, socket] {
+            if (!socket->peek(4096).contains("\r\n\r\n")) return;
+            const QByteArray request = socket->readAll();
+            const QByteArray headers{"\r\nConnection: close\r\nContent-Length: "};
+            if (request.startsWith("HEAD ")) {
+                socket->write("HTTP/1.1 200 OK" + headers + size + "\r\n\r\n");
+            } else if (++downloads == 1) {
+                // End the first response before delivering its declared length.
+                socket->write("HTTP/1.1 200 OK" + headers + size + "\r\n\r\n" + archive.left(split));
+            } else if (request.toLower().contains(range_header)) {
+                resumed = true;
+                socket->write("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes " + offset + '-' +
+                              QByteArray::number(archive.size() - 1) + '/' + size + headers +
+                              QByteArray::number(archive.size() - split) + "\r\n\r\n" + archive.mid(split));
+            } else {
+                socket->write("HTTP/1.1 400 Bad Request" + headers + "0\r\n\r\n");
+            }
+            socket->disconnectFromHost();
+        });
+    });
+
+    OfficialDataPackage package{};
+    package.trust_policy = OfficialPackageTrustPolicy::LOCAL;
+    package.download_uri = QStringLiteral("http://127.0.0.1:%1/fixture.zip").arg(server.serverPort()).toStdString();
+    package.id = "resumable-local-fixture";
+    package.snapshot_height = 1;
+    package.base_blockhash = uint256::ONE;
+    package.archive_size_bytes = archive.size();
+    CSHA256().Write(reinterpret_cast<const unsigned char*>(archive.constData()), archive.size()).Finalize(package.archive_sha256.begin());
+
+    QTimer dismiss;
+    connect(&dismiss, &QTimer::timeout, this, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            if (auto* keep = box->button(QMessageBox::No)) keep->click();
+            else box->accept();
+        }
+    });
+    dismiss.start(10);
+    QTimer watchdog;
+    connect(&watchdog, &QTimer::timeout, this, [] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) dialog->reject();
+    });
+    watchdog.start(10000);
+
+    QVERIFY(!PackageDownloader::runBlocking(package, dir.path()));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/chainstate/CURRENT")));
+    QVERIFY(PackageDownloader::runBlocking(package, dir.path()));
+    QVERIFY(resumed);
+    QCOMPARE(downloads, 2);
+    QVERIFY(QFile::exists(dir.filePath("regtest/chainstate/CURRENT")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/.package-install-pending")));
 }

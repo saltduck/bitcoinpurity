@@ -27,7 +27,7 @@ df -h
 # We force an install of linux-headers again here via $PACKAGES to fix any
 # kernel mismatch between a cached docker image and the underlying host.
 # This can happen occasionally on hosted runners if the runner image is updated.
-if [[ "$CONTAINER_NAME" == "ci_native_asan" ]]; then
+if [[ "$CONTAINER_NAME" == "ci_native_asan_qt6" ]]; then
   $CI_RETRY_EXE apt-get update
   ${CI_RETRY_EXE} bash -c "apt-get install --no-install-recommends --no-upgrade -y $PACKAGES"
 fi

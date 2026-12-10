@@ -42,10 +42,9 @@ set(UPSTREAM_KNOTS_VERSION_BUILD 0)
 set(UPSTREAM_CORE_CONSENSUS_MAJOR 29)
 set(UPSTREAM_CORE_CONSENSUS_MINOR 4)
 
-# This option must be known before project() so vcpkg can resolve the optional
-# manifest feature before the first language is enabled.
-option(BUILD_DATUM "Build embedded DATUM/Stratum mining support." ON)
-if(BUILD_DATUM)
+# vcpkg resolves manifest features during project(). Defer creating the
+# option until the Depends toolchain has had a chance to set its default.
+if(NOT DEFINED BUILD_DATUM OR BUILD_DATUM)
   list(APPEND VCPKG_MANIFEST_FEATURES datum)
   list(REMOVE_DUPLICATES VCPKG_MANIFEST_FEATURES)
   set(VCPKG_MANIFEST_FEATURES "${VCPKG_MANIFEST_FEATURES}" CACHE STRING "vcpkg manifest features" FORCE)
@@ -92,8 +91,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND NOT CMAKE_HOST_APPLE)
   set(CMAKE_PLATFORM_HAS_INSTALLNAME FALSE)
 endif()
 enable_language(CXX)
-# Declared after the toolchain file has been read so that a depends toolchain
-# can supply the default, while -DBUILD_SV2 on the command line still wins.
+# The Depends toolchain supplies the defaults for these options. Explicit
+# command-line settings take precedence.
+option(BUILD_DATUM "Build embedded DATUM/Stratum mining support." ON)
 option(BUILD_SV2 "Build embedded Stratum V2 pooled mining support." ON)
 set(ENABLE_SV2 ${BUILD_SV2})
 set(CMAKE_CXX_STANDARD 20)
@@ -119,6 +119,7 @@ option(BUILD_DAEMON "Build bitcoind executable." ON)
 option(BUILD_GUI "Build bitcoin-qt executable." OFF)
 set(WITH_QT_VERSION "5" CACHE STRING "Choose 5 or 6.")
 set_property(CACHE WITH_QT_VERSION PROPERTY STRINGS "5" "6")
+set(REQUIRED_QT_VERSION "" CACHE STRING "Require an exact Qt version for GUI release builds.")
 option(BUILD_CLI "Build bitcoin-cli executable." ON)
 option(BUILD_BITCOINCONSENSUS_LIB "Build libbitcoinconsensus library." OFF)
 
@@ -284,9 +285,18 @@ if(BUILD_GUI)
   )
   endif()  # Qt 6
   unset(qt_components)
+  if(REQUIRED_QT_VERSION AND NOT Qt${WITH_QT_VERSION}_VERSION VERSION_EQUAL REQUIRED_QT_VERSION)
+    message(FATAL_ERROR "Qt ${REQUIRED_QT_VERSION} is required, found Qt ${Qt${WITH_QT_VERSION}_VERSION}.")
+  endif()
 
   # Optional camera-based QR scanning (file-based scanning always available).
-  if("${WITH_QT_VERSION}" STREQUAL "5")
+  cmake_dependent_option(WITH_QRSCAN_CAMERA "Enable camera QR scanning when Qt Multimedia is available." ON "ENABLE_WALLET" OFF)
+  if(WITH_QRSCAN_CAMERA AND "${WITH_QT_VERSION}" STREQUAL "6")
+    find_package(Qt6Multimedia "${Qt6_VERSION}" EXACT QUIET CONFIG PATHS "${Qt6_DIR}/.." NO_DEFAULT_PATH)
+    if(Qt6Multimedia_FOUND)
+      set(ENABLE_QRSCAN_CAMERA TRUE)
+    endif()
+  elseif(WITH_QRSCAN_CAMERA)
     foreach(qt_component IN ITEMS Qt5Multimedia Qt5MultimediaWidgets)
       # Select components from the same Qt5 installation, even when reconfiguring.
       set(${qt_component}_DIR "${Qt5_DIR}/../${qt_component}")

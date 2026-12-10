@@ -140,14 +140,18 @@ BOOST_AUTO_TEST_CASE(remote_manifest_requires_signature)
 
 BOOST_AUTO_TEST_CASE(platform_detection)
 {
-#if defined(WIN32)
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     BOOST_CHECK_EQUAL(DetectCurrentSoftwarePlatform(), "windows-x86_64");
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) && defined(__x86_64__)
+    BOOST_CHECK_EQUAL(DetectCurrentSoftwarePlatform(), "macos-x86_64");
+#elif defined(__APPLE__) && defined(__aarch64__)
     BOOST_CHECK_EQUAL(DetectCurrentSoftwarePlatform(), "macos-arm64");
-#elif defined(__aarch64__)
+#elif defined(__linux__) && defined(__aarch64__) && defined(__LP64__)
     BOOST_CHECK_EQUAL(DetectCurrentSoftwarePlatform(), "linux-arm64");
-#else
+#elif defined(__linux__) && defined(__x86_64__) && defined(__LP64__)
     BOOST_CHECK_EQUAL(DetectCurrentSoftwarePlatform(), "linux-x86_64");
+#else
+    BOOST_CHECK(DetectCurrentSoftwarePlatform().empty());
 #endif
 }
 

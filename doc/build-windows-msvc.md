@@ -10,6 +10,10 @@ For cross-compiling options, please see [`build-windows.md`](./build-windows.md)
 
 This guide relies on using CMake and vcpkg package manager provided with the Visual Studio installation.
 vcpkg installs zlib from [`vcpkg.json`](../vcpkg.json); it is required to extract official data packages.
+
+The default `qt6` manifest feature uses the repository's Qt 6.8.4 overlay.
+Both Visual Studio presets enforce the version pin. Use separate build
+directories for the static and dynamic presets and for older Qt 5 builds.
 Here are requirements for the Visual Studio installation:
 1. Minimum required version: Visual Studio 2022 version 17.6.
 2. Installed components:
@@ -17,6 +21,13 @@ Here are requirements for the Visual Studio installation:
 
 The commands in this guide should be executed in "Developer PowerShell for VS 2022" or "Developer Command Prompt for VS 2022".
 The former is assumed hereinafter.
+
+GUI builds also use the host programs `rsvg-convert.exe` and ImageMagick
+`magick.exe` to generate application icons. For an MSYS2 UCRT64 installation,
+install `mingw-w64-ucrt-x86_64-librsvg` and `mingw-w64-ucrt-x86_64-imagemagick`.
+Pass the full paths to the two executables to CMake as `RSVG_CONVERT` and
+`IMAGEMAGICK_CONVERT` if they are outside the developer shell's PATH.
+Windows System32's `convert.exe` is a filesystem tool.
 
 ### 2. Git
 
@@ -26,7 +37,8 @@ Download and install [Git for Windows](https://git-scm.com/download/win). Once i
 
 Clone the Bitcoin Purity repository to a directory. All build scripts and commands will run from this directory.
 ```
-git clone https://github.com/bitcoin/bitcoin.git
+git clone https://github.com/saltduck/bitcoinpurity.git
+cd bitcoinpurity
 ```
 
 
