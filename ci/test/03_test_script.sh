@@ -185,10 +185,18 @@ if [ "${RUN_TIDY}" = "true" ]; then
   mv tmp.json "${BASE_BUILD_DIR}/compile_commands.json"
 
   cd "${BASE_BUILD_DIR}/src/"
-  if ! ( run-clang-tidy-"${TIDY_LLVM_V}" -quiet -load="/tidy-build/libbitcoin-tidy.so" "${MAKEJOBS}" | tee tmp.tidy-out.txt ); then
-    grep -C5 "error: " tmp.tidy-out.txt
+  if ! (
+    tidy=(run-clang-tidy-"${TIDY_LLVM_V}" -quiet -load="/tidy-build/libbitcoin-tidy.so")
+    tidy_status=0
+    # Multiple benchmarks include a large generated block fixture. Analyze them one at a time.
+    bench_sources='/src/bench/.*\.cpp$'
+    "${tidy[@]}" -j1 "$bench_sources" || tidy_status=1
+    "${tidy[@]}" "${TIDY_MAKEJOBS:-$MAKEJOBS}" "^(?!.*$bench_sources)" || tidy_status=1
+    exit "$tidy_status"
+  ) 2>&1 | tee tmp.tidy-out.txt; then
+    grep -C5 -E "error: |terminated by signal" tmp.tidy-out.txt || true
     echo "^^^ ⚠️ Failure generated from clang-tidy"
-    false
+    exit 1
   fi
 
   cd "${BASE_ROOT_DIR}"

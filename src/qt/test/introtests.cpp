@@ -273,6 +273,7 @@ void IntroTests::installLocalPackage()
     gArgs.ForceSetArg("-datadir", dir.path().toStdString());
     gArgs.ClearPathCache();
 
+    // The wrapped fixture includes extra files, a traversal path, and duplicate chain data.
     QFile source(dir.filePath("fixture.zip"));
     QVERIFY(QFile::copy(":/test/data/node-package.zip", source.fileName()));
     QVERIFY(source.open(QIODevice::ReadOnly));
@@ -314,8 +315,19 @@ void IntroTests::installLocalPackage()
     QVERIFY(!QFile::exists(dir.filePath("regtest/chainstate")));
 
     QVERIFY(PackageDownloader::runBlocking(package, dir.path()));
-    QVERIFY(QFile::exists(dir.filePath("regtest/blocks/blk00000.dat")));
-    QVERIFY(QFile::exists(dir.filePath("regtest/chainstate/CURRENT")));
+    QFile block(dir.filePath("regtest/blocks/blk00000.dat"));
+    QVERIFY(block.open(QIODevice::ReadOnly));
+    QCOMPARE(block.readAll(), QByteArray("block fixture"));
+    block.close();
+    QFile current(dir.filePath("regtest/chainstate/CURRENT"));
+    QVERIFY(current.open(QIODevice::ReadOnly));
+    QCOMPARE(current.readAll(), QByteArray("chainstate fixture"));
+    current.close();
+    QVERIFY(!QFile::exists(dir.filePath("regtest/blocks/blk00001.dat")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/chainstate/LOCK")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/bitcoin.conf")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/indexes")));
+    QVERIFY(!QFile::exists(dir.filePath("regtest/__MACOSX")));
     QVERIFY(!QFile::exists(dir.filePath("regtest/.package-install-pending")));
     QVERIFY(!PackageDownloader::runBlocking(package, dir.path()));
     QVERIFY(wallet.open(QIODevice::ReadOnly));
