@@ -46,7 +46,7 @@ Candidate 8f6d423bccb2 versus baseline 9669f2786d, source comparison PASS. Ran `
 
 | Gate | Scope still requiring evidence |
 | --- | --- |
-| Buildkite | Build 339 draft payloads NOT RUN. Check execution evidence from the ready-for-review run. The external pipeline configuration has not been inspected. |
+| Buildkite | Build 339 draft payloads NOT RUN. Ready-for-review build 341 on 59cb4e2de2d3 has eight failing jobs plus its failed aggregate. The PR head still predates the local fixes. |
 | Optional camera | Physical capture and decode require a supported camera and camera-enabled build. |
 | Runtime floor | Native Intel Mac and Windows 10 checks remain NOT RUN. |
 | Reproducibility | Independent unsigned artifact hashes for the same candidate and build inputs remain unverified. |
@@ -512,3 +512,7 @@ The external xclip process retrieved a 1432-byte PNG. A separate probe process d
 Local workflow fixture, aaafa4cfec. Parsed .github/workflows/release.yml with PyYAML and executed the publish job's unmodified Generate SHA256SUMS and Generate releases manifest shell bodies with `bash -eu -o pipefail -c`, the declared working directories and a temporary release-artifacts directory. Set GITHUB_REF_NAME=v1.2.3 and GITHUB_REPOSITORY=example/fixture. Used distinct synthetic file contents for both Linux tarballs, the ARM64 macOS CLI tarball and app ZIP, the Windows ZIP and the three platform Qt source companions. Ran `sha256sum --strict -c SHA256SUMS`. For Create GitHub Release, executed only the file-selection prefix and printed the array instead of invoking gh.
 
 PASS. SHA256SUMS contained all eight input filenames exactly once. The unsigned updater manifest contained four application downloads with the expected platform, size and SHA-256. The release attachment array contained all eight assets, SHA256SUMS and releases.json. In six separate negative cases (each companion absent, then empty), checksum generation failed with the correct filename before creating SHA256SUMS. This covers local selection and validation; artifact transport, signing and publication were not exercised.
+
+### PR check status after agent cleanup, 2026-12-11
+
+Read-only inspection with `gh pr view 143 --repo saltduck/bitcoinpurity --json headRefOid,isDraft,state,statusCheckRollup`. PR 143 was open, ready for review, head 59cb4e2de2d373895e435a1d3098baf1d71623d3. Of 28 reported statuses, 19 were SUCCESS, including “No wallet, libbitcoinkernel”, and nine FAILURE. Eight failing job contexts linked to Buildkite 341: Linux ARM64 pinned Qt Depends, win64 cross, ASan/LSan/UBSan/integer/USDT, lint, native ARM64 macOS Qt, macOS SV2, Windows SV2 and test-each-commit. The ninth failure was the build aggregate. Status counts describe GitHub's rollup; they do not identify the cause of each failure or prove individual commands ran. No build was triggered.

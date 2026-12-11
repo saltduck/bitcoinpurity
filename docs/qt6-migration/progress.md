@@ -41,16 +41,16 @@ The baseline is `9669f2786d8fb7a7fbc889c549c3165ce9bf44bd`. Each checkbox below 
 | Phase | Recorded evidence | Next acceptance item |
 | --- | --- | --- |
 | [ ] 0 · Audit | Baseline, migration delta and three primary upstream references recovered | Reconcile the original detailed audit and the outstanding upstream adaptation inventory. |
-| [ ] 1 · GUI source | Qt 6 GUI builds and runtime checks on Linux, macOS ARM64 and Windows x64 | Finish GUI feature coverage, including mining and multi-display behavior. |
+| [ ] 1 · GUI source | Qt 6 GUI builds and runtime checks on Linux, macOS ARM64 and Windows x64 | Mining-page tests passed on pinned Linux with both backends. Verify multi-display behavior. |
 | [ ] 2 · Depends | Shared 6.8.4 source pins, host/target recipes and cache invalidation verified | Tie release-target and native-tool results to the final revision. |
 | [ ] 3 · HTTPS and proxy | System Qt TLS, signed manifest, loopback certificate failures, SOCKS5 and artifact checks passed | Verify required backends on final pinned platform builds. |
-| [ ] 4 · Multimedia | System Qt camera-enabled configuration and QR file round trip passed | Exercise capture and decode with camera hardware. |
+| [ ] 4 · Multimedia | System Qt 6.8.2 QR file and synthetic video-sink tests passed, including post-cancel handling | Exercise capture and decode with camera hardware. |
 | [ ] 5 · MSVC | Historical static/dynamic builds, CTest and plugin relocation checks passed | Run the updated Windows SV2 configure and build on the native agent. |
-| [ ] 6 · CI | Buildkite failure logs diagnosed; macOS and Windows workflow fixes committed locally | Obtain native CI results from a revision containing both fixes. |
-| [ ] 7 · Guix | Historical target builds and source archive checks recovered | Compare unsigned output hashes from independent builds of the same source. |
-| [ ] 8 · Packaging | Linux, Darwin and Windows artifact and notice checks recorded by revision | Verify remaining runtime floors and complete distribution review. |
-| [ ] 9 · Wallet and GUI data | Pinned Qt 5.15.19 → 6.8.4 → 5.15.19 Linux GUI round trip passed for encrypted SQLite and BDB wallets and widget state | Test published release artifacts and remaining GUI data, including coin control and proxy settings. |
-| [ ] 10 · Regression | Headless checks and GUI security tests passed in the configurations below | Close sanitizer, feature-specific and remaining platform matrix entries. |
+| [ ] 6 · CI | Build 341 has eight failing jobs and a failing aggregate on PR head 59cb4e2de2d3. The no-wallet check reports success. macOS and Windows fixes are local | Obtain native CI results from a revision containing both fixes. |
+| [ ] 7 · Guix | Historical target builds, recipient source archive equality and Qt patch preprocessing verified | Compare unsigned output hashes from independent builds of the same source. |
+| [ ] 8 · Packaging | Linux, Darwin and Windows artifact and notice checks recorded by revision | Verify remaining runtime floors, 28 notices in new artifacts, and configuration-specific license coverage. |
+| [ ] 9 · Wallet and GUI data | Pinned Qt 5.15.19 → 6.8.4 → 5.15.19 Linux GUI round trip passed for encrypted SQLite and BDB wallets and widget state | Coin control, proxy settings and a published Qt 5 SQLite round trip passed. A published Qt 6 counterpart is still unavailable. |
+| [ ] 10 · Regression | Pinned Linux CTest passed 155/155 with both mining backends. Seven historical functional cases still need privileged or network fixtures | Close sanitizer, feature-specific and remaining platform matrix entries. |
 | [ ] 11 · Finalization | Qt 5 branches retained pending the required validation | Remove obsolete Qt 5 support after the preceding gates are satisfied. |
 
 ### Upstream references recovered from the Bitcoin Core repository
