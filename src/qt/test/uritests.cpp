@@ -255,9 +255,9 @@ void URITests::socks5Proxy()
     QVERIFY(tunneled);
     QCOMPARE(result.body, QByteArray("{}"));
 
-    proxy.close();
     QTcpServer direct_target;
     QVERIFY(direct_target.listen(QHostAddress::LocalHost));
+    proxy.close();
     const QNetworkRequest direct_req{QUrl(QStringLiteral("http://127.0.0.1:%1/manifest").arg(direct_target.serverPort()))};
     QNetworkAccessManager retry;
     QVERIFY(ConfigureOfficialNetwork(retry, args));
@@ -266,8 +266,8 @@ void URITests::socks5Proxy()
         network_error = reply->error();
     });
     const auto failed = FetchOfficialManifest(retry, direct_req, /*timeout_ms=*/5000);
-#if QT_VERSION < QT_VERSION_CHECK(6, 3, 0)
-    // Qt 5 and Qt 6.2 can report a refused SOCKS5 connection as an unknown network error.
+#if QT_VERSION < QT_VERSION_CHECK(6, 3, 0) || defined(Q_OS_MACOS)
+    // Older Qt and the macOS Qt 6 network backend can report a refused proxy as unknown.
     QVERIFY(network_error == QNetworkReply::ProxyConnectionRefusedError ||
             network_error == QNetworkReply::UnknownNetworkError);
 #else
