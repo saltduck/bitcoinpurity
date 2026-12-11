@@ -33,3 +33,38 @@ The maintainer reported clearing disk space on v10614. Retry the failed no-walle
 The macOS SV2 matrix log shows the same Qt Base __yield failure and uses the shared macOS Qt build script. Windows SV2 found static Qt 6.8.4 but passed a truncated exact-version argument to CMake. Quoted the full argument locally in both the SV2-enabled and SV2-disabled Windows configure commands. Both platform fixes await native CI runs on an updated commit.
 
 Reproduced the Windows version-argument split with PowerShell on Linux and confirmed that both fixed SV2 workflow command lines preserve the exact Qt version. Validated the headless Linux daemon and CLI from a clean export of d8cb97d201 with wallet, GUI, DATUM and SV2 disabled. Both built, had no Qt dependencies, and passed seven selected P2P, proxy and RPC functional test invocations. See validation.md for commands and scope. Next verify the GUI TLS/proxy matrix separately and run the fixed SV2 workflows on their native agents.
+
+### Phase checklist
+
+The baseline is `9669f2786d8fb7a7fbc889c549c3165ce9bf44bd`. Each checkbox below denotes acceptance of the entire phase. Individual results and their revisions are in validation.md.
+
+| Phase | Recorded evidence | Next acceptance item |
+| --- | --- | --- |
+| [ ] 0 · Audit | Baseline, migration delta and three primary upstream references recovered | Reconcile the original detailed audit and the outstanding upstream adaptation inventory. |
+| [ ] 1 · GUI source | Qt 6 GUI builds and runtime checks on Linux, macOS ARM64 and Windows x64 | Finish GUI feature coverage, including mining and multi-display behavior. |
+| [ ] 2 · Depends | Shared 6.8.4 source pins, host/target recipes and cache invalidation verified | Tie release-target and native-tool results to the final revision. |
+| [ ] 3 · HTTPS and proxy | System Qt TLS, signed manifest, loopback certificate failures, SOCKS5 and artifact checks passed | Verify required backends on final pinned platform builds. |
+| [ ] 4 · Multimedia | System Qt camera-enabled configuration and QR file round trip passed | Exercise capture and decode with camera hardware. |
+| [ ] 5 · MSVC | Historical static/dynamic builds, CTest and plugin relocation checks passed | Run the updated Windows SV2 configure and build on the native agent. |
+| [ ] 6 · CI | Buildkite failure logs diagnosed; macOS and Windows workflow fixes committed locally | Obtain native CI results from a revision containing both fixes. |
+| [ ] 7 · Guix | Historical target builds and source archive checks recovered | Compare unsigned output hashes from independent builds of the same source. |
+| [ ] 8 · Packaging | Linux, Darwin and Windows artifact and notice checks recorded by revision | Verify remaining runtime floors and complete distribution review. |
+| [ ] 9 · Wallet and GUI data | Partial widget state round trip on distribution Qt versions | Run exact-version Qt 5.15.19 → 6.8.4 → 5.15.19 with synthetic SQLite and BDB wallets. |
+| [ ] 10 · Regression | Headless checks and GUI security tests passed in the configurations below | Close sanitizer, feature-specific and remaining platform matrix entries. |
+| [ ] 11 · Finalization | Qt 5 branches retained pending the required validation | Remove obsolete Qt 5 support after the preceding gates are satisfied. |
+
+### Upstream references recovered from the Bitcoin Core repository
+
+| Change | Verified upstream merge commit | Purity application |
+| --- | --- | --- |
+| [#30997](https://github.com/bitcoin/bitcoin/pull/30997), switch to Qt 6 | `639279e86a6edd6cb68e8cf077d14337bcd13959` | The cross-build follows the split between shared module metadata (`248613eb3ee034bf143821a51635e697dc114e6c`) and native build tools (`ab399c4db2e98aee8e01323c4c6cca48b520dc7f`). The target recipe selects Purity's TLS backend and enables SOCKS5 for official downloads. The intermediate upstream 6.7.3 version was excluded. |
+| [#35709](https://github.com/bitcoin/bitcoin/pull/35709), Qt 6.8.4 inputs | `bc49bd154a31b285c0f89be51767a424ac380924` | `depends/packages/qt_details.mk` matches this upstream revision byte for byte, including all six SHA-256 values. |
+| [#37103](https://github.com/bitcoin/bitcoin/pull/37103), missing declaration for getenv | `9846bf760be0104ff1f40f790737ab7d522b3941` | Both Qt recipes apply `fix_missed_headers.patch`. The patch matches upstream after ignoring trailing whitespace and adds stdlib.h to qsimd.cpp. |
+
+The Linux x86_64 system Qt 6.8.2 GUI and GUI test executable built from c2242a3bc3. Loopback TLS, authenticated SOCKS5, proxy failure, redirect policy, artifact verification, cancellation, resume and QR image round-trip tests passed. The opt-in GUI test retrieved the live signed official manifest successfully. The release pin rejected Qt 6.8.2 when 6.8.4 was required. A separate Qt 5.15.15/6.8.2 widget probe preserved window size and transaction-header layout in both directions. Physical camera capture and the exact-version application and wallet round trip remain open. Depends cache invalidation passed for changes to version, source digest, shared patch, target options and native tool options.
+
+Release blocker found in a separate Linux QSettings text-value probe: a saved non-ASCII data-directory string becomes unreadable to the older Qt reader after the Qt 6 writer syncs it. Verified the application's actual key and audited the pinned Qt 5.15.19 and 6.8.4 serializer source. Next verify the exact library pair and a writer-side solution that existing releases can read, including when an unrelated setting triggers the rewrite. Wallet content and database compatibility are separate checks.
+
+The default system-Qt Linux functional run finished with 307 passes, 65 skips and zero failures. All 155 CTest entries passed. Debug bitcoin-tx failed FORTIFY under -O0; the separately optimized Release bitcoin-tx passed the unchanged security check.
+
+Reproduced the INI downgrade failure with the exact Qt 5.15.19 and 6.8.4 libraries. Added a private compatibility switch to the bundled Qt INI writer and enabled it in BitcoinApplication. The Depends target recipe, native macOS helper and MSVC overlay share one patch. It uses Qt's existing hexadecimal escape branch and leaves upstream behavior in place for consumers without the switch. Added OptionTests::legacyIniEncoding to exact-version GUI test configurations and updated the source/rebuild notice. The standalone QtCore round trip now passes with old and new readers in separate processes. This result covers specific preference values. The unpatched system-Qt downgrade case, whole-wallet compatibility and fully rebuilt release GUI/package checks remain open.

@@ -26,6 +26,10 @@ target_link_libraries(test_bitcoin-qt
   "Qt${WITH_QT_VERSION}::Network"
 )
 
+if(REQUIRED_QT_VERSION VERSION_EQUAL "6.8.4")
+  target_compile_definitions(test_bitcoin-qt PRIVATE EXPECT_QT5_COMPATIBLE_INI)
+endif()
+
 import_plugins(test_bitcoin-qt)
 
 # Each feature set has its own list of test classes for moc.

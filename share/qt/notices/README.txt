@@ -42,7 +42,8 @@ trademark of the Linux Foundation.
 For GitHub Linux release builds, bitcoin-purity-<version>-linux-qt-sources.tar
 contains the pinned Qt inputs for x86_64 and ARM64. Verify it against the
 release SHA256SUMS, then extract it into depends/sources in the matching
-Bitcoin Purity source tree. The Qt patches and build options are in that tree.
+Bitcoin Purity source tree. Its Qt recipe lists the build options and patches,
+including the shared INI compatibility patch in depends/vcpkg-ports/purity-qt6.
 
 To rebuild a GitHub Linux GUI with a modified Qt, add the target Qt patch
 to the Depends recipe as described in steps 1 and 2 below. Use the native
@@ -138,9 +139,8 @@ top-level build files at the commits listed in qt-sources.cmake.
 
 To change Qt Base, place your patch beside portfile.cmake. Use paths
 relative to the Qt Base repository (for example, src/corelib/...), and
-append its filename after share-cmake-config.diff in the existing
-fetch_qt_module(qtbase ...) call in qt-sources.cmake. Keep the pinned revision and existing
-patch. From the project root in a VS 2022 x64 developer shell, choose
+append its filename to the patch list in the fetch_qt_module(qtbase ...) call
+in qt-sources.cmake. Keep the pinned revision and existing patches. From the project root in a VS 2022 x64 developer shell, choose
 fresh, short, writable build paths. For example:
 
     cmake --preset vs2022-static -B b-relink -DVCPKG_INSTALL_OPTIONS="--x-buildtrees-root=C:\qt-bld"

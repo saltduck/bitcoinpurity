@@ -111,3 +111,83 @@ python3 "$d/build/test/functional/test_runner.py" --tmpdirprefix="$d/tests" -j2 
 PASS for configure, both binaries and both functional tests. CMake reported all three Qt discovery switches unused. Direct ELF dependencies and resolved transitive libraries contained no Qt and no unresolved libraries. Both executables reported v1.3.0. An initial `bitcoind -version` without a data-directory override hit the read-only default path; the runtime checks above used a fresh temporary data directory.
 
 On the same headless build, `python3 "$d/build/test/functional/test_runner.py" --tmpdirprefix="$d/tests" -j3 feature_proxy.py rpc_blockchain.py rpc_net.py` passed all five invocations (21 s wall time): node proxy behavior, blockchain RPC over v1 and v2, and network RPC over v1 and v2. GUI HTTPS/proxy behavior requires its own test.
+
+Upstream reference check at local commit `c2242a3bc3`: queried `gh api repos/bitcoin/bitcoin/pulls/{number}` for PRs 30997, 35709 and 37103 and the commits endpoint for 30997. Downloaded the raw files at the merge revisions recorded in progress.md using `gh api -H 'Accept: application/vnd.github.raw+json' "repos/bitcoin/bitcoin/contents/$path?ref=$sha"`. The Qt 6.8.4 metadata passed `cmp` against depends/packages/qt_details.mk. The missing-header patch passed `diff -Z` against depends/patches/qt/fix_missed_headers.patch. A regular diff showed trailing whitespace differences only.
+
+### Depends cache invalidation
+
+PASS on a clean temporary copy of the c2242a3bc3 Depends tree. For each row below, ran `make --no-print-directory -s HOST=aarch64-linux-gnu print-qt_build_id print-native_qt_build_id` from that copy. Changed one input at a time and restored the file before the next probe. No package build was requested.
+
+| Temporary change | Target Qt ID | Native Qt tools ID |
+| --- | --- | --- |
+| Baseline | 7af228b1b95 | 37692151087 |
+| qt_details.mk version 6.8.4 → 6.8.4-cache-probe | 7a01b19d5f3 | 897c4ced680 |
+| qt_details.mk first Qt Base digest digit 5 → 0 | 8aad196567c | d06e74977e2 |
+| Prefix the “Clang 21 complained” comment in fix_missed_headers.patch with “Test: ” | 424daa40e36 | db73c07e40d |
+| Target qt.mk option -no-evdev → -evdev | de6030e2a86 | 37692151087 |
+| Native native_qt.mk option -no-openssl → -openssl-linked | 4efd9eb61e7 | 6ec5ef6da54 |
+| All inputs restored | 7af228b1b95 | 37692151087 |
+
+Shared input changes invalidated both caches. The target-only option invalidated only target Qt. A native tool option invalidated both its own package and its dependent target.
+
+### Linux system Qt probes (c2242a3bc3)
+
+Used native x86_64 Debian 13 Qt 6.8.2 shared libraries and staged the matching development packages in a temporary prefix. Both probes below passed.
+
+- TLS backend discovery. Compiled a small QCoreApplication linked to Qt6::Network using `cmake -S "$d/tls-probe" -B "$d/tls-probe/build" -G Ninja && cmake --build "$d/tls-probe/build" && "$d/tls-probe/build/tls_probe"`. QSslSocket::supportsSsl() returned true, availableBackends() returned cert-only and openssl, and activeBackend() returned openssl.
+- Release version enforcement. With the same Qt prefix, ran `cmake -S "$d/src" -B "$d/exact-pin" -G Ninja -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_DATUM=OFF -DBUILD_SV2=OFF`. Configuration stopped with the expected “Qt 6.8.4 is required, found Qt 6.8.2.” The unpinned system-Qt configuration succeeded.
+
+### Linux QSettings compatibility probe
+
+PASS for a limited system-Qt round trip using Qt 5.15.15 → 6.8.2 → 5.15.15. Built a temporary Qt Widgets probe twice from the same source using Clang 19 C++17 and the respective Qt Core, Gui and Widgets headers and libraries. Used the minimal platform plugin and a fresh INI file at `状态/ui.ini`. Commands were `test5 init 状态/ui.ini`, `test6 read-rewrite 状态/ui.ini`, then `test5 read-rewrite 状态/ui.ini`. The writer used QWidget::saveGeometry and QHeaderView::saveState with the application's MainWindowGeometry and TransactionViewHeaderState keys. Both readers restored and rewrote the values, preserving window size 120×100, logical column 2 at visual index 0, column 1 width 83, and hidden column 3. This covers the widget serialization for those keys. The exact 5.15.19/6.8.4 application and wallet round trip remains unverified.
+
+### System Qt 6 GUI build and network regression tests
+
+Linux x86_64, Debian Qt 6.8.2 shared, Clang 19.1.7, CMake 3.31.6, Ninja. Built from a clean export of c2242a3bc3. SQLite wallet, QR encoding/decoding, Qt Multimedia camera support and GUI tests enabled; BDB, DATUM and SV2 disabled. Staged the matching Debian development packages, including qt6-base-dev, qt6-tools-dev, qt6-l10n-tools, qt6-multimedia-dev, libqrencode-dev and librsvg2-bin. Put the development prefix on CMAKE_PREFIX_PATH and its executables and plugins on PATH and QT_PLUGIN_PATH. Used the minimal platform plugin and isolated XDG directories. Commands after environment setup:
+
+```bash
+cmake -S "$d/src" -B "$d/build" -G Ninja -DBUILD_GUI=ON -DWITH_QT_VERSION=6 \
+  -DBUILD_TESTS=ON -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DWITH_BDB=OFF \
+  -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0' '-DCMAKE_C_FLAGS_DEBUG=-O0 -g0'
+cmake --build "$d/build" -j4 --target test_bitcoin-qt bitcoin-qt
+ctest --test-dir "$d/build" -R '^test_bitcoin-qt$' --no-tests=error --output-on-failure
+XDG_CONFIG_HOME="$d/live-config" XDG_DATA_HOME="$d/live-data" \
+  PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 "$d/build/bin/test_bitcoin-qt"
+```
+
+| Test scope | Result and evidence |
+| --- | --- |
+| GUI binary and GUI test executable | PASS. Both linked. The GUI CTest passed in 2.34 s. |
+| TLS peer verification | PASS. URITests::httpsCertificates accepted the trusted loopback certificate and rejected expired, wrong-host and untrusted fixtures. AppTests::tlsBackend passed. |
+| GUI proxy privacy | PASS. officialNetworkPolicy, socks5Proxy and wizardProxySettings passed, covering credential randomization, SOCKS5 authentication, proxy-side destination lookup, no direct connection after proxy refusal, and configured network restrictions. |
+| Redirects and artifact integrity | PASS. packageRedirectPolicy, boundedDownloads and the valid, truncated, wrong digest and cancelled verifiedArtifact rows passed. resumeLocalPackage passed. |
+| Live official manifest | PASS. The default CTest skipped this opt-in row. A separate run explicitly enabled it and IntroTests::officialPackageHttps passed. The seven Qt Test classes in that invocation reported 50 passes including setup/cleanup, zero failures and zero skips. |
+| QR | PASS for qrImageRoundTrip. ENABLE_QRSCAN_CAMERA was defined. Physical camera capture remains NOT RUN. |
+
+Standalone GUI runtime: PASS with `QT_QPA_PLATFORM=offscreen`. Started `bitcoin-qt -regtest -datadir=<fresh-dir> -rpcport=<loopback-port> -listen=0 -networkactive=0 -server -splash=0` with synthetic regtest/settings.json selecting P2P sync. Using bitcoin-cli with the same data directory and port, getblockchaininfo returned regtest height 0, getnetworkinfo returned networkactive=false, and stop resulted in GUI exit 0. An earlier standalone invocation with the minimal platform aborted at GUIUtil::LoadFont because that test plugin lacks application font support. The offscreen invocation used a new directory.
+
+Full system-Qt configuration: `cmake --build "$d/build" -j4` and `ctest --test-dir "$d/build" -j4 --output-on-failure --no-tests=error` both exited 0. CTest recorded 155/155 passed, 0 failed in 173.46 s, including official_packages_tests and the wallet suites.
+
+ELF hardening: used the repository CI pin LIEF 0.13.2 under Python 3.11.18. Ran `"$d/lief-env/bin/python" "$d/src/contrib/devtools/security-check.py" "$d/build/bin"/{bitcoind,bitcoin-qt,bitcoin-cli,bitcoin-tx,bitcoin-util,bitcoin-wallet,test_bitcoin}`. Six Debug executables passed. bitcoin-tx failed the FORTIFY check in this -O0 build. For a separate Release configuration, ran `cmake -S "$d/src" -B "$d/tx-release" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TX=ON -DBUILD_GUI=OFF -DBUILD_TESTS=OFF -DBUILD_DATUM=OFF -DBUILD_SV2=OFF -DENABLE_WALLET=OFF`, built bitcoin-tx, and ran the same security-check.py on its executable. Release bitcoin-tx passed. No hardening option or check was changed.
+
+### Non-ASCII preference value on downgrade
+
+FAIL for the Linux distribution Qt libraries. Ran separate Qt 5.15.15 and Qt 6.8.2 processes using QSettings NativeFormat/UserScope, the same isolated XDG_CONFIG_HOME, and the Bitcoin Purity key `strDataDir`. Qt 5 wrote `测试/钱包-é`; Qt 6 read that value correctly and saved it. A fresh Qt 5 process read mojibake from the rewritten UTF-8 bytes. The test compares the actual QString, not the rendered file or filename. The application reads this key with toString() in src/qt/intro.cpp and writes a QString there and in src/qt/optionsmodel.cpp. A wrong saved path can cause a previous release to prompt for a data directory. No wallet file was used in this probe.
+
+The pinned upstream sources corroborate the encoding difference. In src/corelib/io/qsettings.cpp, Qt 5.15.19 initializes iniCodec to null, and Qt 6.8.4's iniEscapedString uses QStringEncoder::Utf8 for ordinary text. Qt 6.8.4 documents the older reader's UTF-8 codec requirement. The observed failure concerns string values in INI-backed settings; the window/header QByteArray round trip above passed. Release acceptance for non-ASCII settings remains open.
+
+Full default functional suite, same c2242a3bc3 Linux Debug build (SQLite wallet enabled, BDB/DATUM/SV2 off). Ran `python3 "$d/build/test/functional/test_runner.py" -j4 --tmpdirprefix="$d/functional" --resultsfile="$d/functional-results.csv"`. Exit 0 in 791 s. Excluding the CSV aggregate row, 307 of 372 invocations passed, 65 skipped, none failed. The skips comprise 52 BDB, five USDT, four previous-release, one DATUM, one Python ZMQ and two routable-address fixture checks. These results predate the bundled INI writer change.
+
+### Exact-version INI downgrade and bundled Qt fix
+
+Downloaded qtbase-everywhere-opensource-src-{5.15.19,6.8.4}.tar.xz from download.qt.io/archive/qt. Verified the project recipe SHA-256 values `51e91c73abacab81e64efd01bf95794e79c0e605ad80947a024769f0dd620a32` and `532dfbf3fa3cbc68fa37441ea9e81c5009da044eaecda78ffaeafd8bd125532f`. Built the two native Linux QtCore libraries with GCC. For Qt 5 configured a separate release build without GUI and generated the src Makefile with qmake, then ran `make -C src -j2 sub-corelib`. For Qt 6 used Ninja, `-DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG' '-DCMAKE_C_FLAGS_RELEASE=-O0 -DNDEBUG' -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF -DFEATURE_gui=OFF -DFEATURE_widgets=OFF -DFEATURE_dbus=OFF -DFEATURE_icu=OFF -DFEATURE_glib=OFF` and built target Core. An initial Clang configuration failed compiling Bootstrap against the staged libc headers; the successful GCC build used a fresh directory and the system headers.
+
+Built the same QCoreApplication probe against each library. Every operation was a fresh process. The Qt 5 seed used QSettings::IniFormat to save `strDataDir=测试/钱包-éF0-🐈.dat`, a QStringList with quoted/comma text and non-ASCII characters, and a QByteArray containing 00 01 cd ff. Each reader compared the values. Each rewrite changed only the integer nConfTarget and called sync().
+
+| Library and operation | Result |
+| --- | --- |
+| Pristine Qt 5.15.19 seed → pristine Qt 6.8.4 rewrite → Qt 5.15.19 read | FAIL reproduced. The upgraded reader saw the original path; after an unrelated write, the downgraded reader returned mojibake. |
+| Qt 5.15.19 seed → patched Qt 6.8.4 rewrite with BITCOIN_QT5_COMPATIBLE_INI=1 → Qt 5.15.19 rewrite → patched Qt 6.8.4 read | PASS. Both readers recovered the exact path, list and binary values, including the supplementary Unicode character and hex digit following é. All syncs returned NoError. |
+| Patched Qt 6.8.4 seed without the opt-in → Qt 5.15.19 read | Expected mismatch. This confirms the library's default UTF-8 writer remains active for consumers without the flag. |
+
+Ran `git apply --check` and GNU `patch -p1` on a clean pinned Qt Base source path, and compared the patched qsettings.cpp byte for byte with the one compiled. The Depends recipe lists the patch as a recipe input. The vcpkg Qt Base fetch includes the same patch, and `bash -n .github/scripts/build-macos-qt.sh` passed. The new pinned regression slot compiled against the system Qt headers. Rebuilt bitcoin-qt and test_bitcoin-qt with the updated application source against Debian Qt 6.8.2 and reran the GUI CTest with the live manifest enabled (PASS, 2.65 s). The pinned-only CTest slot was not executed in that system build. Running it in the fully linked pinned GUI and rebuilding the affected platform packages remain NOT RUN. Unpatched system Qt still has the demonstrated INI downgrade limitation.
