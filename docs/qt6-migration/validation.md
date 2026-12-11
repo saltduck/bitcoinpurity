@@ -442,3 +442,16 @@ cmp "$w/qt-sources.tar" "$w/recipient-qt.tar"
 ```
 
 PASS. Both runs verified all six pinned inputs. The recipient used the extracted source tree and downloads. Both companion archives had SHA-256 de928670eba3fff230ab302d1bfbd357df1c68561e4d5f1b91215be4b0b065e8. The application source archive had SHA-256 fb6939b64c00ff608936e5b82c8b11d2f5c3bee074067632a92277aea0d2f28d. Compared every tracked file in depends/patches/qt (17) and share/qt/notices (21) byte for byte against its extracted copy. A negative run of the same make command against a separate input set with a comment appended to CMakeLists.txt-6.8.4 failed the expected checksum and produced no output archive. This test covers source distribution on one host. Independent Guix binary reproduction remains outstanding.
+
+### Applying Qt patches from the recipient source archives
+
+PASS for the Depends preprocessing stage on Linux using the extracted b731ab9a8f90 application source and the six verified companion inputs. Used a temporary supplemental makefile to request the repository's actual preprocessing stamps without starting a compiler. From the extracted depends directory, with r pointing to the recipient directory and z to a fresh work directory:
+
+```sh
+printf '%s\n' 'qt-release-preprocess: $(qt_preprocessed)' 'native-qt-release-preprocess: $(native_qt_preprocessed)' > "$z/targets.mk"
+make -f Makefile -f "$z/targets.mk" HOST=x86_64-linux-gnu WORK_PATH="$z/linux" SOURCES_PATH="$r/inputs" qt-release-preprocess
+make -f Makefile -f "$z/targets.mk" HOST=x86_64-w64-mingw32 LTO=1 WORK_PATH="$z/mingw" SOURCES_PATH="$r/inputs" qt-release-preprocess native-qt-release-preprocess
+make -f Makefile -f "$z/targets.mk" HOST=x86_64-pc-linux-gnu WORK_PATH="$z/native" SOURCES_PATH="$r/inputs" qt-release-preprocess
+```
+
+Four preprocessing stamps were created. The first Linux target exercises the cross recipe because the detected build triple is x86_64-pc-linux-gnu. The final target exercises the matching-host Qt Tools branch. All three target QtBase trees contain the BITCOIN_QT5_COMPATIBLE_INI compatibility switch in qsettings.cpp. The MinGW LTO tree contains the explicit QComObject template instantiation in qwindowsuiamainprovider.cpp. No patch reported fuzz or an offset and no reject files were found. Independent compilation and comparison of unsigned Guix artifacts remain open.
