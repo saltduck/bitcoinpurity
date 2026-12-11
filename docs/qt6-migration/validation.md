@@ -710,3 +710,19 @@ Compiled the functions from each revision in a temporary QtCore probe with its m
 | de_DE.UTF-8 | 11.12.26 19:22 |
 
 PASS in the full pinned 6.8.4 GUI as well. Repeated the preceding private-bus regtest transfer with `export LC_ALL=zh_CN.UTF-8` and `-lang=zh_CN` in a fresh data directory. The actual incoming notification contained `日期: 2026/12/11 19:23`. The original localized payload assertions passed, the receiver logged no errors and the GUI exited 0.
+
+### Linux x86_64 release workflow archive with 28 notices
+
+Ran the Linux x86_64 **Prepare package** shell block verbatim from .github/workflows/release.yml at bd2a2fa795 in two separate temporary directories. Each used the same six real executables and generated version header from the local shared-Qt 6.8.4 Release build documented under ELF checks. Populated README.md, COPYING and share/qt/notices with git archive of the workflow revision. Pointed GIT_DIR at the checkout to supply its commit timestamp. For the second run set umask 027 and set the source notice mtimes to Unix epoch 1000000000 before invoking the block.
+
+```sh
+bash -eo pipefail "$root/prepare.sh"
+tar -xf "$archive" -C extracted
+diff -r share/qt/notices "extracted/$pkg/share/qt-notices"
+diff -r build/bin "extracted/$pkg/bin"
+cmp COPYING "extracted/$pkg/COPYING"
+cmp README.md "extracted/$pkg/README.md"
+cmp "$root/first/"*.tar.gz "$root/second/"*.tar.gz
+```
+
+PASS for archive assembly. Each extracted archive contained all 28 notices, six matching executables, COPYING and README.md. The two bitcoin-purity-1.3.0-x86_64-linux-gnu.tar.gz archives were byte-identical with SHA-256 3f47025691a12344104e7e5134fe625be22c8d9ee136a8661a17228aba158714. The version comes from the local binary build. This comparison reuses binary inputs on one host. Independent compilation, final Guix binary reproducibility and release ABI acceptance remain open.
