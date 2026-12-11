@@ -425,3 +425,20 @@ PYTHONPATH="$z/lib/python3/dist-packages" /usr/bin/python3 "$b/app/test/function
 ```
 
 PASS in 131 s, one selected test, zero skips. This run covered the previous Python ZMQ skip. For the seven remaining invocations from the historical skip list, five USDT tests require BPF access and the framework checks effective UID 0. Here id -u returned 1000 and CapEff and CapBnd were zero. The two bind/discovery tests require 1.1.1.1 and, for discovery, 2.2.2.2. Neither address appeared in ip -br addr show. A private network namespace probe (unshare -Urn true) failed opening /proc/self/uid_map on a read-only filesystem. These seven remain NOT RUN on this build.
+
+### Qt source companion from the application source distribution
+
+Tested committed tree b731ab9a8f90 in a clean temporary Linux checkout, using commit timestamp 1796973358. Generated the application source distribution and the companion using the two scripts that the Guix release calls. Source cache inputs came from the Qt 6.8.4 submodule archives and the three qt/qt5 v6.8.4-lts-lgpl top-level CMake inputs pinned in qt_details.mk. In the following commands name is bitcoinpurity-b731ab9a8f90 and w is the temporary test directory.
+
+```sh
+REFERENCE_DATETIME="@1796973358" sh contrib/guix/libexec/make_release_tarball.sh "$w/$name.tar.gz" "$name"
+make -C depends -f ../contrib/guix/libexec/qt-source-archive.mk archive ARCHIVE="$w/qt-sources.tar" SOURCES_PATH="$w/inputs" SOURCE_DATE_EPOCH=1796973358
+cd "$w/recipient"
+tar xf "$w/$name.tar.gz"
+mkdir inputs
+tar xf "$w/qt-sources.tar" -C inputs
+make -C "$name/depends" -f ../contrib/guix/libexec/qt-source-archive.mk archive ARCHIVE="$w/recipient-qt.tar" SOURCES_PATH="$PWD/inputs" SOURCE_DATE_EPOCH=1796973358
+cmp "$w/qt-sources.tar" "$w/recipient-qt.tar"
+```
+
+PASS. Both runs verified all six pinned inputs. The recipient used the extracted source tree and downloads. Both companion archives had SHA-256 de928670eba3fff230ab302d1bfbd357df1c68561e4d5f1b91215be4b0b065e8. The application source archive had SHA-256 fb6939b64c00ff608936e5b82c8b11d2f5c3bee074067632a92277aea0d2f28d. Compared every tracked file in depends/patches/qt (17) and share/qt/notices (21) byte for byte against its extracted copy. A negative run of the same make command against a separate input set with a comment appended to CMakeLists.txt-6.8.4 failed the expected checksum and produced no output archive. This test covers source distribution on one host. Independent Guix binary reproduction remains outstanding.
