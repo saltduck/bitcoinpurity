@@ -211,3 +211,24 @@ PASS on Linux x86_64 for baseline daemon → migrated GUI → baseline daemon. B
 3. Downgrade: checked height 106. Tested both loadwallet on the original and restorewallet from the backup under a different Unicode name. Both reported locked SQLite descriptor wallets, rejected the old passphrase with RPC error -14 and accepted the new one. Both retained the new label, exact balances and confirmed transaction. Both generated a fresh address and signed a newly funded PSBT. No reindex, rescan command or database migration was requested.
 
 The baseline process here was headless. This verifies the wallet engine downgrade and operations through the migrated GUI's RPC server. Qt 5 GUI rendering, BDB compatibility and a round trip between fully pinned release GUIs remain separate checks.
+
+### Berkeley DB 4.8 encrypted legacy wallet
+
+Used the same baseline and migrated source exports as the encrypted SQLite check. Fetched db-4.8.30.NC.tar.gz from the Oracle URL pinned in depends/packages/bdb.mk. Before extraction, sha256sum -c verified 12edc0df75bf9abd7f82f821795bcee50f42cb2e5f76a6a281b85732798364ef. Applied depends/patches/bdb/clang_cxx_11.patch with patch -p1. From build_unix, ran:
+
+```sh
+../dist/configure --prefix="$d/bdb48" --enable-cxx --disable-shared --disable-replication CFLAGS="-O2 -fPIC -Wno-error=implicit-int -Wno-error=implicit-function-declaration" CXXFLAGS="-O2 -fPIC"
+make -j6 libdb_cxx-4.8.a libdb-4.8.a
+make install_include install_lib
+```
+
+For each existing Debug build (baseline bitcoind and migrated bitcoin-qt), enabled the static library with the following commands, where b is the export's parent directory and target is the corresponding binary:
+
+```sh
+cmake -S "$b/src" -B "$b/build" -DWITH_BDB=ON -DBerkeleyDB_INCLUDE_DIR="$d/bdb48/include" -DBerkeleyDB_LIBRARY_RELEASE="$d/bdb48/lib/libdb_cxx-4.8.a"
+cmake --build "$b/build" --target "$target" -j6
+```
+
+Both configurations found Berkeley DB 4.8.30 and reported legacy wallets ON. In two baseline-only setup attempts, mining to the newly created encrypted legacy wallet followed by walletcreatefundedpsbt returned RPC -4 (insufficient funds), including with an explicitly owned legacy address. The migration GUI had not opened these wallets. The underlying baseline behavior is unresolved.
+
+PASS for the cross-version sequence with an explicit baseline unloadwallet/loadwallet immediately after encrypted wallet creation. Ran `QT_QPA_PLATFORM=offscreen python3 "$w/cross.py"` with fresh isolated XDG directories. Used the SQLite RPC sequence above with descriptors=false, -addresstype=legacy and -changetype=legacy. Baseline checked format=bdb and address ownership before mining. The migrated system Qt 6.8.2 GUI signed and confirmed the baseline PSBT, changed the passphrase and label and backed up the wallet. After downgrade, both the original and restored backup reported format=bdb, descriptors=false and locked state, preserved balances, labels and confirmed history, rejected the previous passphrase and signed new funded PSBTs after unlocking. All three processes shut down with exit 0. Pinned GUI-to-GUI coverage remains outstanding.
