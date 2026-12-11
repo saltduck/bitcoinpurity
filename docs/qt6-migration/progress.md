@@ -214,3 +214,5 @@ Build 344 GitHub checks reported failures for lint, macOS native GUI, ARM64 Depe
 Build 344 integer sanitizer reported the Qt array alignment mask conversion. Scoped a UBSan sign-change exception to the distribution Qt 6 qarraydata.h header and verified a separate signed conversion still fails. Await full sanitizer rerun, fuzz target failure context, ARM64 failing test name and native macOS error text.
 
 Build 344 follow-up. The two-state custom change checkbox now uses toggled(bool) with a single slot signature across Qt versions. Signet tests accept the exact 9 GB startup advisory for the node's blocks directory when otherwise expecting empty stderr. Preparation still requires unpruned history. Local GUI and miner checks passed. Rerun native macOS and Linux ARM64 and identify the failing fuzz target before changing expiry handling.
+
+Build 344 reached the job deadline with 216 of 217 fuzz targets reporting a return. Schedule wallet_create_transaction first during replay and log worker start, elapsed time and exit status at DEBUG level. Confirm completion on Buildkite before treating the timeout as resolved.
