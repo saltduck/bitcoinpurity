@@ -875,7 +875,7 @@ jobs:
       # is installed, so building Qt from source fits on the runner's disk.
       - name: Configure native static CRT build
         shell: pwsh
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVCPKG_OVERLAY_TRIPLETS=$PWD/depends/vcpkg-triplets" -DVCPKG_INSTALL_OPTIONS="--clean-after-build" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON "-DVCPKG_MANIFEST_FEATURES=qt6;sqlite;tests" -DBUILD_SV2=ON -DBUILD_DATUM=ON -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_TESTS=ON -DWITH_BDB=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF -DWERROR=OFF
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVCPKG_OVERLAY_TRIPLETS=$PWD/depends/vcpkg-triplets" -DVCPKG_INSTALL_OPTIONS="--clean-after-build" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON "-DVCPKG_MANIFEST_FEATURES=qt6;sqlite;tests" -DBUILD_SV2=ON -DBUILD_DATUM=ON -DBUILD_GUI=ON -DWITH_QT_VERSION=6 "-DREQUIRED_QT_VERSION=6.8.4" -DBUILD_TESTS=ON -DWITH_BDB=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF -DWERROR=OFF
       - name: Build daemon, Qt and independent pool
         run: cmake --build build --target bitcoind bitcoin-cli bitcoin-qt test_bitcoin test_bitcoin-qt sv2_test_pool -j 3
       - name: Native unit, GUI and real PoW tests
@@ -909,7 +909,7 @@ jobs:
       - name: Build without Rust or DATUM
         shell: pwsh
         run: |
-          cmake -S . -B build-off -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVCPKG_OVERLAY_TRIPLETS=$PWD/depends/vcpkg-triplets" -DVCPKG_INSTALL_OPTIONS="--clean-after-build" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON "-DVCPKG_MANIFEST_FEATURES=qt6;sqlite" -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_TESTS=OFF -DWITH_BDB=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF -DWERROR=OFF -DSV2_CARGO=C:/nonexistent/cargo.exe -DSV2_RUSTC=C:/nonexistent/rustc.exe
+          cmake -S . -B build-off -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DCMAKE_TOOLCHAIN_FILE=C:/vcpkg/scripts/buildsystems/vcpkg.cmake -DVCPKG_TARGET_TRIPLET=x64-windows-static "-DVCPKG_OVERLAY_TRIPLETS=$PWD/depends/vcpkg-triplets" -DVCPKG_INSTALL_OPTIONS="--clean-after-build" -DVCPKG_MANIFEST_NO_DEFAULT_FEATURES=ON "-DVCPKG_MANIFEST_FEATURES=qt6;sqlite" -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DBUILD_GUI=ON -DWITH_QT_VERSION=6 "-DREQUIRED_QT_VERSION=6.8.4" -DBUILD_TESTS=OFF -DWITH_BDB=OFF -DWITH_ZMQ=OFF -DWITH_USDT=OFF -DWERROR=OFF -DSV2_CARGO=C:/nonexistent/cargo.exe -DSV2_RUSTC=C:/nonexistent/rustc.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           cmake --build build-off --target bitcoind bitcoin-qt -j 3
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

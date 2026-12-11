@@ -45,6 +45,7 @@ build_module() (
     cmake --install .
 )
 
+git -C "$qt_build_root/qtbase" apply -p2 "$PWD/depends/patches/qt/fix-macos26-qyield.patch"
 build_module qtbase "$qt_build_root/qtbase/configure" \
     -prefix "$qt_prefix" -release -opensource -confirm-license \
     -nomake examples -nomake tests -no-dbus -no-openssl -no-feature-brotli -securetransport

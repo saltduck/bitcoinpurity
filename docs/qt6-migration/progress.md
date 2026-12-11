@@ -15,3 +15,21 @@ Restored historical platform results from maintainer output, including glibc 2.3
 Compared the candidate's official update verification implementation with the baseline. Signature and artifact verification code matched, while the updater changes were confined to platform selection and unsupported-platform reporting. Added scoped release gates to validation.md. Further evidence is needed for Buildkite, native runtime floors, physical camera capture and independent release hashes.
 
 Validated the candidate CI and release YAML job graphs and local helper paths. All 18 job definitions parsed and the macOS Qt build helper passed Bash syntax checking. No hosted workflow was triggered.
+
+Correction: Buildkite build 339 reported 27 green check wrappers for draft PR #143. All 12 workflow job definitions exclude drafts. Build/test payloads were skipped (NOT RUN). Marked PR ready for review to enable normal PR CI. Remaining release gates include independent unsigned artifact reproduction, unsupported-by-available-hardware runtime checks, physical camera validation and distribution review.
+
+PR #143 is ready for review and labeled full-ci. Await a new CI run for the non-draft event and confirm execution of build/test steps before recording results.
+
+Confirmed that #340 used the correct commit but the wrong event for a feature-branch CI run. Record #340 as NOT RUN. Use the Buildkite CI pipeline with explicit CI workflow and dispatch metadata; genuine job execution is still pending.
+
+Build #341 scheduled the CI matrix. Multiple failures were reported across jobs including Linux no-wallet and macOS Qt. Need raw Output for representative failed jobs to identify the first failing command before changing build code or retrying.
+
+Buildkite #341 has at least two distinct failure causes. The Linux no-wallet agent ran out of space preparing mise. The native macOS job compiled Qt Base and failed on __yield. Updated .github/scripts/build-macos-qt.sh locally to apply the existing Qt upstream fix used by Depends before configuring Qt Base. Agent storage remediation and a native Apple Silicon build with the updated script are pending.
+
+The maintainer confirmed the Linux Buildkite agent v10614 had 73M available on its 96G root filesystem, with plentiful inodes. Identify the largest consumers on this host before selecting cleanup targets and retrying the no-wallet job.
+
+The maintainer reported clearing disk space on v10614. Retry the failed no-wallet job in build 341 and verify the build/test steps. The macOS compiler fix is separate.
+
+The macOS SV2 matrix log shows the same Qt Base __yield failure and uses the shared macOS Qt build script. Windows SV2 found static Qt 6.8.4 but passed a truncated exact-version argument to CMake. Quoted the full argument locally in both the SV2-enabled and SV2-disabled Windows configure commands. Both platform fixes await native CI runs on an updated commit.
+
+Reproduced the Windows version-argument split with PowerShell on Linux and confirmed that both fixed SV2 workflow command lines preserve the exact Qt version. Validated the headless Linux daemon and CLI from a clean export of d8cb97d201 with wallet, GUI, DATUM and SV2 disabled. Both built, had no Qt dependencies, and passed seven selected P2P, proxy and RPC functional test invocations. See validation.md for commands and scope. Next verify the GUI TLS/proxy matrix separately and run the fixed SV2 workflows on their native agents.
