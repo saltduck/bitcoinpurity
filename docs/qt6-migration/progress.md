@@ -208,3 +208,5 @@ Build 343 Win64 dynamic stopped before CMake while MSYS2 synchronized package si
 Build 344 Win64 cross failed linking bitcoin-qt.exe. Added bcrypt to the MinGW CURL::libcurl link interface in src/datum/CMakeLists.txt to order the import library after static curl. A focused MinGW link reproduced the failure and linked with the fix. Full cross deploy rerun pending.
 
 Build 344 macOS cross failed on QtGui qevent.h shadow warnings after the framework precedence change. Restricted -F to native Qt 6 framework builds in src/qt/CMakeLists.txt and marked the Qt module include prefixes as system headers there. Cross builds retain CMake's -iframework. Rerun macOS cross and native CI.
+
+Build 344 GitHub checks reported failures for lint, macOS native GUI, ARM64 Depends, ASan and fuzz. Fixed locally reproduced executable mode and locale violations in the MSYS2 and Darwin bundle scripts. Obtain the first diagnostics for the remaining jobs and rerun lint.

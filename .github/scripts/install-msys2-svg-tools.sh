@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Distributed under the MIT software license, see the accompanying file COPYING.
+export LC_ALL=C
 set -eu
 
 export PATH="/mingw64/bin:/usr/bin:$PATH"
