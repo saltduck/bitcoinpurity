@@ -160,3 +160,5 @@ Verified the Linux Freedesktop notification payload across a private D-Bus sessi
 Verified the application's notification component with pinned Qt 6.8.4 and runtime-loaded libdbus in a fresh build. The private session bus receiver matched the full notification and RGBA payload. Updated validation.md with the exact configuration and result. Native desktop presentation remains pending.
 
 Built the complete Qt 6.8.4 Linux GUI with D-Bus enabled and verified both sides of a regtest wallet transfer through an independent notification receiver. The incoming notification preserved the amount, wallet name and Chinese address label. The GUI stopped cleanly. Updated validation.md. Visible desktop popup presentation remains pending.
+
+Confirmed visible X11 presentation of the pinned GUI's regtest incoming transaction with the Dunst notification server. X11 reported a mapped popup, and a screen capture showed the expected amount, recipient and Unicode label. Documented the OCR rerun and platform scope in validation.md. Wayland and other native platform notification checks remain pending.

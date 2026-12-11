@@ -668,3 +668,20 @@ dbus-run-session -- bash -ec '/usr/bin/python3 receiver.py >receiver.log 2>&1 & 
 The temporary receiver owned org.freedesktop.Notifications, recorded Notify and returned a uint32 ID. The driver started bitcoin-qt with -regtest -server -networkactive=0 -listen=0 -lang=en -fallbackfee=0.0002. It checked RPC network state and /proc/PID/maps for the exact Qt 6.8.4 Core, Gui, Widgets, Network and DBus library paths. It created sender and recipient wallets, mined 101 regtest blocks to the sender, sent 1.25 BTC to a recipient address labeled 跨平台通知, mined one confirmation, checked the recipient wallet transaction amount and stopped the GUI through RPC.
 
 PASS in the clean rerun. The receiver captured both the sender's sent-transaction notification and the recipient's incoming-transaction notification. Verified Bitcoin-Qt-regtest, +1.25000000 BTC, recipient wallet name, Unicode label and 10000 ms timeout. GUI exit 0. The first harness run delivered the payload but used an invalid GVariant reply signature. The rerun used (u) in a fresh directory with no receiver errors. Visible desktop popup presentation remains untested.
+
+### Presentation of a wallet transaction notification on X11
+
+Repeated the pinned GUI regtest transfer above using Dunst 1.12.2 as the Freedesktop notification server on a private 1024 × 768 Xvfb display. The application used its offscreen QPA plugin. Dunst used X11. Configured Dunst to omit the sender's mining and outgoing popups so the recipient message could be inspected directly.
+
+```sh
+xvfb-run -a -s '-screen 0 1024x768x24 -nolisten tcp' dbus-run-session -- bash run.sh
+# run.sh starts dunst -config "$t/dunstrc", waits for org.freedesktop.Notifications,
+# then runs the transfer driver. After the incoming transaction:
+xwininfo -root -tree
+xwininfo -id "$popup_id"
+import -window root screen.png
+convert screen.png -trim +repage -colorspace Gray -threshold 70% -negate -bordercolor white -border 12 cleaned.png
+tesseract cleaned.png stdout --psm 6
+```
+
+PASS. The X server reported a viewable 686 × 192 Dunst window at (21, 21). OCR on the captured display matched the incoming transaction title, +1.25000000 BTC and the recipient wallet. The first raw-image OCR attempt returned no text. Visual inspection of that capture confirmed the Unicode label 跨平台通知. A fresh rerun with contrast normalization passed the automated title, amount and wallet checks and the GUI exited 0. English OCR was not used to validate Chinese glyphs. This covers Linux X11 notification presentation on a virtual display. Physical desktop, Wayland, Windows and macOS notification presentation remain separate checks.
