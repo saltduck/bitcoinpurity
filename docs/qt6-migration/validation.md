@@ -557,3 +557,15 @@ There were 222 candidate findings versus 220 baseline findings. Both additions a
 PASS at 7fc1631673 in a clean disposable Linux clone. Used the repository's compiled Rust lint runner, Python 3.10.14 with all seven Python packages pinned by ci/lint/04_install.sh, ShellCheck 0.8.0 and mlc 0.19.0. Ran `CIRRUS_PR='' COMMIT_RANGE=9669f2786d..HEAD LINT_RUNNER_PATH="$runner_dir" bash ci/lint/06_script.sh` with those executables on PATH. Exit 0 across all 14 default runner groups. The log confirmed the migration commit range, successful subtree checks and successful mypy analysis of 355 files. The spelling and Python dead-code wrappers emitted advisory output, as recorded above.
 
 The test used the migration baseline and branch tip directly. The hosted PR workflow constructs a merge commit and uses its first-parent range inside Docker. No merge was created, no branch was pushed and no hosted job was run for this check. Buildkite build 341 remains historical evidence for a different head.
+
+### Pinned Qt GUI under AddressSanitizer and UndefinedBehaviorSanitizer
+
+Linux x86_64, clean git archive of 0f3b634ae7, Clang 19 Debug, prebuilt shared Qt 6.8.4, both SQLite and Berkeley DB 4.8, GUI tests and QR enabled. DATUM, SV2, camera and D-Bus disabled. With the previously staged dependencies and pinned Qt plugin/library paths, ran:
+
+```sh
+cmake -S "$w/src" -B "$w/build" -G Ninja -DQt6_DIR="$b/lib/cmake/Qt6" -DQt6LinguistTools_DIR="$b/qttools/lib/cmake/Qt6LinguistTools" -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DBUILD_GUI_TESTS=ON -DWITH_DBUS=OFF -DWITH_QRSCAN_CAMERA=OFF -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DWITH_BDB=ON -DBerkeleyDB_INCLUDE_DIR="$d/bdb48/include" -DBerkeleyDB_LIBRARY_RELEASE="$d/bdb48/lib/libdb_cxx-4.8.a" -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS_DEBUG=-O0 -gline-tables-only' '-DCMAKE_C_FLAGS_DEBUG=-O0 -gline-tables-only' -DSANITIZERS=address,undefined
+cmake --build "$w/build" --target test_bitcoin-qt -j6
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 QT_QPA_PLATFORM=minimal PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$w/build" -R '^test_bitcoin-qt$' --no-tests=error -V
+```
+
+PASS in 5.44 s using the repository LSan suppression file. Repeated with LSAN_OPTIONS unset and fresh XDG directories: PASS in 5.91 s. Seven Qt Test suites reported 51 passes including setup/cleanup, zero failures and zero skips. The QR image and live signed-manifest checks passed. No ASan, LSan or UBSan diagnostics. Confirmed __asan_init and __ubsan_handle_type_mismatch_v1 in the GUI test executable with nm. Instrumentation covers the application build; Qt itself was prebuilt. The Clang 21 CI matrix with additional integer and float-divide checks, USDT and its functional tests remains outstanding.

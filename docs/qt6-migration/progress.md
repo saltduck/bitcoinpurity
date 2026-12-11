@@ -144,3 +144,5 @@ Verified the Python portion of lint with CI's pinned tools in a clean checkout. 
 Reviewed both added diagnostics from the pinned CI spelling checker against the migration baseline. They identify a consensus algorithm name and an intentional truncated-download fixture. Recorded the comparison in validation.md. The advisory results required no code changes; the complete hosted lint job remains pending.
 
 The full local ci/lint/06_script.sh entry point passed in a clean clone on the migration commit range with all pinned lint tools present. Advisory spelling and dead-code output is tracked separately. Recorded scope and invocation in validation.md. The hosted PR merge-commit job still requires a run on the revised branch.
+
+The pinned Linux Qt 6.8.4 GUI suite passed under Clang 19 ASan and UBSan with leak detection enabled. A second run passed with no leak suppressions. Updated validation.md with configuration, runtime verification and the distinction from the outstanding full CI sanitizer matrix.
