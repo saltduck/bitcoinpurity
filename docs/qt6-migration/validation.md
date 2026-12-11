@@ -792,3 +792,20 @@ PASS for both architectures. The two ZIPs for each target were byte-identical. I
 Ran `CIRRUS_PR='' COMMIT_RANGE=9669f2786d..HEAD LINT_RUNNER_PATH="$runner_dir" bash ci/lint/06_script.sh` in a new clean Linux clone of f874a2f40d, using the pinned Python lint environment, ShellCheck 0.8.0, mlc 0.19.0 and Rust runner from the previous full run. PASS, exit 0. The recorded commit range includes both archive changes. Compared the 225 advisory spelling/dead-code lines as a multiset after removing line numbers; they matched the prior full run at 7fc1631673.
 
 Also ran pinned Ruff and mypy directly on .github/scripts/package-windows-zip.py; both passed. An additional direct Ruff check of contrib/macdeploy/macdeployqtplus reported E401 on the multi-import at line 19. The same check against that file from 9669f2786d reported the same finding at line 19. Hosted PR CI on this revision remains NOT RUN.
+
+### Native-platform Qt source companions from fresh upstream fetches
+
+On Linux at 598785efa2, ran the complete MSVC source packaging script twice against separate empty download directories. For macOS, ran the source-fetch and source-archive portion of the actual build helper twice with separate RUNNER_TEMP roots. All four runs fetched the tagged modules from the upstream Git repositories.
+
+```sh
+sed '/^build_module() (/,$d' .github/scripts/build-macos-qt.sh > "$w/mac-sources.sh"
+for pass in 1 2; do
+  cmake -DDOWNLOADS="$w/msvc$pass" -DOUTPUT="$w/win$pass.tar" -P .github/scripts/package-msvc-qt.cmake
+  mkdir "$w/mac$pass"
+  RUNNER_TEMP="$w/mac$pass" bash "$w/mac-sources.sh" "$w/unused" "$w/mac$pass.tar"
+done
+cmp "$w/win1.tar" "$w/win2.tar"
+cmp "$w/mac1.tar" "$w/mac2.tar"
+```
+
+PASS. MSVC source tar SHA-256 f917395f2ec565021b275b556a1d2fd86d814e4a5bac8ae2ed06d544fe2394e0 (qt5 top-level build files, qtbase, qttools, qttranslations). macOS source tar SHA-256 4f906e5d9fd0051cb5b2d2edeecfde2d683983e7123519b82650c2261d8bde25 (qtbase, qttools, qttranslations, qtshadertools, qtmultimedia). Verified exact member lists, including the macOS writer's ./ prefix. Each inner git archive's get-tar-commit-id matched the corresponding pinned revision. Each module's top-level CMakeLists.txt and the QtBase patch target files matched git show of that revision. Ran git apply --check on the extracted targets for the shared QSettings patch, the MSVC CMake layout patch and the macOS qyield patch (-p2). All passed. These archives contain upstream sources; the project supplies the patches separately. This covers same-host source packaging. Native binaries and independent release builds remain separate acceptance items.
