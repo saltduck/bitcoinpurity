@@ -296,3 +296,16 @@ PASS for BTC, mBTC, uBTC and SAT on the pinned Linux builds. Compiled separate t
 PASS for SQLite and BDB. Built two temporary test executables by compiling each revision's recentrequeststablemodel.cpp with an observation/test hook at the end of its constructor, using its compile_commands.json entry, and linking that object with the original GUI link dependencies. The hook invoked the existing addNewRequest(SendCoinsRecipient) and model data accessors. The storage, deserialization and table-model implementations were unchanged. Ran `bash "$p/run.sh" sqlite` and `bash "$p/run.sh" bdb` against fresh synthetic wallets in separate regtest directories with peer networking disabled.
 
 For each format the 5.15.19 GUI created a wallet and generated its receiving address. On a subsequent load the model was empty and stored the first request. On upgrade the 6.8.4 model loaded that request and added another. On downgrade the 5.15.19 model loaded both. Checked row counts, IDs 1 and 2, address, valid dates, Unicode labels and messages, exact amounts 1234567 and 2469134 satoshis from the amount role, and nonempty formatted amounts. Verified the loaded Qt libraries and offscreen plugin on each launch; all eight processes exited 0. This covers the model used by the receive dialog. Mouse interaction and visual layout were not exercised.
+
+### Pinned Qt 6.8.4 Linux GUI regression suite
+
+PASS on the migration application export with f89833a574 GUI changes, Clang 19 Debug, SQLite and BDB enabled, and DBus, camera, DATUM and SV2 disabled. Built Qt Test and the minimal platform plugin in the existing patched QtBase build, then configured and built the GUI tests:
+
+```sh
+cmake --build "$b" --target Test QMinimalIntegrationPlugin -j4
+cmake -S "$d/src" -B "$b/app" -DBUILD_TESTS=ON -DBUILD_GUI_TESTS=ON -DQt6Test_DIR="$b/lib/cmake/Qt6Test"
+cmake --build "$b/app" --target test_bitcoin-qt -j4
+PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$b/app" -R '^test_bitcoin-qt$' --no-tests=error -V
+```
+
+Used fresh temporary XDG configuration, data, runtime and cache directories, QT_QPA_PLATFORM=minimal, QT_PLUGIN_PATH pointing to the pinned plugins, and LD_LIBRARY_PATH beginning with the pinned library directory. Verified with ldd that Core, Gui, Widgets, Network and Test resolved to that build. The single CTest entry passed in 2.28 seconds. Qt Test reported 51 passes across seven suites (including setup and cleanup), zero failures and zero skips. The log includes PASS for OptionTests::legacyIniEncoding, AppTests::tlsBackend, URITests::socks5Proxy and wizardProxySettings, and IntroTests::officialPackageHttps with the live signed-manifest check enabled. The CTest filter selected only the GUI executable.
