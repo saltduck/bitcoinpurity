@@ -596,3 +596,20 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0 UBSAN_OPTION
 ```
 
 Baseline build PASS. Baseline wallet_tests FAIL in 37.53 s (CTest exit 8). Both baseline and candidate reported four direct leaks of 160 bytes through __lock_open and BerkeleyDatabase::Verify. The same four call sites in wallet_tests.cpp appeared in both runs: LoadReceiveRequests at lines 499 and 511, CreateWallet at lines 893 and 932. This leak predates the Qt migration. The candidate's complete sanitizer suite remains recorded as failed.
+
+### Pinned Qt 6.8.4 high-DPI rendering on Linux
+
+Used the shared Qt 6.8.4 Linux GUI build and its platform plugins. Compiled a temporary probe using the bitcoin-qt Ninja compile and link inputs. The probe rendered QRImageWidget at its sizeHint, showed the widget, processed events and captured QWidget::grab(). For each run it required the captured device pixel ratio to equal QT_SCALE_FACTOR, the physical dimensions to equal the scaled logical size, and DecodeQRCode on the captured pixels to recover the exact original URI.
+
+```sh
+for platform in offscreen minimal; do
+  for scale in 1 1.25 1.5 2; do
+    QT_QPA_PLATFORM="$platform" QT_SCALE_FACTOR="$scale" "$w/probe"
+  done
+done
+for scale in 1.25 2; do
+  XDG_CONFIG_HOME="$w/settings-$scale" XDG_DATA_HOME="$w/data-$scale" QT_QPA_PLATFORM=offscreen QT_SCALE_FACTOR="$scale" PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$b/app" -R '^test_bitcoin-qt$' --no-tests=error -V
+done
+```
+
+PASS for all eight probe runs. The logical size stayed 300 × 300. The capture widths and heights were 300, 375, 450 and 600 physical pixels at the four scales. Both GUI CTest runs passed (2.50 s and 2.38 s), with zero skipped Qt Test cases. Moving a window between physical displays with different scaling remains unverified.
