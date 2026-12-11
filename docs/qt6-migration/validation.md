@@ -248,3 +248,33 @@ Each wallet mined at a different starting height on its run's chain. The latter 
 ### Recovery of the missed legacy wallet transactions
 
 PASS on baseline bitcoind and the migrated Qt 6.8.2 GUI with Berkeley DB 4.8.30. Ran `python3 "$w/check.py" bitcoind` and `QT_QPA_PLATFORM=offscreen python3 "$w/check.py" bitcoin-qt` with separate fresh regtest data directories and peer networking disabled. Each run created an encrypted legacy wallet and mined 105 blocks to its legacy address. getwalletinfo showed height 105, zero transactions and zero mature balance before and after unloadwallet/loadwallet. An initial baseline rescanblockchain attempt while locked returned RPC -13. In the passing runs, walletpassphrase with the synthetic passphrase and a 60-second timeout followed by rescanblockchain 0 105 returned start_height=0 and stop_height=105. Checked gettransaction for each block's coinbase txid against the wallet and confirmed all 105 had positive confirmations. Both wallets still reported 105 transactions and 250 mature regtest coins after a second unload/load. Both processes exited 0. This used complete local block data.
+
+### Fixed-version Linux GUI runtime builds for wallet compatibility
+
+The existing 5.15.19 and 6.8.4 exact-version probes linked QtCore only. Started fresh, separate QtBase GUI builds using the verified source trees. The 6.8.4 source includes the migration's opt-in QSettings compatibility patch. Both configure stages completed. These shared builds target the offscreen GUI wallet tests. The QtTools source archives for 5.15.19 and 6.8.4 passed the corresponding Depends SHA-256 checks (2694af886130d63b8a42bcd138f4035fd8108273ebd16781f87300da352f1aa6 and c6030ea66d7be1ca7e3b40578beb35b0f4ff4014277d8e051d3219759f6ab399).
+
+```sh
+# From a new build directory b5
+"$d/qtbase-everywhere-src-5.15.19/configure" -opensource -confirm-license -prefix "$b5/install" -release -nomake examples -nomake tests -no-opengl -no-icu -no-glib -no-dbus -no-xcb -no-pch -openssl-runtime
+make -j4 sub-src
+
+cmake -S "$d/qtbase-everywhere-src-6.8.4" -B "$b6" -G Ninja -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_INSTALL_PREFIX="$b6/install" -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O1 -DNDEBUG' -DQT_BUILD_EXAMPLES=OFF -DQT_BUILD_TESTS=OFF -DFEATURE_gui=ON -DFEATURE_widgets=ON -DFEATURE_xcb=OFF -DFEATURE_opengl=OFF -DFEATURE_dbus=OFF -DFEATURE_vulkan=OFF
+cmake --build "$b6" --target Widgets Network QOffscreenIntegrationPlugin -j2
+```
+
+Both QtBase builds completed. Installed Qt 5 with `make -C "$b5" -j4 install`. Built the 5.15.19 QtTools lrelease, lupdate and lconvert subdirectories directly after the makefile generator tried to configure optional QtTools tests without TestLib. These tests were not run. The 6.8.4 QtTools configure initially stopped at optional LLVM discovery and then XKB discovery. Disabled the optional WrapLibClang lookup for Linguist and used the same XKB development prefix as the QtBase build. Built `cmake --build "$b6/qttools" --target lrelease -j1`; both lrelease binaries reported their expected version. Also built the Qt 6 QTlsBackendOpenSSLPlugin target.
+
+The pinned application builds used these commands with the staged dependency prefixes. For Qt 5 the initial build-tree package lookup failed. The installed Qt 5 prefix resolved it. For Qt 6 generation initially waited on uic, then succeeded once that tool linked.
+
+```sh
+cmake -S "$t/src" -B "$t/build" -U 'Qt5*_DIR' -DBUILD_GUI=ON -DWITH_QT_VERSION=5 -DQt5_DIR="$b5/install/lib/cmake/Qt5" -DWITH_DBUS=OFF
+cmake --build "$t/build" --target bitcoin-qt -j3
+cmake -S "$d/src" -B "$b6/app" -G Ninja -DQt6_DIR="$b6/lib/cmake/Qt6" -DQt6LinguistTools_DIR="$b6/qttools/lib/cmake/Qt6LinguistTools" -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DWITH_DBUS=OFF -DWITH_QRSCAN_CAMERA=OFF -DBUILD_TESTS=OFF -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DWITH_BDB=ON -DBerkeleyDB_INCLUDE_DIR="$d/bdb48/include" -DBerkeleyDB_LIBRARY_RELEASE="$d/bdb48/lib/libdb_cxx-4.8.a" -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0'
+cmake --build "$b6/app" --target bitcoin-qt -j5
+```
+
+**PASS for both encrypted wallet formats on Linux x86_64.** Ran `bash "$d/run-pinned-format.sh" sqlite` and `bash "$d/run-pinned-format.sh" bdb` in separate temporary regtest directories with peer networking disabled. Each ran the three-stage encrypted wallet RPC sequence described above, this time using bitcoin-qt for all three launches. Before any wallet operations, the driver checked /proc/PID/maps for the expected QtCore, Gui, Widgets and Network shared objects with full version suffixes and the matching offscreen platform plugin. The Qt 5 application was built from 9669f2786d; the Qt 6 application used the migration export with the f89833a574 GUI changes. Executable SHA-256 values were ddba029b948d2673ee96dd94cbca770a10b0939a3802d68a74e62a1e768ebc52 and dac0be5c6fda0a19482280230c7816036fc0ff1fc257bf6e6740818473b33139 respectively.
+
+Both 5.15.19 wallets generated funded PSBTs. The encrypted BDB setup reopened the wallet before funding. The 6.8.4 GUI signed, broadcast and confirmed each transaction, changed the label and passphrase, and backed up each wallet. After downgrade the 5.15.19 GUI opened each original wallet and restored each backup under another Unicode name. Original and restored wallets retained balances, confirmed history and labels, rejected the old passphrase, accepted the new one, and signed fresh PSBTs. All six application launches stopped via RPC and exited 0 without requiring a reindex, resynchronization or wallet database migration. This exercises real GUI processes through RPC, with no manual interaction, using local shared builds. Published-release-to-release verification remains NOT RUN here.
+
+**PASS for widget state across the exact versions.** Compiled settings-probe/probe.cpp against the new Qt Widgets headers and libraries. Ran `probe5 init`, `probe6 read-rewrite`, then `probe5 read-rewrite` on the same 状态/ui.ini file, with each version's offscreen plugin and the migration INI compatibility switch enabled for Qt 6. The widget remained 120 × 100; header section 2 remained first, section 1 remained 83 pixels wide, and section 3 remained hidden. All three invocations exited 0.
