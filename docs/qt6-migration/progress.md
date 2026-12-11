@@ -204,3 +204,15 @@ Build 343 reached blockview.cpp compilation. The pinned QtGui header encountered
 Build 343 macOS SV2 reached the Qt tests. The SOCKS5 refusal returned UnknownNetworkError. Updated the test to accept this observed macOS mapping and reserve the direct listener before releasing the proxy port. Authentication, proxy-side destination lookup and fail-closed checks remain active. The pinned Linux GUI test passed; rerun native macOS SV2.
 
 Build 343 Win64 dynamic stopped before CMake while MSYS2 synchronized package signatures. Both Windows Qt setup paths now use .github/scripts/install-msys2-svg-tools.sh to reuse working renderers and retry a failed pacman invocation up to three times. Native rerun pending.
+
+Build 344 Win64 cross failed linking bitcoin-qt.exe. Added bcrypt to the MinGW CURL::libcurl link interface in src/datum/CMakeLists.txt to order the import library after static curl. A focused MinGW link reproduced the failure and linked with the fix. Full cross deploy rerun pending.
+
+Build 344 macOS cross failed on QtGui qevent.h shadow warnings after the framework precedence change. Restricted -F to native Qt 6 framework builds in src/qt/CMakeLists.txt and marked the Qt module include prefixes as system headers there. Cross builds retain CMake's -iframework. Rerun macOS cross and native CI.
+
+Build 344 GitHub checks reported failures for lint, macOS native GUI, ARM64 Depends, ASan and fuzz. Fixed locally reproduced executable mode and locale violations in the MSYS2 and Darwin bundle scripts. Obtain the first diagnostics for the remaining jobs and rerun lint.
+
+Build 344 integer sanitizer reported the Qt array alignment mask conversion. Scoped a UBSan sign-change exception to the distribution Qt 6 qarraydata.h header and verified a separate signed conversion still fails. Await full sanitizer rerun, fuzz target failure context, ARM64 failing test name and native macOS error text.
+
+Build 344 follow-up. The two-state custom change checkbox now uses toggled(bool) with a single slot signature across Qt versions. Signet tests accept the exact 9 GB startup advisory for the node's blocks directory when otherwise expecting empty stderr. Preparation still requires unpruned history. Local GUI and miner checks passed. Rerun native macOS and Linux ARM64 and identify the failing fuzz target before changing expiry handling.
+
+Build 344 reached the job deadline with 216 of 217 fuzz targets reporting a return. Schedule wallet_create_transaction first during replay and log worker start, elapsed time and exit status at DEBUG level. Confirm completion on Buildkite before treating the timeout as resolved.

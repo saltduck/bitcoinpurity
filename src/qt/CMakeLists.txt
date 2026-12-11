@@ -4,13 +4,17 @@
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   enable_language(OBJCXX)
-  if(WITH_QT_VERSION STREQUAL "6")
+  if(WITH_QT_VERSION STREQUAL "6" AND NOT CMAKE_CROSSCOMPILING)
     get_target_property(qt_core_framework Qt6::Core FRAMEWORK)
     if(qt_core_framework)
       # Clang searches ordinary -isystem directories before -iframework.
       # Prefer the selected frameworks over Qt headers in a Homebrew include directory.
       set(CMAKE_CXX_SYSTEM_FRAMEWORK_SEARCH_FLAG "-F")
       set(CMAKE_OBJCXX_SYSTEM_FRAMEWORK_SEARCH_FLAG "-F")
+      # Keep Qt module headers system headers when using -F with Clang.
+      foreach(module IN ITEMS Core Gui Widgets Network Multimedia Test DBus)
+        add_compile_options("$<$<COMPILE_LANGUAGE:CXX,OBJCXX>:--system-header-prefix=Qt${module}/>")
+      endforeach()
     endif()
   endif()
   set(CMAKE_OBJCXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
