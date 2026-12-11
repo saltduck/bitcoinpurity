@@ -390,3 +390,12 @@ for size in 12 32; do
 done
 python3 "$b/app/test/functional/test_runner.py" -j1 feature_datum.py --tmpdirprefix="$w" --resultsfile="$w/both-datum.csv"
 ```
+
+Full CTest, same Linux x86_64 Qt 6.8.4 Debug configuration with both DATUM and SV2 enabled, SQLite and BDB enabled, camera disabled. Used the pinned Qt libraries and minimal platform plugin, a fresh set of XDG directories and the staged DATUM runtime libraries. Ran:
+
+```sh
+cmake --build "$b/app" -j4
+PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$b/app" -j4 --no-tests=error --output-on-failure --output-junit "$w/results.xml"
+```
+
+Both commands exited 0. The JUnit report recorded 155 tests with status run, zero failures, zero skipped and zero disabled. Wall time was 84.17 s. The registered tests included datum_c_tests and test_bitcoin-qt. The three SV2 Python functional cases are recorded separately above.
