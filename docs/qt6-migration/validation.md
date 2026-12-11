@@ -364,3 +364,29 @@ python3 "$b/app/test/functional/test_runner.py" -j1 feature_datum.py --tmpdirpre
 ```
 
 The prior pinned GUI CTest harness selected test_bitcoin-qt, verified the Qt libraries and enabled the live signed manifest check. PASS in 2.18 s. Eight mining-page test methods passed, covering fractional share work, hashrate calculations, windows and resets, visibility/history, axis units, network hashrate and estimated chance, best-share formatting and share/block labels. The SV2 settings and credential-masking method explicitly SKIPPED because SV2 was disabled. The separate DATUM regtest functional test passed in 50 s. These results apply to DATUM-enabled, SV2-disabled binaries.
+
+### Linux Qt 6.8.4 with both embedded mining backends
+
+Used the preceding Clang 19 Debug GUI build, SQLite, Berkeley DB and DATUM dependency prefix. Installed rustc, cargo and rust-std 1.96.0 for x86_64-unknown-linux-gnu under a temporary prefix after checking all three archives against depends/packages/native_rust.mk. Verified the pinned Stratum archive and all 115 registry crates against depends/packages/sv2_crates.mk, then staged the directory source under w. Added the pinned toolchain bin directory to PATH. Ran:
+
+```sh
+cmake -S "$d/src" -B "$b/app" -DBUILD_SV2=ON -DBUILD_DATUM=ON -DSV2_VENDOR_DIR="$w" -DSV2_CARGO="$w/toolchain/bin/cargo" -DSV2_RUSTC="$w/toolchain/bin/rustc"
+cmake --build "$b/app" --target test_bitcoin-qt bitcoind -j4
+bash "$b/run-pinned-gui-ctest.sh"
+cp -R "$d/src/src/sv2" "$w/pool-src"
+(cd "$w/pool-src" && CARGO_HOME="$b/app/src/sv2/cargo-home" CARGO_TARGET_DIR="$w/pool-build" cargo build --offline --release --features test-pool --bin purity-sv2-test-pool)
+cmake "-DEXPECTED=$d/src/src/sv2/Cargo.lock" "-DACTUAL=$w/pool-src/Cargo.lock" -P "$d/src/src/sv2/check-vendored-lock.cmake"
+export SV2_TEST_POOL="$w/pool-build/release/purity-sv2-test-pool"
+python3 "$b/app/test/functional/test_runner.py" -j1 feature_sv2.py --tmpdirprefix="$w" --resultsfile="$w/offline-results.csv"
+```
+
+The standard sv2_test_pool target attempted an online Git fetch into a read-only Cargo home. It failed before compiling the fixture. The isolated offline fixture above passed the repository lock comparison and supplied the functional test. The Qt CTest passed in 2.27 s with all nine mining-page methods passing, including sv2SettingsValidateAndMaskCredentials. The default SV2 loopback functional test passed in 101 s.
+
+The two Unix CI extranonce variants and DATUM also passed with both backends compiled. Each SV2 variant used an independent regtest directory and port seed. DATUM completed in 50 s.
+
+```sh
+for size in 12 32; do
+  python3 "$d/src/test/functional/feature_sv2.py" --configfile="$b/app/test/config.ini" --cachedir="$w/cache-$size" --tmpdir="$w/sv2-$size" --portseed="$((730+size))" --extranonce-size="$size" --coinbase-tags
+done
+python3 "$b/app/test/functional/test_runner.py" -j1 feature_datum.py --tmpdirprefix="$w" --resultsfile="$w/both-datum.csv"
+```
