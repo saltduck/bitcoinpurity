@@ -549,7 +549,14 @@ if config.zip is not None:
         os.unlink(zip_path)
     # zip -y preserves framework Current symlinks. shutil.make_archive follows
     # them and writes empty directories, which makes the unzipped .app invalid.
-    subprocess.check_call(["zip", "-r", "-y", "-X", zip_path, zip_base], cwd="dist")
+    # Supply the members explicitly: recursive zip uses filesystem order.
+    bundle = Path("dist") / zip_base
+    members = [bundle, *sorted(bundle.rglob("*"))]
+    # Keep argv bounded even when the bundle contains many translations.
+    for start in range(0, len(members), 64):
+        names = [path.relative_to("dist") for path in members[start:start + 64]]
+        subprocess.run(["zip", "-y", "-X", zip_path, *names], cwd="dist",
+                       env={**os.environ, "TZ": "UTC"}, check=True)
 
 # ------------------------------------------------
 

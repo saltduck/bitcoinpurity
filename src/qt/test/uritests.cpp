@@ -14,6 +14,7 @@
 #endif
 #include <common/args.h>
 #include <test/util/setup_common.h>
+#include <util/string.h>
 #include <fstream>
 #include <QBuffer>
 #include <QFile>
@@ -197,7 +198,7 @@ void URITests::socks5Proxy()
     QTcpServer proxy;
     QVERIFY2(proxy.listen(QHostAddress::LocalHost), qPrintable(proxy.errorString()));
     ArgsManager args;
-    args.ForceSetArg("-proxy", "127.0.0.1:" + std::to_string(proxy.serverPort()));
+    args.ForceSetArg("-proxy", "127.0.0.1:" + util::ToString(proxy.serverPort()));
     QNetworkAccessManager manager;
     QVERIFY(ConfigureOfficialNetwork(manager, args));
     const auto user = manager.proxy().user().toUtf8();

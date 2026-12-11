@@ -4,6 +4,7 @@
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+export LC_ALL=C
 set -euo pipefail
 
 qt_prefix=$1
@@ -45,6 +46,8 @@ build_module() (
     cmake --install .
 )
 
+git -C "$qt_build_root/qtbase" apply -p2 "$PWD/depends/patches/qt/fix-macos26-qyield.patch"
+git -C "$qt_build_root/qtbase" apply "$PWD/depends/vcpkg-ports/purity-qt6/qt5-compatible-ini.diff"
 build_module qtbase "$qt_build_root/qtbase/configure" \
     -prefix "$qt_prefix" -release -opensource -confirm-license \
     -nomake examples -nomake tests -no-dbus -no-openssl -no-feature-brotli -securetransport

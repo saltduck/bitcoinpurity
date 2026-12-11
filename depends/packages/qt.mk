@@ -1,6 +1,8 @@
 package=qt
 include packages/qt_details.mk
-$(package)_recipe_files := packages/qt_details.mk
+# The vcpkg overlay carries the shared Qt Base patch so its ABI hash covers it too.
+$(package)_ini_patch := vcpkg-ports/purity-qt6/qt5-compatible-ini.diff
+$(package)_recipe_files := packages/qt_details.mk $($(package)_ini_patch)
 $(package)_version=$(qt_details_version)
 $(package)_download_path=$(qt_details_download_path)
 $(package)_file_name=$(qt_details_qtbase_file_name)
@@ -303,6 +305,7 @@ endef
 endif
 
 define $(package)_preprocess_cmds
+  patch -d qtbase -p1 -i "$(BASEDIR)/$($(package)_ini_patch)" && \
   patch -p1 -i $($(package)_patch_dir)/cocoa_compat.patch && \
   patch -p1 -i $($(package)_patch_dir)/dont_hardcode_pwd.patch && \
   patch -p1 -i $($(package)_patch_dir)/qtbase_avoid_qmain.patch && \

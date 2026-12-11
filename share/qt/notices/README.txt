@@ -8,10 +8,26 @@ The other notices in this directory cover third-party code bundled with
 Qt Base, including double-conversion, HarfBuzz, libpng, PCRE2 (including
 SLJIT) and zlib. Each notice retains the upstream copyright and terms.
 
+When Qt's JPEG image plugin uses bundled libjpeg-turbo, the following
+acknowledgment applies: This software is based in part on the work of the
+Independent JPEG Group. The license terms and copyrights are included in
+libjpeg-turbo.txt, libjpeg-ijg.txt and libjpeg-copyright.txt.
+
 Qt Core also includes TinyCBOR (Copyright (C) 2015-2021 Intel Corporation)
 and Robert Penner's easing equations. Qt Gui includes the smooth scaling
 algorithm derived from Imlib2 and X11 region code. See tinycbor.txt,
 easing.txt, image-scaling.txt and x-region.txt for their license terms.
+
+On Unix, Qt Core can use forkfd to monitor child processes. Qt Gui builds
+with Markdown reading enabled can include the MD4C parser. Their MIT
+copyright and license notices are in forkfd.txt and md4c.txt.
+
+Qt Network can use Chromium's lookup code from libpsl and an embedded
+copy of the Mozilla Public Suffix List. See libpsl.txt for the BSD terms
+and public-suffix-list.txt for the Mozilla Public License 2.0. The list
+was originally provided by Jo Hermans and is maintained by the Public
+Suffix List project. The corresponding code and data are included under
+src/3rdparty/libpsl in the matching Qt Base sources.
 
 Portions of this software are copyright (C) 2000-2016 The FreeType Project
 (www.freetype.org). All rights reserved. Qt Gui uses the FreeType gray
@@ -42,7 +58,8 @@ trademark of the Linux Foundation.
 For GitHub Linux release builds, bitcoin-purity-<version>-linux-qt-sources.tar
 contains the pinned Qt inputs for x86_64 and ARM64. Verify it against the
 release SHA256SUMS, then extract it into depends/sources in the matching
-Bitcoin Purity source tree. The Qt patches and build options are in that tree.
+Bitcoin Purity source tree. Its Qt recipe lists the build options and patches,
+including the shared INI compatibility patch in depends/vcpkg-ports/purity-qt6.
 
 To rebuild a GitHub Linux GUI with a modified Qt, add the target Qt patch
 to the Depends recipe as described in steps 1 and 2 below. Use the native
@@ -138,9 +155,8 @@ top-level build files at the commits listed in qt-sources.cmake.
 
 To change Qt Base, place your patch beside portfile.cmake. Use paths
 relative to the Qt Base repository (for example, src/corelib/...), and
-append its filename after share-cmake-config.diff in the existing
-fetch_qt_module(qtbase ...) call in qt-sources.cmake. Keep the pinned revision and existing
-patch. From the project root in a VS 2022 x64 developer shell, choose
+append its filename to the patch list in the fetch_qt_module(qtbase ...) call
+in qt-sources.cmake. Keep the pinned revision and existing patches. From the project root in a VS 2022 x64 developer shell, choose
 fresh, short, writable build paths. For example:
 
     cmake --preset vs2022-static -B b-relink -DVCPKG_INSTALL_OPTIONS="--x-buildtrees-root=C:\qt-bld"

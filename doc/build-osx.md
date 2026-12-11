@@ -51,6 +51,10 @@ To install, run the following from your terminal:
 brew install cmake boost pkgconf libevent curl jansson libsodium
 ```
 
+The default build includes embedded Stratum V2 mining and requires Cargo and Rust 1.96.0.
+With rustup, run `rustup toolchain install 1.96.0 --profile minimal`. To build without
+embedded Stratum V2, pass `-DBUILD_SV2=OFF` to CMake.
+
 zlib is required to extract official data packages. CMake uses the copy in the
 macOS SDK; Homebrew's `zlib` formula is keg-only and is not needed.
 
@@ -133,7 +137,7 @@ To compile UPnP port-mapping support, pass `-DWITH_MINIUPNPC=ON` when
 configuring CMake, for example:
 
 ``` bash
-cmake -B build -DBUILD_GUI=ON -DWITH_MINIUPNPC=ON
+cmake -B build -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DWITH_MINIUPNPC=ON
 ```
 
 ---
@@ -199,7 +203,7 @@ This enables the GUI.
 If `sqlite` or `qt` are not installed, this will throw an error.
 
 ``` bash
-cmake -B build -DBUILD_GUI=ON
+cmake -B build -DBUILD_GUI=ON -DWITH_QT_VERSION=6
 ```
 
 ##### No Wallet or GUI
