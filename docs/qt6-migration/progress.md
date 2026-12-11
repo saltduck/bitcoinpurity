@@ -72,3 +72,5 @@ Reproduced the INI downgrade failure with the exact Qt 5.15.19 and 6.8.4 librari
 Verified bidirectional payment URI frame compatibility between the baseline Qt 5.15.19 and migrated Qt 6.8.4 readers/writers using a Unicode label. Frame bytes matched and partial reads preserved position. Updated validation.md with the source revisions, commands and digest. Exact-version full GUI wallet and persistent-data round trips remain the next compatibility gate.
 
 Exact-version recent receive request payload check passed in both directions, including amount, date, Unicode strings and opaque binary content. The Qt 5 and Qt 6 records matched byte for byte. Documented commands and digest in validation.md. Loading and displaying those records from synthetic SQLite and BDB wallets remains open.
+
+The Qt 5 and Qt 6 receive-request records survived closing and reopening a synthetic SQLite wallet through CWallet. The opposite exact-version Qt reader decoded each recovered payload. Remaining coverage includes BDB, display in the GUI and opening whole wallets with both application revisions.
