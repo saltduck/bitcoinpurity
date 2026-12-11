@@ -527,3 +527,7 @@ for t in qt-translation github-actions include-guards files includes locale-depe
 ```
 
 Initial failures: lint-files flagged mode 0644 on the source tar writer with a Python shebang, lint-locale-dependence flagged std::to_string in the proxy test, and lint-shell-locale flagged the macOS Qt build helper's unset locale. All 15 selected checks passed after correction. Also ran bash -n on the macOS helper and rebuilt test_bitcoin-qt with the corrected URI tests. The pinned 6.8.4 GUI CTest passed in 2.21 s with the live manifest check enabled. The Buildkite Docker lint job and the full PR merge-commit lint suite remain unverified on this revision. The local findings do not establish the cause of build 341's lint failure.
+
+### Pinned ShellCheck for CI scripts
+
+Ran the repository's `python3 test/lint/lint-shell.py` with ShellCheck 0.8.0 from ci/lint/04_install.sh on de63d51958. It reported SC2155 in ci/test/00_setup_env_native_qt6_depends.sh: export masked the exit status of the uname command substitution. After separating assignment from export, the complete repository shell lint and `bash -n ci/test/00_setup_env_native_qt6_depends.sh` both exited 0. Sourced the corrected script under bash -eu with uname -m fixtures for x86_64 and aarch64; a child shell saw ci_native_qt6_depends_x86_64 and ci_native_qt6_depends_aarch64 respectively. A failing uname fixture returned 42 through the script under bash -e. The architecture fixtures check environment setup only. Native ARM64 compilation and the full hosted lint run remain pending.
