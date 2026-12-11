@@ -1,5 +1,15 @@
 # Qt 6 migration validation — recovery record
 
+## Cloud handoff · 2026-12-12 Melbourne
+
+| Check | Result | Scope |
+| --- | --- | --- |
+| Git branch and pull request head | PASS | Both refs returned `1e6d8f5e2a7fb49028b104da142f97b4b19e9dcf` before the documentation push. The seven original paths had zero differences against that commit. |
+| Buildkite API | PASS for reads | GET build 344 and all seven failed job logs succeeded. The token includes `retry_builds`, so least privilege is outstanding. No write requests made to Buildkite. |
+| Build 344 on `e727a955d026` | FAIL | [Per-job evidence and fixes](handoff.md#build-344-failures). Fuzzer ran 13:01:40–17:01:59 UTC on Dec 11. 216 return records for 217 selected targets. |
+| Build 345 on `1e6d8f5e2a7f` | RUNNING at snapshot | No final result recorded. Local probes below cover individual fixes only. |
+| Final release qualification on the handoff revision | NOT RUN | Repeat required platform, security, compatibility, licensing and independent Guix comparisons on a single candidate. |
+
 Partial reconstruction from the chat. Earlier matrix entries and evidence must be reconciled with the previous validation log before release sign-off.
 
 | Scope | Result | Evidence |
