@@ -772,3 +772,17 @@ cmp "$w/run1/"*.zip "$w/run2/"*.zip
 ```
 
 PASS. All staged file bytes survived Expand-Archive and both fixture ZIPs matched (SHA-256 33622e04b53d7d9149fe17061443aa51d3bc92181d2f3ff86d92838848d24b6a at source epoch from e19b7c2f29). This checks archive assembly for identical inputs with one Python/zlib toolchain. Native Windows build and independent binary comparison for the changed workflow remain NOT RUN.
+
+### Stable Darwin release archives for identical staged payloads
+
+The two native macOS release jobs previously used tar -czf on staged files with copy-time mtimes and deployed the app ZIP without setting SOURCE_DATE_EPOCH. Updated both jobs to install Homebrew gnu-tar, use the commit author timestamp, GNU tar's sorted names and normalized owner, group and modes, and gzip -n. The app deployment uses umask 022 and the same epoch. The native ZIP writer now supplies sorted paths to Info-ZIP in bounded argument lists and uses UTC. The -y and -X flags retain symlinks and omit extra metadata.
+
+On Linux used clang-19 -target arm64-apple-darwin and -target x86_64-apple-darwin to compile a fixture object for each architecture. For each target created two application bundles with 80 files added in opposite orders, all 28 notices and a Versions/Current symlink. Ran the actual deployment script with OBJDUMP=llvm-objdump-19, a fixed SOURCE_DATE_EPOCH and distinct TZ values:
+
+```sh
+python3 contrib/macdeploy/macdeployqtplus Input.app test -no-plugins -no-strip -zip -zip-app-name 'Bitcoin Purity'
+unzip -qq test.zip -d unpacked
+diff -r 'dist/Bitcoin Purity.app' 'unpacked/Bitcoin Purity.app'
+```
+
+PASS for both architectures. The two ZIPs for each target were byte-identical. Independently checked the executable bit and symlink target after extraction. Separate tar.gz fixtures with changed binary mtimes matched byte for byte under the revised tar pipeline. These were packaging fixtures containing Mach-O objects. Native codesigning, deployment with real frameworks and independent Darwin binaries for this revision remain NOT RUN.

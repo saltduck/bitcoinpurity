@@ -255,6 +255,7 @@ jobs:
           brew install --quiet python@3 || brew link --overwrite python@3
           brew install --quiet \
             coreutils \
+            gnu-tar \
             ninja \
             pkgconf \
             gnu-getopt \
@@ -310,6 +311,8 @@ jobs:
       - name: Verify deployment and build application archive
         run: |
           python3 contrib/macdeploy/test_macdeploy.py
+          umask 022
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%at)"
           cmake --build build --target deploy -j 3
           cp build/Bitcoin-Purity-*.zip .
 
@@ -332,10 +335,10 @@ jobs:
           mkdir -p "release/${PACKAGE}/share/qt-notices"
           cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          gtar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
@@ -398,6 +401,7 @@ jobs:
           brew install --quiet python@3 || brew link --overwrite python@3
           brew install --quiet \
             coreutils \
+            gnu-tar \
             ninja \
             pkgconf \
             gnu-getopt \
@@ -453,6 +457,8 @@ jobs:
       - name: Verify deployment and build application archive
         run: |
           python3 contrib/macdeploy/test_macdeploy.py
+          umask 022
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%at)"
           cmake --build build --target deploy -j 3
           cp build/Bitcoin-Purity-*.zip .
 
@@ -474,10 +480,10 @@ jobs:
           mkdir -p "release/${PACKAGE}/share/qt-notices"
           cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          gtar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
