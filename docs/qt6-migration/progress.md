@@ -158,3 +158,5 @@ Moved the same Qt 6.8.4 QR widget between 96- and 144-DPI virtual screens and ba
 Verified the Linux Freedesktop notification payload across a private D-Bus session with system Qt 6.8.2. The receiver matched the Unicode title/body, timeout and every icon byte. Recorded configuration and scope in validation.md. Visible desktop presentation and a pinned Qt 6.8.4 D-Bus-enabled run remain pending.
 
 Verified the application's notification component with pinned Qt 6.8.4 and runtime-loaded libdbus in a fresh build. The private session bus receiver matched the full notification and RGBA payload. Updated validation.md with the exact configuration and result. Native desktop presentation remains pending.
+
+Built the complete Qt 6.8.4 Linux GUI with D-Bus enabled and verified both sides of a regtest wallet transfer through an independent notification receiver. The incoming notification preserved the amount, wallet name and Chinese address label. The GUI stopped cleanly. Updated validation.md. Visible desktop popup presentation remains pending.

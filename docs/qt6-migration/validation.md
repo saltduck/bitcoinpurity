@@ -653,3 +653,18 @@ dbus-run-session -- bash -ec '"$w/probe-build/probe" receive > "$w/receiver.log"
 ```
 
 The first application configure attempt needed the uic target. After building it, generation succeeded with USE_DBUS defined. ldd resolved Core, Gui, Widgets and DBus from the isolated 6.8.4 build. PASS: the receiver printed `6.8.4 Notify 128x128 bytes=65536 verified=1`, matching all fields and RGBA bytes checked above. This exercises the application's notification component. The full GUI executable and a visible desktop popup were not tested in this configuration.
+
+### Transaction notifications from the complete pinned Linux GUI
+
+Built the full application from the clean 3be9322c93 archive in the preceding D-Bus-enabled configuration. The runtime used the offscreen platform, a fresh regtest data directory, private settings and a private session bus.
+
+```sh
+cmake --build "$w/qt" --target Network -j5
+cmake -S "$w/app-src" -B "$w/app" -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS_DEBUG=-O0 -g0' '-DCMAKE_C_FLAGS_DEBUG=-O0 -g0'
+cmake --build "$w/app" --target bitcoin-qt bitcoin-cli -j5
+dbus-run-session -- bash -ec '/usr/bin/python3 receiver.py >receiver.log 2>&1 & p=$!; trap "kill $p 2>/dev/null || true" EXIT; for i in {1..100}; do test -f ready && break; sleep .05; done; test -f ready; python3 transfer.py'
+```
+
+The temporary receiver owned org.freedesktop.Notifications, recorded Notify and returned a uint32 ID. The driver started bitcoin-qt with -regtest -server -networkactive=0 -listen=0 -lang=en -fallbackfee=0.0002. It checked RPC network state and /proc/PID/maps for the exact Qt 6.8.4 Core, Gui, Widgets, Network and DBus library paths. It created sender and recipient wallets, mined 101 regtest blocks to the sender, sent 1.25 BTC to a recipient address labeled 跨平台通知, mined one confirmation, checked the recipient wallet transaction amount and stopped the GUI through RPC.
+
+PASS in the clean rerun. The receiver captured both the sender's sent-transaction notification and the recipient's incoming-transaction notification. Verified Bitcoin-Qt-regtest, +1.25000000 BTC, recipient wallet name, Unicode label and 10000 ms timeout. GUI exit 0. The first harness run delivered the payload but used an invalid GVariant reply signature. The rerun used (u) in a fresh directory with no receiver errors. Visible desktop popup presentation remains untested.
