@@ -786,3 +786,9 @@ diff -r 'dist/Bitcoin Purity.app' 'unpacked/Bitcoin Purity.app'
 ```
 
 PASS for both architectures. The two ZIPs for each target were byte-identical. Independently checked the executable bit and symlink target after extraction. Separate tar.gz fixtures with changed binary mtimes matched byte for byte under the revised tar pipeline. These were packaging fixtures containing Mach-O objects. Native codesigning, deployment with real frameworks and independent Darwin binaries for this revision remain NOT RUN.
+
+### Full lint after Windows and Darwin archive changes
+
+Ran `CIRRUS_PR='' COMMIT_RANGE=9669f2786d..HEAD LINT_RUNNER_PATH="$runner_dir" bash ci/lint/06_script.sh` in a new clean Linux clone of f874a2f40d, using the pinned Python lint environment, ShellCheck 0.8.0, mlc 0.19.0 and Rust runner from the previous full run. PASS, exit 0. The recorded commit range includes both archive changes. Compared the 225 advisory spelling/dead-code lines as a multiset after removing line numbers; they matched the prior full run at 7fc1631673.
+
+Also ran pinned Ruff and mypy directly on .github/scripts/package-windows-zip.py; both passed. An additional direct Ruff check of contrib/macdeploy/macdeployqtplus reported E401 on the multi-import at line 19. The same check against that file from 9669f2786d reported the same finding at line 19. Hosted PR CI on this revision remains NOT RUN.
