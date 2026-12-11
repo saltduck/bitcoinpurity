@@ -152,3 +152,5 @@ Completed the full Clang 19 ASan/UBSan Linux build. Of 155 CTest entries, 154 pa
 Reproduced the wallet_tests leak on the pre-migration baseline with the GUI disabled. The four Berkeley DB allocation stacks match the candidate by test and source line. Recorded the baseline build and result in validation.md. Keep the full sanitizer run marked failed and track this pre-existing wallet issue separately. Native CI on the revised macOS and Windows workflows remains pending.
 
 Verified QR widget rendering and decoding at four display scales with pinned Qt 6.8.4 on Linux, including fractional scaling. The GUI test suite also passed at 125% and 200%. Updated validation.md with geometry, commands and scope. Moving windows between mixed-DPI displays still needs a desktop test.
+
+Moved the same Qt 6.8.4 QR widget between 96- and 144-DPI virtual screens and back. Both screen transitions, pixel dimensions, frame placement and QR decoding passed. Recorded the virtual screen configuration and command in validation.md. Native mixed-DPI desktop behavior still needs verification.

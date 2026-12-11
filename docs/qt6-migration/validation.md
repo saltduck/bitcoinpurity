@@ -613,3 +613,13 @@ done
 ```
 
 PASS for all eight probe runs. The logical size stayed 300 × 300. The capture widths and heights were 300, 375, 450 and 600 physical pixels at the four scales. Both GUI CTest runs passed (2.50 s and 2.38 s), with zero skipped Qt Test cases. Moving a window between physical displays with different scaling remains unverified.
+
+### Window transitions between virtual displays with different DPI
+
+Linux shared Qt 6.8.4 offscreen plugin. Built a temporary QRImageWidget probe using the bitcoin-qt compile/link inputs described above. Configured two screens in the plugin JSON:
+
+```json
+{"screens":[{"name":"left","x":0,"y":0,"width":1200,"height":900,"logicalDpi":96},{"name":"right","x":1200,"y":0,"width":1800,"height":1200,"logicalDpi":144}]}
+```
+
+Ran `"$w/probe" -platform "offscreen:configfile=$w/screens.json"` with the pinned library and plugin paths. Within one process the probe showed one 300 × 300 logical-pixel QR widget, used setScreen and move to place it 100 logical pixels from the target screen's origin, processed events, and grabbed its pixels at each position. PASS, exit 0. The observed screen names were left, right, left. Qt emitted two screenChanged signals. Captures were 300 × 300, 450 × 450 and 300 × 300 at ratios 1, 1.5 and 1. Each frame fit inside its target screen and all three captures decoded to the original URI. Native window-manager drag and physical mixed-DPI monitors remain untested.
