@@ -757,3 +757,18 @@ cmake -S "$w/probe" -B "$build" -G Ninja --toolchain "$prefix/toolchain.cmake" -
 ```
 
 PASS for x86_64-pc-linux-gnu and aarch64-linux-gnu: both fresh CMake caches had BUILD_GUI=ON, WITH_QT_VERSION=6, REQUIRED_QT_VERSION=6.8.4 and Qt6_DIR under the target Qt6_ROOT. PASS for a clean x86_64-pc-linux-gnu NO_QT=1 control: BUILD_GUI=OFF and neither Qt6_DIR nor REQUIRED_QT_VERSION was set. The first headless probe reused the GUI toolchain output because its stamp prerequisite had been skipped for this generation-only test. Repeated from a separate clean source directory. No Depends libraries or cross binaries were compiled in this probe.
+
+### Stable timestamps and member order in the Windows release ZIP
+
+The Windows release workflow selects vs2022-static, whose preset sets x64-windows-static, WITH_QT_VERSION=6 and REQUIRED_QT_VERSION=6.8.4. The old Prepare package step used Compress-Archive. On Linux PowerShell, ran `Compress-Archive -Path pkg -DestinationPath before1.zip`, changed only the input executable's mtime and repeated to before2.zip. The two SHA-256 digests differed.
+
+Changed the workflow to pass the Git author timestamp to a Python ZIP writer. It streams staged files in sorted package-relative order with UTC timestamps and fixed mode bits. Exercised the complete changed Prepare package PowerShell block in two separate fixture roots, using six placeholder executable files, the actual 28 notices, README.md, COPYING, a version header and a placeholder source companion. Changed executable and notice mtimes between the roots.
+
+```sh
+pwsh -NoProfile -File "$w/prepare.ps1"
+pwsh -NoProfile -Command 'Expand-Archive bitcoin-purity-1.3.0-win64.zip -DestinationPath extracted'
+diff -r release extracted
+cmp "$w/run1/"*.zip "$w/run2/"*.zip
+```
+
+PASS. All staged file bytes survived Expand-Archive and both fixture ZIPs matched (SHA-256 33622e04b53d7d9149fe17061443aa51d3bc92181d2f3ff86d92838848d24b6a at source epoch from e19b7c2f29). This checks archive assembly for identical inputs with one Python/zlib toolchain. Native Windows build and independent binary comparison for the changed workflow remain NOT RUN.

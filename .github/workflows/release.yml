@@ -651,9 +651,10 @@ jobs:
           $notices = New-Item -ItemType Directory -Force "release\$package\share\qt-notices"
           Copy-Item "share\qt\notices\*.txt" -Destination $notices.FullName -ErrorAction Stop
 
-          Compress-Archive `
-            -Path "release\$package" `
-            -DestinationPath "$package.zip"
+          $sourceEpoch = git log -1 --format=%at
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python .github/scripts/package-windows-zip.py "release/$package" "$package.zip" $sourceEpoch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify extracted Windows binaries and GUI
         shell: pwsh
