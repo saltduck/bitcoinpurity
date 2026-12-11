@@ -188,3 +188,5 @@ Verified that the macOS source companion preserves all 24 selected third-party l
 Extended native Darwin release verification to inventory every Mach-O image in the extracted app, verify the requested architecture and reject absolute non-system install names. Added contrib/macdeploy/check_bundle.sh and wired it into both existing Darwin release verification blocks. Local architecture and dependency fixtures passed the expected positive and negative controls. Recorded results in validation.md. Native artifact results and license sign-off remain open.
 
 Extended contrib/macdeploy/check_bundle.sh to resolve explicit executable-relative and loader-relative Mach-O paths in the extracted app. Linux fixtures covered spaces in member names, missing files and links to files outside Contents. Native Darwin release inspection and both post-fix native SV2 CI jobs remain pending.
+
+Prepared a Git bundle of revision 91f36ade72 for native CI diagnosis and verified checkout against the remote migration branch in an isolated repository. Next action is native execution of the corrected macOS and Windows SV2 jobs.
