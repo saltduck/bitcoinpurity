@@ -5,7 +5,7 @@
 
 set -euo pipefail
 
-contents="$1/Contents"
+contents=$(realpath "$1/Contents")
 arch=$2
 for binary in MacOS/Bitcoin-Qt PlugIns/platforms/libqcocoa.dylib \
               PlugIns/multimedia/libdarwinmediaplugin.dylib PlugIns/tls/libqsecuretransportbackend.dylib; do
@@ -17,12 +17,21 @@ find "$contents" -type f -print0 | while IFS= read -r -d '' binary; do
     kind=$(file -b "$binary")
     [[ "$kind" == *Mach-O* ]] || continue
     lipo "$binary" -verify_arch "$arch"
-    otool -arch "$arch" -L "$binary" | awk '
-        { print }
-        /^[[:space:]]+\// && !/^[[:space:]]+\/(usr\/lib|System\/Library)\// {
-            print "External absolute install name: " $0 > "/dev/stderr"
-            failed = 1
-        }
-        END { exit failed }
-    '
+    otool -arch "$arch" -L "$binary" | while IFS= read -r line; do
+        printf '%s\n' "$line"
+        [[ "$line" == [[:space:]]* ]] || continue
+        name=${line#"${line%%[![:space:]]*}"}
+        name=${name%%" (compatibility version "*}
+        case "$name" in
+            @executable_path/*) target="$contents/MacOS/${name#*/}" ;;
+            @loader_path/*) target="${binary%/*}/${name#*/}" ;;
+            /usr/lib/*|/System/Library/*) continue ;;
+            /*) echo "External absolute install name in $binary: $name" >&2; exit 1 ;;
+            *) continue ;;
+        esac
+        if [[ ! -f "$target" ]] || ! resolved=$(realpath "$target") || [[ "$resolved" != "$contents/"* ]]; then
+            echo "Missing or external bundle dependency in $binary: $name" >&2
+            exit 1
+        fi
+    done
 done
