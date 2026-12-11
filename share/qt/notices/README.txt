@@ -8,6 +8,11 @@ The other notices in this directory cover third-party code bundled with
 Qt Base, including double-conversion, HarfBuzz, libpng, PCRE2 (including
 SLJIT) and zlib. Each notice retains the upstream copyright and terms.
 
+When Qt's JPEG image plugin uses bundled libjpeg-turbo, the following
+acknowledgment applies: This software is based in part on the work of the
+Independent JPEG Group. The license terms and copyrights are included in
+libjpeg-turbo.txt, libjpeg-ijg.txt and libjpeg-copyright.txt.
+
 Qt Core also includes TinyCBOR (Copyright (C) 2015-2021 Intel Corporation)
 and Robert Penner's easing equations. Qt Gui includes the smooth scaling
 algorithm derived from Imlib2 and X11 region code. See tinycbor.txt,
