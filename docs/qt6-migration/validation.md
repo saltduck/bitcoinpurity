@@ -492,3 +492,17 @@ The probe located the QRScanDialog's QMediaCaptureSession and delivered QVideoFr
 Linux shared Qt 6.8.4, wallet and QR support enabled. Ran `cmake --build "$b/app" --target bitcoin-qt -j4`. Compiled a temporary Qt Widgets probe against the application's QRImageWidget, GUIUtil and DecodeQRCode, using the application's Ninja compile and link inputs. With the pinned library and platform plugin paths, ran `QT_QPA_PLATFORM=minimal "$w/probe"` and `QT_QPA_PLATFORM=offscreen "$w/probe"`. Both reported Qt 6.8.4 and exited 0.
 
 PASS on both plugins: set Unicode clipboard text, called copyImage on an empty widget and verified the text survived. After setQR, copyImage published an image MIME payload matching exportImage pixel for pixel. DecodeQRCode recovered the original bitcoin:clipboard-test?label=regtest URI. Replacing the image with Unicode text restored the exact text and cleared the image MIME data. Scope is the same-process Qt clipboard. Native desktop clipboard exchange with another application remains unverified.
+
+### Cross-process X11 clipboard
+
+PASS on Linux with the Debian Qt 6.8.2 application build and xcb plugin. Used a fresh authenticated virtual X server with TCP disabled. Compiled a temporary GUI probe with the application's src/qt/main.cpp compile flags and bitcoin-qt Ninja link inputs; preserved the original translation callback by renaming main in a copy of the application entry object. The producer generated the test URI with QRImageWidget and invoked copyImage. Its Qt event loop stayed active while other processes exchanged the selection.
+
+```sh
+xvfb-run -a -s '-screen 0 800x600x24 -nolisten tcp' bash "$w/test.sh"
+# Within that display, after the producer reported ready:
+xclip -selection clipboard -t image/png -o >copied.png
+./probe copied.png
+printf '%s' '跨进程测试' | xclip -selection clipboard -t UTF8_STRING -i
+```
+
+The external xclip process retrieved a 1432-byte PNG. A separate probe process decoded that file via DecodeQRCode and checked the exact URI bitcoin:x11-test?label=regtest. The original Qt process then read the exact replacement Unicode text via QClipboard and exited 0. Xvfb was stopped after the exchange. This extends the pinned 6.8.4 in-process tests with cross-process evidence for the system Qt X11 configuration. Wayland, Windows and macOS clipboard exchange remain unverified.
