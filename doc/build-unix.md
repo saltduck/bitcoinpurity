@@ -7,6 +7,10 @@ Some notes on how to build Bitcoin Purity in Unix.
 To Build
 ---------------------
 
+The default build includes embedded Stratum V2 mining and requires Cargo and Rust 1.96.0.
+With rustup, run `rustup toolchain install 1.96.0 --profile minimal`. To build without
+embedded Stratum V2, pass `-DBUILD_SV2=OFF` to CMake.
+
 ```bash
 cmake -B build
 ```
@@ -86,7 +90,7 @@ User-Space, Statically Defined Tracing (USDT) dependencies:
 GUI dependencies:
 
 Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON` to cmake.
+the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON -DWITH_QT_VERSION=6` to CMake.
 Skip if you don't intend to use the GUI.
 
     sudo apt-get install qt6-base-dev qt6-tools-dev qt6-l10n-tools libxcb-cursor0 librsvg2-bin imagemagick
@@ -101,8 +105,7 @@ The GUI will be able to encode addresses in QR codes unless this feature is expl
 
 Otherwise, if you don't need QR encoding support, use the `-DWITH_QRENCODE=OFF` option to disable this feature in order to compile the GUI.
 
-Pass `-DWITH_QT_VERSION=6` to CMake for a system Qt 6 build. Ubuntu 22.04's
-Qt 6.2.4 packages work with GCC 11.4 and CMake 3.22.1. If CMake cannot find
+Ubuntu 22.04's Qt 6.2.4 packages work with GCC 11.4 and CMake 3.22.1. If CMake cannot find
 `WrapOpenGL` on a minimal Ubuntu installation, install `libgl1-mesa-dev`. Install
 `qt6-multimedia-dev` for optional camera QR scanning. The
 `-DWITH_QRSCAN_CAMERA=OFF` option leaves image-file QR scanning available
@@ -152,7 +155,7 @@ User-Space, Statically Defined Tracing (USDT) dependencies:
 GUI dependencies:
 
 Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON` to cmake.
+the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON -DWITH_QT_VERSION=6` to CMake.
 Skip if you don't intend to use the GUI.
 
     sudo dnf install qt6-qttools-devel qt6-qtbase-devel xcb-util-cursor librsvg2-tools ImageMagick
@@ -161,7 +164,7 @@ Additionally, to support Wayland protocol for modern desktop environments:
 
     sudo dnf install qt6-qtwayland
 
-Pass `-DWITH_QT_VERSION=6` to CMake. Camera scanning uses the optional
+Camera scanning uses the optional
 `qt6-qtmultimedia-devel` package.
 
 The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
