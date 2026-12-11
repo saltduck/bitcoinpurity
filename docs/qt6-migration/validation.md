@@ -740,3 +740,9 @@ python3 test/functional/feature_ipc_gui.py --configfile="$h/test/config.ini" --c
 ```
 
 PASS. The daemon and CLI reported v1.3.0. The functional test started the extracted bitcoin-qt on a fresh regtest chain with the wallet disabled, checked the echoipc round trip, generated a block and verified the next template's height (2) and previous block hash. It stopped the node and exited 0. This covers the monolithic GUI. The local package still depends on the host-side shared runtime and retains the previously recorded release ABI failures.
+
+### Final-revision Linux Guix preflight
+
+Candidate df7c099eb7b6845d4d42fc0a715a6e83e9f18888: final-revision x86_64-linux-gnu Guix build and ABI checks NOT RUN. The cloud executor had no guix executable, /gnu/store or Guix daemon socket. Both /tmp and /workspace reported 8.7 GiB available on the same filesystem. contrib/guix/README.md calls for 16 GB for the store and another 8 GB per target. The only bitcoinpurity-*-x86_64-linux-gnu.tar.gz found under those workspace and temporary roots was the historical v1.3.1 release.
+
+Prepared an incremental Git bundle for the existing Mac-to-Guix-host route using `git bundle create "$bundle" feature/qt6-migration ^9669f2786d`. SHA-256 1c8785b65d6835d7d012acf4923daf368ebeee00af8294c0e85a58d440addcfb. In a fresh bare repository populated with baseline 9669f2786d8fb7a7fbc889c549c3165ce9bf44bd, git bundle verify passed. Fetched the feature ref and compared its tree ID with the source revision: identical. This verifies source transfer only. The target build, extracted ELF checks and independent binary comparison remain open.
