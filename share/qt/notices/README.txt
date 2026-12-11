@@ -13,6 +13,17 @@ and Robert Penner's easing equations. Qt Gui includes the smooth scaling
 algorithm derived from Imlib2 and X11 region code. See tinycbor.txt,
 easing.txt, image-scaling.txt and x-region.txt for their license terms.
 
+On Unix, Qt Core can use forkfd to monitor child processes. Qt Gui builds
+with Markdown reading enabled can include the MD4C parser. Their MIT
+copyright and license notices are in forkfd.txt and md4c.txt.
+
+Qt Network can use Chromium's lookup code from libpsl and an embedded
+copy of the Mozilla Public Suffix List. See libpsl.txt for the BSD terms
+and public-suffix-list.txt for the Mozilla Public License 2.0. The list
+was originally provided by Jo Hermans and is maintained by the Public
+Suffix List project. The corresponding code and data are included under
+src/3rdparty/libpsl in the matching Qt Base sources.
+
 Portions of this software are copyright (C) 2000-2016 The FreeType Project
 (www.freetype.org). All rights reserved. Qt Gui uses the FreeType gray
 rasterizer under the FreeType Project License in freetype-raster.txt.
