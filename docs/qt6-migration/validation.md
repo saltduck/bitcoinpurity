@@ -506,3 +506,9 @@ printf '%s' '跨进程测试' | xclip -selection clipboard -t UTF8_STRING -i
 ```
 
 The external xclip process retrieved a 1432-byte PNG. A separate probe process decoded that file via DecodeQRCode and checked the exact URI bitcoin:x11-test?label=regtest. The original Qt process then read the exact replacement Unicode text via QClipboard and exited 0. Xvfb was stopped after the exchange. This extends the pinned 6.8.4 in-process tests with cross-process evidence for the system Qt X11 configuration. Wayland, Windows and macOS clipboard exchange remain unverified.
+
+### GitHub release checksum and attachment selection
+
+Local workflow fixture, aaafa4cfec. Parsed .github/workflows/release.yml with PyYAML and executed the publish job's unmodified Generate SHA256SUMS and Generate releases manifest shell bodies with `bash -eu -o pipefail -c`, the declared working directories and a temporary release-artifacts directory. Set GITHUB_REF_NAME=v1.2.3 and GITHUB_REPOSITORY=example/fixture. Used distinct synthetic file contents for both Linux tarballs, the ARM64 macOS CLI tarball and app ZIP, the Windows ZIP and the three platform Qt source companions. Ran `sha256sum --strict -c SHA256SUMS`. For Create GitHub Release, executed only the file-selection prefix and printed the array instead of invoking gh.
+
+PASS. SHA256SUMS contained all eight input filenames exactly once. The unsigned updater manifest contained four application downloads with the expected platform, size and SHA-256. The release attachment array contained all eight assets, SHA256SUMS and releases.json. In six separate negative cases (each companion absent, then empty), checksum generation failed with the correct filename before creating SHA256SUMS. This covers local selection and validation; artifact transport, signing and publication were not exercised.
