@@ -154,3 +154,5 @@ Reproduced the wallet_tests leak on the pre-migration baseline with the GUI disa
 Verified QR widget rendering and decoding at four display scales with pinned Qt 6.8.4 on Linux, including fractional scaling. The GUI test suite also passed at 125% and 200%. Updated validation.md with geometry, commands and scope. Moving windows between mixed-DPI displays still needs a desktop test.
 
 Moved the same Qt 6.8.4 QR widget between 96- and 144-DPI virtual screens and back. Both screen transitions, pixel dimensions, frame placement and QR decoding passed. Recorded the virtual screen configuration and command in validation.md. Native mixed-DPI desktop behavior still needs verification.
+
+Verified the Linux Freedesktop notification payload across a private D-Bus session with system Qt 6.8.2. The receiver matched the Unicode title/body, timeout and every icon byte. Recorded configuration and scope in validation.md. Visible desktop presentation and a pinned Qt 6.8.4 D-Bus-enabled run remain pending.

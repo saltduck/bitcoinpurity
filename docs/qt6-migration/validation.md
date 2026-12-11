@@ -623,3 +623,16 @@ Linux shared Qt 6.8.4 offscreen plugin. Built a temporary QRImageWidget probe us
 ```
 
 Ran `"$w/probe" -platform "offscreen:configfile=$w/screens.json"` with the pinned library and plugin paths. Within one process the probe showed one 300 × 300 logical-pixel QR widget, used setScreen and move to place it 100 logical pixels from the target screen's origin, processed events, and grabbed its pixels at each position. PASS, exit 0. The observed screen names were left, right, left. Qt emitted two screenChanged signals. Captures were 300 × 300, 450 × 450 and 300 × 300 at ratios 1, 1.5 and 1. Each frame fit inside its target screen and all three captures decoded to the original URI. Native window-manager drag and physical mixed-DPI monitors remain untested.
+
+### Freedesktop desktop notification over a private session bus
+
+PASS on Linux with shared system Qt 6.8.2, QtDBus and the offscreen platform. Built a temporary two-process probe against the application's unmodified src/qt/notificator.cpp and header, using the existing D-Bus-enabled build's bitcoin-build-config.h. The receiver exported the standard Notify method at /org/freedesktop/Notifications and acquired the org.freedesktop.Notifications service name. The sender constructed Notificator without a tray icon and called its public notify method with an informational message, Unicode title and body, a known solid-color icon and a 4321 ms timeout.
+
+```sh
+cmake -S "$w" -B "$w/build" -G Ninja -DSRC="$PWD/src" -DCONFIG="$d/build/src"
+cmake --build "$w/build" -j3
+export w QT_QPA_PLATFORM=offscreen
+dbus-run-session -- bash -ec '"$w/build/probe" receive > "$w/receiver.log" & p=$!; for i in {1..100}; do if grep -qx ready "$w/receiver.log"; then break; fi; sleep .02; done; "$w/build/probe"; wait "$p"'
+```
+
+The receiver verified the application name, replacement ID 0, empty icon name and action list, exact Unicode strings and timeout. It decoded icon_data and verified 128 × 128 RGBA pixels, 512-byte stride, alpha, 8 bits per sample and all 65,536 payload bytes. Both processes exited 0. This covers transport and serialization. Visible compositor presentation and native notifications on Windows and macOS remain unverified by this test. The pinned local Qt 6.8.4 GUI configuration has D-Bus disabled.
