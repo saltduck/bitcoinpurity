@@ -412,3 +412,16 @@ python3 "$b/app/test/functional/test_runner.py" -j2 --previous-releases --filter
 ```
 
 The first run passed descriptor wallet backwards compatibility (8 s) and mempool compatibility (2 s). The UTXO and wallet migration tests stopped at fixture setup because v0.14.3 and v28.0 were missing. The release helper fetched and verified both upstream archives. The retry passed the unsupported UTXO database case (3 s) and wallet migration (31 s). All four selected invocations now have passing results. These functional fixtures are upstream Bitcoin Core releases.
+
+### ZeroMQ functional notifications
+
+Linux x86_64 Debug, pinned Qt 6.8.4 configuration with SQLite, BDB, DATUM and SV2 enabled. Used Debian trixie libzmq 4.3.5 and PyZMQ 26.4.0 for the distribution Python 3.13.5. Extracted packages into a temporary sysroot, relocated pkg-config prefix entries to their extracted locations and added their directories to PKG_CONFIG_PATH and LD_LIBRARY_PATH. The first pkg-config probe required libxml2-dev through libnorm-dev. After staging it, CMake reported ZeroMQ ON and test/config.ini set ENABLE_ZMQ=true.
+
+```sh
+APT_CONFIG=/workspace/purity-tools/apt.conf apt-get download libzmq3-dev libzmq5 python3-zmq libpgm-dev libnorm-dev libbsd-dev libmd-dev libkrb5-dev krb5-multidev libxml2-dev
+cmake -S "$d/src" -B "$b/app" -DWITH_ZMQ=ON
+cmake --build "$b/app" --target bitcoind -j4
+PYTHONPATH="$z/lib/python3/dist-packages" /usr/bin/python3 "$b/app/test/functional/test_runner.py" -j1 interface_zmq.py --tmpdirprefix="$w" --resultsfile="$w/results.csv"
+```
+
+PASS in 131 s, one selected test, zero skips. This run covered the previous Python ZMQ skip. For the seven remaining invocations from the historical skip list, five USDT tests require BPF access and the framework checks effective UID 0. Here id -u returned 1000 and CapEff and CapBnd were zero. The two bind/discovery tests require 1.1.1.1 and, for discovery, 2.2.2.2. Neither address appeared in ip -br addr show. A private network namespace probe (unshare -Urn true) failed opening /proc/self/uid_map on a read-only filesystem. These seven remain NOT RUN on this build.
