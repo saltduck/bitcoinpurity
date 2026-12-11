@@ -162,3 +162,5 @@ Verified the application's notification component with pinned Qt 6.8.4 and runti
 Built the complete Qt 6.8.4 Linux GUI with D-Bus enabled and verified both sides of a regtest wallet transfer through an independent notification receiver. The incoming notification preserved the amount, wallet name and Chinese address label. The GUI stopped cleanly. Updated validation.md. Visible desktop popup presentation remains pending.
 
 Confirmed visible X11 presentation of the pinned GUI's regtest incoming transaction with the Dunst notification server. X11 reported a mapped popup, and a screen capture showed the expected amount, recipient and Unicode label. Documented the OCR rerun and platform scope in validation.md. Wayland and other native platform notification checks remain pending.
+
+Verified the complete pinned GUI loads its Simplified Chinese translations when launched with -lang=zh_CN. A real regtest transfer generated localized incoming and outgoing notification titles, translated field names and the unchanged Unicode address label. Updated validation.md with observed text and the distinction from date locale formatting. Native platform CI remains pending.

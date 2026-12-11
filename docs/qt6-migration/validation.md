@@ -685,3 +685,13 @@ tesseract cleaned.png stdout --psm 6
 ```
 
 PASS. The X server reported a viewable 686 × 192 Dunst window at (21, 21). OCR on the captured display matched the incoming transaction title, +1.25000000 BTC and the recipient wallet. The first raw-image OCR attempt returned no text. Visual inspection of that capture confirmed the Unicode label 跨平台通知. A fresh rerun with contrast normalization passed the automated title, amount and wallet checks and the GUI exited 0. English OCR was not used to validate Chinese glyphs. This covers Linux X11 notification presentation on a virtual display. Physical desktop, Wayland, Windows and macOS notification presentation remain separate checks.
+
+### Simplified Chinese notifications from the running GUI
+
+Repeated the full pinned Linux GUI transaction notification test with a fresh data directory and `-lang=zh_CN` replacing `-lang=en`. Used the same private session bus, two SQLite wallets, confirmed 1.25 BTC regtest transfer, Qt library path assertions and clean RPC shutdown. Compared the emitted text to the BitcoinGUI and TransactionTableModel contexts in src/qt/locale/bitcoin_zh_CN.ts.
+
+```sh
+dbus-run-session -- bash -ec '/usr/bin/python3 receiver.py >receiver.log 2>&1 & p=$!; trap "kill $p 2>/dev/null || true" EXIT; for i in {1..100}; do test -f ready && break; sleep .05; done; test -f ready; python3 transfer.py'
+```
+
+PASS. The receiver saw Bitcoin Purity - 流入交易, 日期, 金额: +1.25000000 BTC, 钱包: recipient, 类型: 接收到, 标签: 跨平台通知 and a timeout of 10000 ms. It also received Bitcoin Purity - 送出交易 with 钱包: sender. The receiver logged no errors and bitcoin-qt exited 0. The date value retained the environment's English abbreviated month; the language override check covers application translations.
