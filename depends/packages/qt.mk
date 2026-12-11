@@ -305,7 +305,7 @@ endef
 endif
 
 define $(package)_preprocess_cmds
-  patch -d qtbase -p1 -i "$(BASEDIR)/$($(package)_ini_patch)" && \
+  (cd qtbase && patch -p1 -i "$(BASEDIR)/$($(package)_ini_patch)") && \
   patch -p1 -i $($(package)_patch_dir)/cocoa_compat.patch && \
   patch -p1 -i $($(package)_patch_dir)/dont_hardcode_pwd.patch && \
   patch -p1 -i $($(package)_patch_dir)/qtbase_avoid_qmain.patch && \

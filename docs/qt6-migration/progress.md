@@ -190,3 +190,5 @@ Extended native Darwin release verification to inventory every Mach-O image in t
 Extended contrib/macdeploy/check_bundle.sh to resolve explicit executable-relative and loader-relative Mach-O paths in the extracted app. Linux fixtures covered spaces in member names, missing files and links to files outside Contents. Native Darwin release inspection and both post-fix native SV2 CI jobs remain pending.
 
 Prepared a Git bundle of revision 91f36ade72 for native CI diagnosis and verified checkout against the remote migration branch in an isolated repository. Next action is native execution of the corrected macOS and Windows SV2 jobs.
+
+Buildkite 342 ARM32 stopped at Qt preprocessing. Changed depends/packages/qt.mk to enter qtbase in a subshell for the INI compatibility patch because BusyBox patch rejects -d. The arm-linux-gnueabihf qt_preprocessed target passed locally with BusyBox patch. Full ARM CI rerun remains pending.
