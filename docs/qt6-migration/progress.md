@@ -212,3 +212,5 @@ Build 344 macOS cross failed on QtGui qevent.h shadow warnings after the framewo
 Build 344 GitHub checks reported failures for lint, macOS native GUI, ARM64 Depends, ASan and fuzz. Fixed locally reproduced executable mode and locale violations in the MSYS2 and Darwin bundle scripts. Obtain the first diagnostics for the remaining jobs and rerun lint.
 
 Build 344 integer sanitizer reported the Qt array alignment mask conversion. Scoped a UBSan sign-change exception to the distribution Qt 6 qarraydata.h header and verified a separate signed conversion still fails. Await full sanitizer rerun, fuzz target failure context, ARM64 failing test name and native macOS error text.
+
+Build 344 follow-up. The two-state custom change checkbox now uses toggled(bool) with a single slot signature across Qt versions. Signet tests accept the exact 9 GB startup advisory for the node's blocks directory when otherwise expecting empty stderr. Preparation still requires unpruned history. Local GUI and miner checks passed. Rerun native macOS and Linux ARM64 and identify the failing fuzz target before changing expiry handling.
