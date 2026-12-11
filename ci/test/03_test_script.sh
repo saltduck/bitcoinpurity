@@ -35,7 +35,8 @@ fi
 # What host to compile for. See also ./depends/README.md
 # Tests that need cross-compilation export the appropriate HOST.
 # Tests that run natively guess the host
-export HOST=${HOST:-$("$BASE_ROOT_DIR/depends/config.guess")}
+HOST=${HOST:-$("$BASE_ROOT_DIR/depends/config.guess")}
+export HOST
 
 echo "=== BEGIN env ==="
 env

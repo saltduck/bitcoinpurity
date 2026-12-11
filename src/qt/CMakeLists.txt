@@ -532,7 +532,7 @@ if(WIN32)
   add_windows_resources(bitcoin-qt ${CMAKE_CURRENT_BINARY_DIR}/res/bitcoin-qt-res.rc)
 endif()
 
-target_link_libraries(bitcoin-qt
+target_link_libraries(bitcoin-qt PRIVATE
   core_interface
   bitcoinqt
   bitcoin_node
@@ -549,7 +549,7 @@ if(WITH_MULTIPROCESS)
     main.cpp
     ../init/bitcoin-gui.cpp
   )
-  target_link_libraries(bitcoin-gui
+  target_link_libraries(bitcoin-gui PRIVATE
     core_interface
     bitcoinqt
     bitcoin_node

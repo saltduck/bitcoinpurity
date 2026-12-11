@@ -16,7 +16,7 @@ add_executable(test_bitcoin-qt
   ../../init/bitcoin-qt.cpp
 )
 
-target_link_libraries(test_bitcoin-qt
+target_link_libraries(test_bitcoin-qt PRIVATE
   core_interface
   bitcoinqt
   test_util
