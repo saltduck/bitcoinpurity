@@ -726,3 +726,17 @@ cmp "$root/first/"*.tar.gz "$root/second/"*.tar.gz
 ```
 
 PASS for archive assembly. Each extracted archive contained all 28 notices, six matching executables, COPYING and README.md. The two bitcoin-purity-1.3.0-x86_64-linux-gnu.tar.gz archives were byte-identical with SHA-256 3f47025691a12344104e7e5134fe625be22c8d9ee136a8661a17228aba158714. The version comes from the local binary build. This comparison reuses binary inputs on one host. Independent compilation, final Guix binary reproducibility and release ABI acceptance remain open.
+
+### Launching the executables extracted from the local workflow archive
+
+Rechecked SHA-256 3f47025691a12344104e7e5134fe625be22c8d9ee136a8661a17228aba158714 on the preceding x86_64 archive. Used its extracted bin directory for all three executable paths and the original local Release build's test/config.ini. Supplied the pinned shared Qt 6.8.4 runtime and plugins through LD_LIBRARY_PATH and QT_PLUGIN_PATH.
+
+```sh
+export BITCOIND="$bin/bitcoind" BITCOINCLI="$bin/bitcoin-cli"
+mkdir "$tmp/version"
+"$BITCOIND" -datadir="$tmp/version" -nosettings -version
+"$BITCOINCLI" -datadir="$tmp/version" -version
+python3 test/functional/feature_ipc_gui.py --configfile="$h/test/config.ini" --cachedir="$tmp/cache" --gui-binary="$bin/bitcoin-qt" --portseed=761
+```
+
+PASS. The daemon and CLI reported v1.3.0. The functional test started the extracted bitcoin-qt on a fresh regtest chain with the wallet disabled, checked the echoipc round trip, generated a block and verified the next template's height (2) and previous block hash. It stopped the node and exited 0. This covers the monolithic GUI. The local package still depends on the host-side shared runtime and retains the previously recorded release ABI failures.

@@ -168,3 +168,5 @@ Verified the complete pinned GUI loads its Simplified Chinese translations when 
 Confirmed the transaction date follows the system regional setting and matched the pre-migration format in four locales. With both the system locale and GUI language set to Simplified Chinese, the full Qt 6.8.4 regtest notification used a numeric year/month/day date. Recorded comparisons in validation.md. Native platform CI remains pending.
 
 Exercised the Linux x86_64 release workflow packaging step twice with the local Release binaries. Both extracted tarballs matched all 28 source notices, six executables, README and COPYING. Archive bytes matched across distinct staging directories, notice mtimes and umasks. Added commands and hash to validation.md. Independent binary builds and final Guix artifact checks remain pending.
+
+Ran the release workflow's executable version checks and feature_ipc_gui.py against the extracted local Linux archive. The GUI's regtest RPC, block generation, next block template and shutdown checks passed. Recorded the commands and shared runtime scope in validation.md. Final static release artifact and ABI validation remain pending.
