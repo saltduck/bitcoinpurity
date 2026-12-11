@@ -516,3 +516,14 @@ PASS. SHA256SUMS contained all eight input filenames exactly once. The unsigned 
 ### PR check status after agent cleanup, 2026-12-11
 
 Read-only inspection with `gh pr view 143 --repo saltduck/bitcoinpurity --json headRefOid,isDraft,state,statusCheckRollup`. PR 143 was open, ready for review, head 59cb4e2de2d373895e435a1d3098baf1d71623d3. Of 28 reported statuses, 19 were SUCCESS, including “No wallet, libbitcoinkernel”, and nine FAILURE. Eight failing job contexts linked to Buildkite 341: Linux ARM64 pinned Qt Depends, win64 cross, ASan/LSan/UBSan/integer/USDT, lint, native ARM64 macOS Qt, macOS SV2, Windows SV2 and test-each-commit. The ninth failure was the build aggregate. Status counts describe GitHub's rollup; they do not identify the cause of each failure or prove individual commands ran. No build was triggered.
+
+### Local lint checks on migration files
+
+Used a clean temporary clone of e551444779 and compiled test/lint/test_runner/src/main.rs with the staged Rust 1.96.0 compiler (`rustc --edition=2021 test/lint/test_runner/src/main.rs -o "$w/test_runner"`). Ran the following repository checks before and after applying the fixes to the clone's index and working tree:
+
+```sh
+for t in includes_build_config tabs_whitespace trailing_whitespace std_filesystem rpc_assert boost_assert doc_release_note_snippets doc; do "$w/test_runner" --lint="$t" || exit 1; done
+for t in qt-translation github-actions include-guards files includes locale-dependence shell-locale; do python3 "test/lint/lint-$t.py" || exit 1; done
+```
+
+Initial failures: lint-files flagged mode 0644 on the source tar writer with a Python shebang, lint-locale-dependence flagged std::to_string in the proxy test, and lint-shell-locale flagged the macOS Qt build helper's unset locale. All 15 selected checks passed after correction. Also ran bash -n on the macOS helper and rebuilt test_bitcoin-qt with the corrected URI tests. The pinned 6.8.4 GUI CTest passed in 2.21 s with the live manifest check enabled. The Buildkite Docker lint job and the full PR merge-commit lint suite remain unverified on this revision. The local findings do not establish the cause of build 341's lint failure.
