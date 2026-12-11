@@ -204,3 +204,5 @@ Build 343 reached blockview.cpp compilation. The pinned QtGui header encountered
 Build 343 macOS SV2 reached the Qt tests. The SOCKS5 refusal returned UnknownNetworkError. Updated the test to accept this observed macOS mapping and reserve the direct listener before releasing the proxy port. Authentication, proxy-side destination lookup and fail-closed checks remain active. The pinned Linux GUI test passed; rerun native macOS SV2.
 
 Build 343 Win64 dynamic stopped before CMake while MSYS2 synchronized package signatures. Both Windows Qt setup paths now use .github/scripts/install-msys2-svg-tools.sh to reuse working renderers and retry a failed pacman invocation up to three times. Native rerun pending.
+
+Build 344 Win64 cross failed linking bitcoin-qt.exe. Added bcrypt to the MinGW CURL::libcurl link interface in src/datum/CMakeLists.txt to order the import library after static curl. A focused MinGW link reproduced the failure and linked with the fix. Full cross deploy rerun pending.

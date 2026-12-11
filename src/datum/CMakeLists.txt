@@ -8,8 +8,9 @@ add_library(datum_curl INTERFACE)
 target_link_libraries(datum_curl INTERFACE CURL::libcurl)
 
 if(MINGW)
-  # Static libcurl introduces Winsock imports even when Qt links Winsock earlier.
-  set_property(TARGET CURL::libcurl APPEND PROPERTY INTERFACE_LINK_LIBRARIES ws2_32)
+  # MinGW must see these import libraries after static libcurl, even when
+  # Qt or SV2 already linked them earlier in the command.
+  set_property(TARGET CURL::libcurl APPEND PROPERTY INTERFACE_LINK_LIBRARIES ws2_32 bcrypt)
 endif()
 
 if(WIN32)
