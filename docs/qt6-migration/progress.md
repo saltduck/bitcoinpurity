@@ -142,3 +142,5 @@ Fixed the pinned Qt Depends CI environment script so exporting the architecture-
 Verified the Python portion of lint with CI's pinned tools in a clean checkout. Ruff, mypy and encoding checks passed. The repository dead-code scan reported the same three findings as the migration baseline, with none in either changed Python file. Recorded commands and scope in validation.md. Full hosted CI validation remains outstanding.
 
 Reviewed both added diagnostics from the pinned CI spelling checker against the migration baseline. They identify a consensus algorithm name and an intentional truncated-download fixture. Recorded the comparison in validation.md. The advisory results required no code changes; the complete hosted lint job remains pending.
+
+The full local ci/lint/06_script.sh entry point passed in a clean clone on the migration commit range with all pinned lint tools present. Advisory spelling and dead-code output is tracked separately. Recorded scope and invocation in validation.md. The hosted PR merge-commit job still requires a run on the revised branch.

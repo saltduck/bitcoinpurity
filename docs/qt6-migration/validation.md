@@ -551,3 +551,9 @@ Ruff and the encoding check passed. Mypy checked 355 source files successfully. 
 Ran `python test/lint/lint-spelling.py` in a clean clone at fe1d8e47dc and again at 9669f2786d with Python 3.10.14 and codespell 2.2.6. Compared diagnostic counts by filename, reported word and suggestion, ignoring line-number shifts. The wrapper is advisory and exits zero even when it reports findings.
 
 There were 222 candidate findings versus 220 baseline findings. Both additions are intentional: plan.md names the difficulty adjustment algorithm implemented in src/pow.cpp, and URITests::verifiedArtifact_data uses a deliberately truncated byte string to test download rejection. The pinned GUI CTest log records PASS for verifiedArtifact(truncated). No added finding was in a third-party notice or build script. No ignore-list, plan or fixture change was needed.
+
+### Full local lint entry point
+
+PASS at 7fc1631673 in a clean disposable Linux clone. Used the repository's compiled Rust lint runner, Python 3.10.14 with all seven Python packages pinned by ci/lint/04_install.sh, ShellCheck 0.8.0 and mlc 0.19.0. Ran `CIRRUS_PR='' COMMIT_RANGE=9669f2786d..HEAD LINT_RUNNER_PATH="$runner_dir" bash ci/lint/06_script.sh` with those executables on PATH. Exit 0 across all 14 default runner groups. The log confirmed the migration commit range, successful subtree checks and successful mypy analysis of 355 files. The spelling and Python dead-code wrappers emitted advisory output, as recorded above.
+
+The test used the migration baseline and branch tip directly. The hosted PR workflow constructs a merge commit and uses its first-parent range inside Docker. No merge was created, no branch was pushed and no hosted job was run for this check. Buildkite build 341 remains historical evidence for a different head.
