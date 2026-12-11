@@ -354,11 +354,7 @@ jobs:
           ditto -x -k Bitcoin-Purity-*.zip "$RUNNER_TEMP/release-extracted"
           APP="$RUNNER_TEMP/release-extracted/Bitcoin Purity.app"
           diff -r share/qt/notices "$APP/Contents/Resources/qt-notices"
-          TLS_PLUGIN="$APP/Contents/PlugIns/tls/libqsecuretransportbackend.dylib"
-          test -f "$TLS_PLUGIN"
-          lipo "$TLS_PLUGIN" -verify_arch arm64
-          test -f "$APP/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib"
-          otool -L "$APP/Contents/MacOS/Bitcoin-Qt" "$APP/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib" "$TLS_PLUGIN"
+          bash contrib/macdeploy/check_bundle.sh "$APP" arm64
           codesign --verify --deep --strict "$APP"
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
@@ -499,11 +495,7 @@ jobs:
           ditto -x -k Bitcoin-Purity-*.zip "$RUNNER_TEMP/release-extracted"
           APP="$RUNNER_TEMP/release-extracted/Bitcoin Purity.app"
           diff -r share/qt/notices "$APP/Contents/Resources/qt-notices"
-          TLS_PLUGIN="$APP/Contents/PlugIns/tls/libqsecuretransportbackend.dylib"
-          test -f "$TLS_PLUGIN"
-          lipo "$TLS_PLUGIN" -verify_arch x86_64
-          test -f "$APP/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib"
-          otool -L "$APP/Contents/MacOS/Bitcoin-Qt" "$APP/Contents/PlugIns/multimedia/libdarwinmediaplugin.dylib" "$TLS_PLUGIN"
+          bash contrib/macdeploy/check_bundle.sh "$APP" x86_64
           codesign --verify --deep --strict "$APP"
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
