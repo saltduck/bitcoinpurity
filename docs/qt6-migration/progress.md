@@ -140,3 +140,5 @@ Fixed three migration lint findings in the macOS Qt helper, Guix source companio
 Fixed the pinned Qt Depends CI environment script so exporting the architecture-specific container name preserves uname errors. Verified both architecture names, failure propagation and the entire repository shell lint with CI's ShellCheck 0.8.0. Updated validation.md. Buildkite lint on the revised branch remains pending.
 
 Verified the Python portion of lint with CI's pinned tools in a clean checkout. Ruff, mypy and encoding checks passed. The repository dead-code scan reported the same three findings as the migration baseline, with none in either changed Python file. Recorded commands and scope in validation.md. Full hosted CI validation remains outstanding.
+
+Reviewed both added diagnostics from the pinned CI spelling checker against the migration baseline. They identify a consensus algorithm name and an intentional truncated-download fixture. Recorded the comparison in validation.md. The advisory results required no code changes; the complete hosted lint job remains pending.

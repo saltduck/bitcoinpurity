@@ -545,3 +545,9 @@ vulture --min-confidence=100 contrib/devtools/symbol-check.py contrib/guix/libex
 ```
 
 Ruff and the encoding check passed. Mypy checked 355 source files successfully. Vulture emitted no findings on the two Python files changed by the migration. The repository dead-code wrapper returns zero even when it reports findings. It reported three in circular-dependencies.py, gen-manpages.py and wallet_createwallet.py. Re-ran the wrapper at baseline 9669f2786d in the disposable clone and compared both logs with diff -u: identical. Full merge-commit Docker lint on the hosted job remains pending.
+
+### CI spelling diagnostics compared with the baseline
+
+Ran `python test/lint/lint-spelling.py` in a clean clone at fe1d8e47dc and again at 9669f2786d with Python 3.10.14 and codespell 2.2.6. Compared diagnostic counts by filename, reported word and suggestion, ignoring line-number shifts. The wrapper is advisory and exits zero even when it reports findings.
+
+There were 222 candidate findings versus 220 baseline findings. Both additions are intentional: plan.md names the difficulty adjustment algorithm implemented in src/pow.cpp, and URITests::verifiedArtifact_data uses a deliberately truncated byte string to test download rejection. The pinned GUI CTest log records PASS for verifiedArtifact(truncated). No added finding was in a third-party notice or build script. No ignore-list, plan or fixture change was needed.
