@@ -313,3 +313,19 @@ Used fresh temporary XDG configuration, data, runtime and cache directories, QT_
 ### Full CTest run with pinned Qt and both wallet engines
 
 PASS for all 154 registered CTest entries in the Linux x86_64 Debug configuration above. Built all default targets with `cmake --build "$b/app" -j4`. Using fresh XDG directories and the same pinned library and plugin paths as the GUI check, ran `PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$b/app" -j4 --no-tests=error --output-on-failure --output-junit "$w/results.xml"`. Elapsed test time was 96.67 s. Parsed the JUnit XML: 154 entries with status run, zero failures, zero disabled and zero skipped. Entries included test_bitcoin-qt, walletload_tests, wallet_tests, psbt_wallet_tests and coinselector_tests. CMakeCache.txt confirmed REQUIRED_QT_VERSION=6.8.4, BUILD_TESTS=ON, BUILD_GUI_TESTS=ON, WITH_BDB=ON and WITH_SQLITE=ON. DATUM, SV2 and camera were disabled in this configuration. The Python functional suite is separate from CTest.
+
+### Previously skipped Berkeley DB functional cases
+
+PASS for all 52 named invocations that the earlier SQLite-only run skipped with the reason "BDB has not been compiled." The pinned Linux Debug build's test/config.ini reported USE_BDB=true and USE_SQLITE=true. Extracted the 52 unique names and variants from the earlier runner log and used an anchored regex alternation of the escaped full names as FILTER. Ran:
+
+```sh
+python3 "$b/app/test/functional/test_runner.py" -j4 --filter="$FILTER" --tmpdirprefix="$w" --resultsfile="$w/results.csv"
+cmake -S "$d/src" -B "$b/app" -DBUILD_WALLET_TOOL=ON
+cmake --build "$b/app" --target bitcoin-wallet -j4
+python3 "$b/app/test/functional/test_runner.py" -j3 --filter='^tool_wallet\.py --legacy-wallet' --tmpdirprefix="$w" --resultsfile="$w/tool.csv"
+export PREVIOUS_RELEASES_DIR="$w/releases"
+python3 test/get_previous_releases.py -b -t "$PREVIOUS_RELEASES_DIR" v0.15.2 v0.16.3 v0.17.2 v0.18.1 v0.19.1 v0.20.1 v0.21.0 v22.0 v23.0 v24.0.1 v25.0
+python3 "$b/app/test/functional/test_runner.py" -j3 --filter='^wallet_(upgradewallet|inactive_hdchains|backwards_compatibility)\.py --legacy-wallet$' --tmpdirprefix="$w" --resultsfile="$w/old.csv"
+```
+
+Initial run: 46 passed, six skipped (87 seconds). All three wallet-tool variants passed after building bitcoin-wallet, including the read-only and swapped-endian BDB checks. The release helper verified all eleven Linux x86_64 archive checksums. The backwards compatibility, inactive HD chains and wallet upgrade tests passed against their upstream Bitcoin Core fixtures. Merged the three runner CSVs by full test invocation, excluding ALL rows, and compared their names to the selection: 52 passed, zero skipped, zero failures. This was a targeted functional run. Published Bitcoin Purity GUI release-to-release testing remains separate.
