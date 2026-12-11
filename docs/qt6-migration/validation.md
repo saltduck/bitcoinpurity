@@ -695,3 +695,18 @@ dbus-run-session -- bash -ec '/usr/bin/python3 receiver.py >receiver.log 2>&1 & 
 ```
 
 PASS. The receiver saw Bitcoin Purity - 流入交易, 日期, 金额: +1.25000000 BTC, 钱包: recipient, 类型: 接收到, 标签: 跨平台通知 and a timeout of 10000 ms. It also received Bitcoin Purity - 送出交易 with 钱包: sender. The receiver logged no errors and bitcoin-qt exited 0. The date value retained the environment's English abbreviated month; the language override check covers application translations.
+
+### Transaction date follows the system locale
+
+Compared the dateStr and dateTimeStr functions from src/qt/guiutil.cpp at baseline 9669f2786d and candidate 0fd452814a. Both call QLocale::system().toString(date, QLocale::ShortFormat) and append hh:mm. The -lang setting selects translation catalogs separately in src/qt/bitcoin.cpp.
+
+Compiled the functions from each revision in a temporary QtCore probe with its matching pinned headers and shared library. For a fixed local date/time of 2026-12-11 19:22, ran each probe as `LC_ALL="$locale" LD_LIBRARY_PATH="$b/lib:$LD_LIBRARY_PATH" "$w/test$v"`. Qt 5.15.19 and 6.8.4 returned identical strings for all four inputs:
+
+| LC_ALL | Both versions |
+| --- | --- |
+| C | 11 Dec 2026 19:22 |
+| en_US.UTF-8 | 12/11/26 19:22 |
+| zh_CN.UTF-8 | 2026/12/11 19:22 |
+| de_DE.UTF-8 | 11.12.26 19:22 |
+
+PASS in the full pinned 6.8.4 GUI as well. Repeated the preceding private-bus regtest transfer with `export LC_ALL=zh_CN.UTF-8` and `-lang=zh_CN` in a fresh data directory. The actual incoming notification contained `日期: 2026/12/11 19:23`. The original localized payload assertions passed, the receiver logged no errors and the GUI exited 0.
