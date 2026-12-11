@@ -20,6 +20,9 @@ public:
 private Q_SLOTS:
     void init(); // called before each test function execution.
     void migrateSettings();
+#ifdef EXPECT_QT5_COMPATIBLE_INI
+    void legacyIniEncoding();
+#endif
     void integerGetArgBug();
     void parametersInteraction();
     void extractFilter();

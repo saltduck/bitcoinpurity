@@ -29,6 +29,7 @@
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QTimer>
 #include <QUrl>
 #include <QVariant>
@@ -463,7 +464,7 @@ void SoftwareUpdateChecker::performCheck(bool manual)
     if (!artifact) {
         m_check_in_progress = false;
         Q_EMIT checkFailed(tr("No download is available for this platform (%1).")
-            .arg(QString::fromStdString(platform)), manual);
+            .arg(platform.empty() ? QSysInfo::buildAbi() : QString::fromStdString(platform)), manual);
         return;
     }
 

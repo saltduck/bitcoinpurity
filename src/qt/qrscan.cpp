@@ -25,12 +25,26 @@
 #include <QVBoxLayout>
 
 #ifdef ENABLE_QRSCAN_CAMERA
+#include <QCamera>
+#include <QVideoFrame>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QCameraDevice>
+#include <QMediaCaptureSession>
+#include <QMediaDevices>
+#include <QVideoSink>
+#if QT_VERSION >= QT_VERSION_CHECK(6, 5, 0)
+#if QT_CONFIG(permissions)
+#include <QCoreApplication>
+#include <QPermissions>
+#define QRSCAN_CAMERA_PERMISSIONS
+#endif
+#endif
+#else
 #include <QAbstractVideoBuffer>
 #include <QAbstractVideoSurface>
-#include <QCamera>
 #include <QCameraInfo>
-#include <QVideoFrame>
 #include <QVideoSurfaceFormat>
+#endif
 #endif
 
 namespace {
@@ -94,7 +108,7 @@ QImage ToDecodeSizedGrayscale(const QImage& image_in)
     return image.convertToFormat(QImage::Format_Grayscale8);
 }
 
-#ifdef ENABLE_QRSCAN_CAMERA
+#if defined(ENABLE_QRSCAN_CAMERA) && QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
 bool IsPlanarYFormat(QVideoFrame::PixelFormat fmt)
 {
     switch (fmt) {
@@ -228,9 +242,15 @@ public:
     QLabel* preview{nullptr};
 #ifdef ENABLE_QRSCAN_CAMERA
     QCamera* camera{nullptr};
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QMediaCaptureSession* capture_session{nullptr};
+    QVideoSink* sink{nullptr};
+#else
     QRScanVideoSurface* surface{nullptr};
+#endif
     QTimer* throttle{nullptr};
     bool decoding{false};
+    bool stopped{false};
 #endif
 };
 
@@ -272,21 +292,35 @@ QRScanDialog::QRScanDialog(const PlatformStyle* platformStyle, QWidget* parent)
     connect(cancel_btn, &QPushButton::clicked, this, &QDialog::reject);
 
 #ifdef ENABLE_QRSCAN_CAMERA
-    d->surface = new QRScanVideoSurface(this);
     d->throttle = new QTimer(this);
     d->throttle->setSingleShot(true);
     d->throttle->setInterval(150);
+    connect(this, &QDialog::finished, this, &QRScanDialog::stopCamera);
 
-    d->surface->on_frame = [this](const QImage& image) {
+    const auto show_frame = [this](const QImage& image) {
+        if (d->stopped || image.isNull()) return;
         // Always refresh preview from the same frames we decode.
         d->preview->setPixmap(QPixmap::fromImage(image).scaled(d->preview->size(), Qt::KeepAspectRatio, Qt::FastTransformation));
 
-        if (d->decoding || (d->throttle && d->throttle->isActive())) return;
+        if (d->decoding || d->throttle->isActive()) return;
         d->decoding = true;
         processFrameImage(image);
         d->decoding = false;
-        if (d->throttle) d->throttle->start();
+        if (!d->stopped) d->throttle->start();
     };
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    d->sink = new QVideoSink(this);
+    d->capture_session = new QMediaCaptureSession(this);
+    d->capture_session->setVideoSink(d->sink);
+    connect(d->sink, &QVideoSink::videoFrameChanged, this, [show_frame](const QVideoFrame& frame) {
+        show_frame(frame.toImage());
+    });
+#else
+    d->surface = new QRScanVideoSurface(this);
+    d->surface->on_frame = [this, show_frame](const QImage& image) {
+        QMetaObject::invokeMethod(this, [show_frame, image] { show_frame(image); }, Qt::AutoConnection);
+    };
+#endif
     startCamera();
 #endif
 }
@@ -300,7 +334,37 @@ QRScanDialog::~QRScanDialog()
 void QRScanDialog::startCamera()
 {
 #ifdef ENABLE_QRSCAN_CAMERA
+    if (d->stopped) return;
+#ifdef QRSCAN_CAMERA_PERMISSIONS
+    const QCameraPermission permission;
+    auto* app = QCoreApplication::instance();
+    switch (app->checkPermission(permission)) {
+    case Qt::PermissionStatus::Undetermined:
+        app->requestPermission(permission, this, [this](const QPermission& result) {
+            if (d->stopped) return;
+            if (result.status() == Qt::PermissionStatus::Granted) {
+                startCamera();
+            } else {
+                onCameraError(tr("Camera permission denied. Use “Open Image…” instead."));
+            }
+        });
+        return;
+    case Qt::PermissionStatus::Denied:
+        onCameraError(tr("Camera permission denied. Use “Open Image…” instead."));
+        return;
+    case Qt::PermissionStatus::Granted:
+        break;
+    }
+#endif
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    using CameraDevice = QCameraDevice;
+    const auto cameras = QMediaDevices::videoInputs();
+    constexpr auto back_camera = QCameraDevice::BackFace;
+#else
+    using CameraDevice = QCameraInfo;
     const QList<QCameraInfo> cameras = QCameraInfo::availableCameras();
+    constexpr auto back_camera = QCamera::BackFace;
+#endif
     if (cameras.isEmpty()) {
         d->status->setText(tr("No camera found. Use “Open Image…” instead."));
         d->preview->setText(tr("No camera found"));
@@ -308,29 +372,37 @@ void QRScanDialog::startCamera()
     }
 
     // Prefer the back/primary camera when available; otherwise the first device.
-    QCameraInfo chosen = cameras.first();
-    for (const QCameraInfo& info : cameras) {
-        if (info.position() == QCamera::BackFace) {
+    CameraDevice chosen = cameras.first();
+    for (const CameraDevice& info : cameras) {
+        if (info.position() == back_camera) {
             chosen = info;
             break;
         }
     }
 
     d->camera = new QCamera(chosen, this);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    d->capture_session->setCamera(d->camera);
+    connect(d->camera, &QCamera::errorOccurred, this, [this](QCamera::Error, const QString& error) {
+        onCameraError(error);
+    });
+#else
     d->camera->setCaptureMode(QCamera::CaptureViewfinder);
     d->camera->setViewfinder(d->surface);
 
     connect(d->camera, QOverload<QCamera::Error>::of(&QCamera::error), this, [this](QCamera::Error) {
         onCameraError(d->camera ? d->camera->errorString() : tr("Camera error"));
     });
-    d->camera->start();
+#endif
     d->status->setText(tr("Scanning…"));
+    d->camera->start();
 #endif
 }
 
 void QRScanDialog::stopCamera()
 {
 #ifdef ENABLE_QRSCAN_CAMERA
+    d->stopped = true;
     if (d->camera) {
         d->camera->stop();
     }
@@ -339,6 +411,7 @@ void QRScanDialog::stopCamera()
 
 void QRScanDialog::onCameraError(const QString& error)
 {
+    d->preview->setText(tr("Camera unavailable"));
     d->status->setText(tr("Camera error: %1").arg(error));
 }
 

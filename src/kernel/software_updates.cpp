@@ -215,14 +215,18 @@ std::optional<std::string> GetSoftwareUpdatesManifestUrl(const ArgsManager& args
 
 std::string DetectCurrentSoftwarePlatform()
 {
-#if defined(WIN32)
+#if defined(_WIN32) && (defined(_M_X64) || defined(__x86_64__))
     return "windows-x86_64";
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) && defined(__x86_64__)
+    return "macos-x86_64";
+#elif defined(__APPLE__) && defined(__aarch64__)
     return "macos-arm64";
-#elif defined(__aarch64__)
+#elif defined(__linux__) && defined(__aarch64__) && defined(__LP64__)
     return "linux-arm64";
-#else
+#elif defined(__linux__) && defined(__x86_64__) && defined(__LP64__)
     return "linux-x86_64";
+#else
+    return {};
 #endif
 }
 

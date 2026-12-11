@@ -21,6 +21,8 @@ public:
     explicit AppTests(BitcoinApplication& app) : m_app(app) {}
 
 private Q_SLOTS:
+    void tlsBackend();
+    void qrImageRoundTrip();
     void appTests();
     void guiTests(BitcoinGUI* window);
     void consoleTests(RPCConsole* console);

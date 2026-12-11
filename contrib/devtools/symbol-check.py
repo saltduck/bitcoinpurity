@@ -182,6 +182,15 @@ PE_ALLOWED_LIBRARIES = {libname.lower() for libname in (
 'bcryptprimitives.dll', # ProcessPrng random numbers
 )}
 
+# Additional system imports observed in the statically linked Qt 6 Windows GUI.
+PE_QT_ALLOWED_LIBRARIES = {
+    'authz.dll', 'setupapi.dll',  # Authorization and device setup.
+    'comdlg32.dll', 'shcore.dll',  # Native dialogs and display scaling.
+    'd3d9.dll', 'd3d11.dll', 'd3d12.dll', 'dwrite.dll', 'dxgi.dll',  # Rendering.
+    'ncrypt.dll', 'winhttp.dll',  # Windows cryptography and HTTP services.
+    'api-ms-win-core-winrt-l1-1-0.dll', 'api-ms-win-core-winrt-string-l1-1-0.dll',
+}
+
 def check_version(max_versions, version, arch) -> bool:
     (lib, _, ver) = version.rpartition('_')
     ver = tuple([int(x) for x in ver.split('.')])
@@ -237,8 +246,12 @@ def check_ELF_libraries(binary) -> bool:
 def check_MACHO_libraries(binary) -> bool:
     ok: bool = True
     for dylib in binary.libraries:
-        # Qt Network's macOS proxy backend links the system CFNetwork framework.
-        if Path(filename).name == 'bitcoin-qt' and dylib.name == '/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork':
+        # Qt Network, Cocoa and Widgets link these SDK libraries on macOS.
+        if Path(filename).name == 'bitcoin-qt' and dylib.name in (
+            '/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork',
+            '/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers',
+            '/usr/lib/libz.1.dylib',
+        ):
             continue
         split = dylib.name.split('/')
         if split[-1] not in MACHO_ALLOWED_LIBRARIES:
@@ -264,6 +277,8 @@ def check_MACHO_lld(binary) -> bool:
 def check_PE_libraries(binary) -> bool:
     ok: bool = True
     for dylib in binary.libraries:
+        if Path(filename).name.lower() == 'bitcoin-qt.exe' and dylib.lower() in PE_QT_ALLOWED_LIBRARIES:
+            continue
         if dylib.lower() not in PE_ALLOWED_LIBRARIES:
             print(f'{dylib} is not in ALLOWED_LIBRARIES!')
             ok = False

@@ -170,17 +170,18 @@ class DeploymentInfo(object):
         self.deployedFrameworks = []
     
     def detectQtPath(self, frameworkDirectory: str):
-        parentDir = os.path.dirname(frameworkDirectory)
-        if os.path.exists(os.path.join(parentDir, "translations")):
-            # Classic layout, e.g. "/usr/local/Trolltech/Qt-4.x.x"
-            self.qtPath = parentDir
-        else:
-            self.qtPath = os.getenv("QTDIR", None)
-
-        if self.qtPath is not None:
-            pluginPath = os.path.join(self.qtPath, "plugins")
-            if os.path.exists(pluginPath):
-                self.pluginPath = pluginPath
+        prefix = os.path.dirname(frameworkDirectory)
+        for candidate in (prefix, os.getenv("QTDIR")):
+            if candidate is None:
+                continue
+            for relative_dir in ("plugins", "share/qt/plugins"):
+                plugin_dir = os.path.join(candidate, relative_dir)
+                if os.path.isdir(plugin_dir):
+                    self.qtPath = candidate
+                    self.pluginPath = plugin_dir
+                    return
+        if os.path.isdir(os.path.join(prefix, "translations")):
+            self.qtPath = prefix
     
     def usesFramework(self, name: str) -> bool:
         for framework in self.deployedFrameworks:
@@ -371,19 +372,22 @@ def deployPlugins(appBundleInfo: ApplicationBundleInfo, deploymentInfo: Deployme
     plugins = []
     if deploymentInfo.pluginPath is None:
         return
+    allowed = {
+        "styles": {"libqmacstyle"},
+        "platforms": {"libqminimal", "libqcocoa"},
+    }
+    if deploymentInfo.usesFramework("QtNetwork") or deploymentInfo.usesFramework("Qt6Network"):
+        allowed["tls"] = {"libqsecuretransportbackend"}
+    if deploymentInfo.usesFramework("QtMultimedia") or deploymentInfo.usesFramework("Qt6Multimedia"):
+        allowed["multimedia"] = {"libdarwinmediaplugin"}
+        allowed["mediaservice"] = {"libqavfcamera"}
     for dirpath, dirnames, filenames in os.walk(deploymentInfo.pluginPath):
+        dirnames.sort()
         pluginDirectory = os.path.relpath(dirpath, deploymentInfo.pluginPath)
-
-        if pluginDirectory not in ['styles', 'platforms']:
-            continue
-
-        for pluginName in filenames:
-            pluginPath = os.path.join(pluginDirectory, pluginName)
-
-            if pluginName.split('.')[0] not in ['libqminimal', 'libqcocoa', 'libqmacstyle']:
-                continue
-
-            plugins.append((pluginDirectory, pluginName))
+        allowed_names = allowed.get(pluginDirectory, ())
+        for pluginName in sorted(filenames):
+            if pluginName.split('.')[0] in allowed_names:
+                plugins.append((pluginDirectory, pluginName))
     
     for pluginDirectory, pluginName in plugins:
         print("Processing plugin", os.path.join(pluginDirectory, pluginName), "...")
@@ -545,7 +549,14 @@ if config.zip is not None:
         os.unlink(zip_path)
     # zip -y preserves framework Current symlinks. shutil.make_archive follows
     # them and writes empty directories, which makes the unzipped .app invalid.
-    subprocess.check_call(["zip", "-r", "-y", "-X", zip_path, zip_base], cwd="dist")
+    # Supply the members explicitly: recursive zip uses filesystem order.
+    bundle = Path("dist") / zip_base
+    members = [bundle, *sorted(bundle.rglob("*"))]
+    # Keep argv bounded even when the bundle contains many translations.
+    for start in range(0, len(members), 64):
+        names = [path.relative_to("dist") for path in members[start:start + 64]]
+        subprocess.run(["zip", "-y", "-X", zip_path, *names], cwd="dist",
+                       env={**os.environ, "TZ": "UTC"}, check=True)
 
 # ------------------------------------------------
 

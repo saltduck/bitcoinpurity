@@ -49,7 +49,7 @@ std::string GetDefaultSoftwareUpdatesManifestUrl();
 /** Optional override from -updatesmanifest. */
 std::optional<std::string> GetSoftwareUpdatesManifestUrl(const ArgsManager& args);
 
-/** Compile-time platform identifier used to select a release artifact. */
+/** Compile-time platform identifier used to select a release artifact, or empty for an unsupported target. */
 std::string DetectCurrentSoftwarePlatform();
 
 /** Parse MAJOR.MINOR.PATCH[rcN][-dev…] version strings. */

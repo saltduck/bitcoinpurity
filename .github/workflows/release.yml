@@ -26,6 +26,10 @@ jobs:
   linux-x86_64:
     name: Linux x86_64
     runs-on: ubuntu-24.04
+    container: quay.io/pypa/manylinux_2_28_x86_64@sha256:7b5703aadd717d6713068e4b088f2112377b303ca887904d560361a1d1e753ad
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
 
     steps:
@@ -34,46 +38,32 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install dependencies
+      - name: Install pinned build prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            ninja-build \
-            pkgconf \
-            python3 \
-            libevent-dev zlib1g-dev \
-            libcurl4-openssl-dev \
-            libjansson-dev \
-            libsodium-dev \
-            libboost-dev \
-            libsqlite3-dev \
-            libdb++-dev \
-            libminiupnpc-dev \
-            libzmq3-dev \
-            qtbase5-dev \
-            qttools5-dev \
-            qttools5-dev-tools \
-            qtwayland5 \
-            libqrencode-dev \
-            librsvg2-bin \
-            imagemagick
+          test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
+          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool patch pkgconf-pkg-config xcb-util-cursor xz
+          /opt/python/cp311-cp311/bin/python -m venv "$RUNNER_TEMP/build-tools"
+          "$RUNNER_TEMP/build-tools/bin/python" -m pip install --only-binary=:all: cmake==3.31.6 ninja==1.11.1.4 lief==0.13.2
+          echo "$RUNNER_TEMP/build-tools/bin" >> "$GITHUB_PATH"
 
-      - name: Install pinned SV2 Rust toolchain
-        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Build pinned dependencies
+        run: |
+          make -C depends -j4 NO_USDT=1
+          prefix=$(make --no-print-directory -s -C depends NO_USDT=1 print-host_prefix)
+          echo "DEPENDS_TOOLCHAIN=${prefix#host_prefix=}/toolchain.cmake" >> "$GITHUB_ENV"
 
       - name: Configure
         run: |
-          cmake -B build \
+          cmake -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$DEPENDS_TOOLCHAIN" \
+            -DCMAKE_SKIP_BUILD_RPATH=TRUE \
+            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-O2" \
+            -DCMAKE_CXX_STANDARD_LIBRARIES=-lgcc \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
-            -DBUILD_GUI=ON -DBUILD_SV2=ON \
-            -DWITH_BDB=ON \
-            -DWARN_INCOMPATIBLE_BDB=OFF \
-            -DWITH_MINIUPNPC=ON \
-            -DWITH_ZMQ=ON \
-            -DBUILD_TESTS=OFF \
-            -DBUILD_BENCH=OFF
+            -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_GUI=ON \
+            -DBUILD_DATUM=ON -DBUILD_SV2=ON \
+            -DWITH_BDB=ON -DWITH_MINIUPNPC=ON -DWITH_ZMQ=ON \
+            -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF
 
       - name: Build
         run: |
@@ -100,17 +90,22 @@ jobs:
 
           cp -v README.md "release/${PACKAGE}/" 2>/dev/null || true
           cp -v COPYING "release/${PACKAGE}/" 2>/dev/null || true
+          mkdir -p "release/${PACKAGE}/share/qt-notices"
+          cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          tar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/release-extracted"
           tar -xzf "${PACKAGE}.tar.gz" -C "$RUNNER_TEMP/release-extracted"
+          diff -r share/qt/notices "$RUNNER_TEMP/release-extracted/$PACKAGE/share/qt-notices"
+          python3 contrib/devtools/security-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
+          python3 contrib/devtools/symbol-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
           export BITCOIND="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoind"
           export BITCOINCLI="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-cli"
           mkdir "$RUNNER_TEMP/release-version"
@@ -118,11 +113,19 @@ jobs:
           "$BITCOINCLI" -datadir="$RUNNER_TEMP/release-version" -version
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-qt" --portseed=761
 
+      - name: Package the pinned Qt sources used by both Linux builds
+        run: |
+          make -C depends -f ../contrib/guix/libexec/qt-source-archive.mk archive \
+            ARCHIVE="$PWD/${PACKAGE%-x86_64-linux-gnu}-linux-qt-sources.tar" \
+            SOURCES_PATH="$PWD/depends/sources" SOURCE_DATE_EPOCH="$(git log -1 --format=%at)"
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: linux-x86_64
-          path: bitcoin-purity-*.tar.gz
+          path: |
+            bitcoin-purity-*.tar.gz
+            bitcoin-purity-*-linux-qt-sources.tar
           if-no-files-found: error
 
 
@@ -133,6 +136,10 @@ jobs:
   linux-arm64:
     name: Linux ARM64
     runs-on: ubuntu-24.04-arm
+    container: quay.io/pypa/manylinux_2_28_aarch64@sha256:ad6bdfde3385d3777b359fa9a6e54a952336271dd0a96f428b62e09c9aaf853b
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 120
 
     steps:
@@ -141,46 +148,31 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install dependencies
+      - name: Install pinned build prerequisites
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            build-essential \
-            cmake \
-            ninja-build \
-            pkgconf \
-            python3 \
-            libevent-dev zlib1g-dev \
-            libcurl4-openssl-dev \
-            libjansson-dev \
-            libsodium-dev \
-            libboost-dev \
-            libsqlite3-dev \
-            libdb++-dev \
-            libminiupnpc-dev \
-            libzmq3-dev \
-            qtbase5-dev \
-            qttools5-dev \
-            qttools5-dev-tools \
-            qtwayland5 \
-            libqrencode-dev \
-            librsvg2-bin \
-            imagemagick
+          test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
+          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool patch pkgconf-pkg-config xcb-util-cursor xz
+          /opt/python/cp311-cp311/bin/python -m venv "$RUNNER_TEMP/build-tools"
+          "$RUNNER_TEMP/build-tools/bin/python" -m pip install --only-binary=:all: cmake==3.31.6 ninja==1.11.1.4 lief==0.13.2
+          echo "$RUNNER_TEMP/build-tools/bin" >> "$GITHUB_PATH"
 
-      - name: Install pinned SV2 Rust toolchain
-        run: rustup toolchain install 1.96.0 --profile minimal
+      - name: Build pinned dependencies
+        run: |
+          make -C depends -j4 NO_USDT=1
+          prefix=$(make --no-print-directory -s -C depends NO_USDT=1 print-host_prefix)
+          echo "DEPENDS_TOOLCHAIN=${prefix#host_prefix=}/toolchain.cmake" >> "$GITHUB_ENV"
 
       - name: Configure
         run: |
-          cmake -B build \
+          cmake -B build -G Ninja \
+            -DCMAKE_TOOLCHAIN_FILE="$DEPENDS_TOOLCHAIN" \
+            -DCMAKE_SKIP_BUILD_RPATH=TRUE \
+            "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-O2" \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
-            -DBUILD_GUI=ON -DBUILD_SV2=ON \
-            -DWITH_BDB=ON \
-            -DWARN_INCOMPATIBLE_BDB=OFF \
-            -DWITH_MINIUPNPC=ON \
-            -DWITH_ZMQ=ON \
-            -DBUILD_TESTS=OFF \
-            -DBUILD_BENCH=OFF
+            -DREQUIRED_QT_VERSION=6.8.4 -DBUILD_GUI=ON \
+            -DBUILD_DATUM=ON -DBUILD_SV2=ON \
+            -DWITH_BDB=ON -DWITH_MINIUPNPC=ON -DWITH_ZMQ=ON \
+            -DBUILD_TESTS=OFF -DBUILD_BENCH=OFF
 
       - name: Build
         run: |
@@ -207,17 +199,22 @@ jobs:
 
           cp -v README.md "release/${PACKAGE}/" 2>/dev/null || true
           cp -v COPYING "release/${PACKAGE}/" 2>/dev/null || true
+          mkdir -p "release/${PACKAGE}/share/qt-notices"
+          cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          tar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/release-extracted"
           tar -xzf "${PACKAGE}.tar.gz" -C "$RUNNER_TEMP/release-extracted"
+          diff -r share/qt/notices "$RUNNER_TEMP/release-extracted/$PACKAGE/share/qt-notices"
+          python3 contrib/devtools/security-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
+          python3 contrib/devtools/symbol-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
           export BITCOIND="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoind"
           export BITCOINCLI="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-cli"
           mkdir "$RUNNER_TEMP/release-version"
@@ -258,6 +255,7 @@ jobs:
           brew install --quiet python@3 || brew link --overwrite python@3
           brew install --quiet \
             coreutils \
+            gnu-tar \
             ninja \
             pkgconf \
             gnu-getopt \
@@ -268,25 +266,37 @@ jobs:
             libsodium \
             miniupnpc \
             zeromq \
-            qt@5 \
             qrencode \
             imagemagick \
             libicns \
             librsvg
+
+      - name: Build pinned Qt 6
+        run: |
+          bash .github/scripts/build-macos-qt.sh "$RUNNER_TEMP/qt-6.8.4" "$RUNNER_TEMP/macos-qt-sources.tar"
+          echo "PINNED_QT_PREFIX=$RUNNER_TEMP/qt-6.8.4" >> "$GITHUB_ENV"
 
       - name: Install pinned SV2 Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal
 
       - name: Configure
         run: |
-          cmake -B build \
+          cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_PREFIX_PATH="$PINNED_QT_PREFIX" \
+            -DQt6_DIR="$PINNED_QT_PREFIX/lib/cmake/Qt6" \
+            -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 \
+            -DWITH_QRSCAN_CAMERA=ON \
             -DBUILD_GUI=ON -DBUILD_SV2=ON \
             -DWITH_BDB=OFF \
             -DWITH_MINIUPNPC=ON \
             -DWITH_ZMQ=ON \
             -DBUILD_TESTS=OFF \
             -DBUILD_BENCH=OFF
+          grep -Fx '#define ENABLE_QRSCAN_CAMERA 1' build/src/bitcoin-build-config.h
+          ninja -C build -t commands bitcoin-qt > "$RUNNER_TEMP/gui-commands.txt"
+          grep -Fq -- '-u,_QDarwinCameraPermissionRequest' "$RUNNER_TEMP/gui-commands.txt"
 
       - name: Build
         run: |
@@ -301,6 +311,8 @@ jobs:
       - name: Verify deployment and build application archive
         run: |
           python3 contrib/macdeploy/test_macdeploy.py
+          umask 022
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%at)"
           cmake --build build --target deploy -j 3
           cp build/Bitcoin-Purity-*.zip .
 
@@ -310,6 +322,7 @@ jobs:
           VERSION="$(sed -n 's/^#define CLIENT_VERSION_STRING "\(.*\)"/\1/p' build/src/bitcoin-build-config.h)"
           test -n "${VERSION}"
           PACKAGE="bitcoin-purity-${VERSION}-arm64-apple-darwin"
+          mv "$RUNNER_TEMP/macos-qt-sources.tar" "bitcoin-purity-${VERSION}-macos-qt-sources.tar"
           echo "PACKAGE=${PACKAGE}" >> "$GITHUB_ENV"
 
           mkdir -p "release/${PACKAGE}/bin"
@@ -319,17 +332,20 @@ jobs:
 
           cp -v README.md "release/${PACKAGE}/" 2>/dev/null || true
           cp -v COPYING "release/${PACKAGE}/" 2>/dev/null || true
+          mkdir -p "release/${PACKAGE}/share/qt-notices"
+          cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          gtar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/release-extracted"
           tar -xzf "${PACKAGE}.tar.gz" -C "$RUNNER_TEMP/release-extracted"
+          diff -r share/qt/notices "$RUNNER_TEMP/release-extracted/$PACKAGE/share/qt-notices"
           export BITCOIND="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoind"
           export BITCOINCLI="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-cli"
           mkdir "$RUNNER_TEMP/release-version"
@@ -337,6 +353,8 @@ jobs:
           "$BITCOINCLI" -datadir="$RUNNER_TEMP/release-version" -version
           ditto -x -k Bitcoin-Purity-*.zip "$RUNNER_TEMP/release-extracted"
           APP="$RUNNER_TEMP/release-extracted/Bitcoin Purity.app"
+          diff -r share/qt/notices "$APP/Contents/Resources/qt-notices"
+          bash contrib/macdeploy/check_bundle.sh "$APP" arm64
           codesign --verify --deep --strict "$APP"
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
@@ -345,6 +363,7 @@ jobs:
         with:
           name: macos-arm64
           path: |
+            bitcoin-purity-*-macos-qt-sources.tar
             bitcoin-purity-*.tar.gz
             Bitcoin-Purity-*.zip
           if-no-files-found: error
@@ -378,6 +397,7 @@ jobs:
           brew install --quiet python@3 || brew link --overwrite python@3
           brew install --quiet \
             coreutils \
+            gnu-tar \
             ninja \
             pkgconf \
             gnu-getopt \
@@ -388,25 +408,37 @@ jobs:
             libsodium \
             miniupnpc \
             zeromq \
-            qt@5 \
             qrencode \
             imagemagick \
             libicns \
             librsvg
+
+      - name: Build pinned Qt 6
+        run: |
+          bash .github/scripts/build-macos-qt.sh "$RUNNER_TEMP/qt-6.8.4"
+          echo "PINNED_QT_PREFIX=$RUNNER_TEMP/qt-6.8.4" >> "$GITHUB_ENV"
 
       - name: Install pinned SV2 Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal
 
       - name: Configure
         run: |
-          cmake -B build \
+          cmake -B build -G Ninja \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
+            -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0 \
+            -DCMAKE_PREFIX_PATH="$PINNED_QT_PREFIX" \
+            -DQt6_DIR="$PINNED_QT_PREFIX/lib/cmake/Qt6" \
+            -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 \
+            -DWITH_QRSCAN_CAMERA=ON \
             -DBUILD_GUI=ON -DBUILD_SV2=ON \
             -DWITH_BDB=OFF \
             -DWITH_MINIUPNPC=ON \
             -DWITH_ZMQ=ON \
             -DBUILD_TESTS=OFF \
             -DBUILD_BENCH=OFF
+          grep -Fx '#define ENABLE_QRSCAN_CAMERA 1' build/src/bitcoin-build-config.h
+          ninja -C build -t commands bitcoin-qt > "$RUNNER_TEMP/gui-commands.txt"
+          grep -Fq -- '-u,_QDarwinCameraPermissionRequest' "$RUNNER_TEMP/gui-commands.txt"
 
       - name: Build
         run: |
@@ -421,6 +453,8 @@ jobs:
       - name: Verify deployment and build application archive
         run: |
           python3 contrib/macdeploy/test_macdeploy.py
+          umask 022
+          export SOURCE_DATE_EPOCH="$(git log -1 --format=%at)"
           cmake --build build --target deploy -j 3
           cp build/Bitcoin-Purity-*.zip .
 
@@ -439,17 +473,20 @@ jobs:
 
           cp -v README.md "release/${PACKAGE}/" 2>/dev/null || true
           cp -v COPYING "release/${PACKAGE}/" 2>/dev/null || true
+          mkdir -p "release/${PACKAGE}/share/qt-notices"
+          cp share/qt/notices/*.txt "release/${PACKAGE}/share/qt-notices/"
 
-          tar \
-            -C release \
-            -czf "${PACKAGE}.tar.gz" \
-            "${PACKAGE}"
+          source_epoch="$(git log -1 --format=%at)"
+          gtar --sort=name --mtime="@${source_epoch}" \
+            --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
+            -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
       - name: Verify extracted release binaries and GUI
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/release-extracted"
           tar -xzf "${PACKAGE}.tar.gz" -C "$RUNNER_TEMP/release-extracted"
+          diff -r share/qt/notices "$RUNNER_TEMP/release-extracted/$PACKAGE/share/qt-notices"
           export BITCOIND="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoind"
           export BITCOINCLI="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-cli"
           mkdir "$RUNNER_TEMP/release-version"
@@ -457,6 +494,8 @@ jobs:
           "$BITCOINCLI" -datadir="$RUNNER_TEMP/release-version" -version
           ditto -x -k Bitcoin-Purity-*.zip "$RUNNER_TEMP/release-extracted"
           APP="$RUNNER_TEMP/release-extracted/Bitcoin Purity.app"
+          diff -r share/qt/notices "$APP/Contents/Resources/qt-notices"
+          bash contrib/macdeploy/check_bundle.sh "$APP" x86_64
           codesign --verify --deep --strict "$APP"
           python3 test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$RUNNER_TEMP/package-cache" --gui-binary="$APP/Contents/MacOS/Bitcoin-Qt" --gui-platform=cocoa --portseed=762
 
@@ -480,6 +519,7 @@ jobs:
 
     env:
       PYTHONUTF8: 1
+      VCPKG_MAX_CONCURRENCY: 4
 
     steps:
       - name: Checkout source
@@ -521,9 +561,10 @@ jobs:
 
           C:\tools\msys64\usr\bin\bash.exe -lc "
             pacman -Sy --noconfirm &&
-            pacman -S --noconfirm mingw-w64-x86_64-librsvg
+            pacman -S --noconfirm mingw-w64-x86_64-librsvg mingw-w64-x86_64-imagemagick
           "
 
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "C:\tools\msys64\mingw64\bin" | Out-File `
             -FilePath $env:GITHUB_PATH `
             -Encoding utf8 `
@@ -536,6 +577,14 @@ jobs:
       
       - name: Install pinned SV2 Rust toolchain
         run: rustup toolchain install 1.96.0 --profile minimal
+
+      - name: Prepare pinned MSVC Qt sources
+        shell: pwsh
+        run: |
+          $downloads = "$env:RUNNER_TEMP/vcpkg-downloads"
+          cmake "-DDOWNLOADS=$downloads" "-DOUTPUT=$env:RUNNER_TEMP/windows-qt-sources.tar" -P .github/scripts/package-msvc-qt.cmake
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "VCPKG_DOWNLOADS=$downloads" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Configure
         shell: pwsh
@@ -575,6 +624,7 @@ jobs:
           $version = $Matches[1]
           $package = "bitcoin-purity-$version-win64"
           "PACKAGE=$package" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          Move-Item "$env:RUNNER_TEMP/windows-qt-sources.tar" "bitcoin-purity-$version-windows-qt-sources.tar" -ErrorAction Stop
           $target = "release\$package\bin"
 
           New-Item `
@@ -596,9 +646,13 @@ jobs:
               Copy-Item "COPYING" "release\$package\"
           }
 
-          Compress-Archive `
-            -Path "release\$package" `
-            -DestinationPath "$package.zip"
+          $notices = New-Item -ItemType Directory -Force "release\$package\share\qt-notices"
+          Copy-Item "share\qt\notices\*.txt" -Destination $notices.FullName -ErrorAction Stop
+
+          $sourceEpoch = git log -1 --format=%at
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python .github/scripts/package-windows-zip.py "release/$package" "$package.zip" $sourceEpoch
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify extracted Windows binaries and GUI
         shell: pwsh
@@ -616,11 +670,17 @@ jobs:
           python test/functional/feature_ipc_gui.py --configfile="$PWD/build/test/config.ini" --cachedir="$env:RUNNER_TEMP/package-cache" --gui-binary="$bin/bitcoin-qt.exe" --portseed=763
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
+      - name: Verify Windows ZIP license notices
+        shell: bash
+        run: diff -r share/qt/notices "$(cygpath -u "$RUNNER_TEMP")/release-extracted/$PACKAGE/share/qt-notices"
+
       - name: Upload artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: windows-x86_64
-          path: bitcoin-purity-*.zip
+          path: |
+            bitcoin-purity-*.zip
+            bitcoin-purity-*-windows-qt-sources.tar
           if-no-files-found: error
 
 
@@ -686,6 +746,14 @@ jobs:
             echo "error: no release archives found for SHA256SUMS" >&2
             exit 1
           fi
+          for platform in linux macos windows; do
+            archive="bitcoin-purity-${GITHUB_REF_NAME#v}-$platform-qt-sources.tar"
+            if [[ ! -s "$archive" ]]; then
+              echo "error: missing or empty Qt source archive: $archive" >&2
+              exit 1
+            fi
+            files+=("$archive")
+          done
           sha256sum "${files[@]}" > SHA256SUMS
 
           cat SHA256SUMS
@@ -695,7 +763,7 @@ jobs:
           mkdir manifest-artifacts
           for archive in release-artifacts/*; do
             case "$archive" in
-              *apple-darwin.tar.gz|*/SHA256SUMS) continue ;;
+              *apple-darwin.tar.gz|*-qt-sources.tar|*/SHA256SUMS) continue ;;
             esac
             cp "$archive" manifest-artifacts/
           done
@@ -737,6 +805,9 @@ jobs:
             ls -la release-artifacts >&2 || true
             exit 1
           fi
+          for platform in linux macos windows; do
+            files+=("release-artifacts/bitcoin-purity-${GITHUB_REF_NAME#v}-$platform-qt-sources.tar")
+          done
           gh release create "${GITHUB_REF_NAME}" \
             "${files[@]}" \
             --repo "${GITHUB_REPOSITORY}" \

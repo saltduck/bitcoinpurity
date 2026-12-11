@@ -69,11 +69,12 @@ unset CPLUS_INCLUDE_PATH
 unset OBJC_INCLUDE_PATH
 unset OBJCPLUS_INCLUDE_PATH
 
-export C_INCLUDE_PATH="${NATIVE_GCC}/include"
-export CPLUS_INCLUDE_PATH="${NATIVE_GCC}/include/c++:${NATIVE_GCC}/include"
+# Give native builds explicit include paths so target Qt does not inherit them.
+build_CC="${NATIVE_GCC}/bin/gcc -isystem ${NATIVE_GCC}/include"
+build_CXX="${NATIVE_GCC}/bin/g++ -isystem ${NATIVE_GCC}/include/c++ -isystem ${NATIVE_GCC}/include"
 
 case "$HOST" in
-    *darwin*) export LIBRARY_PATH="${NATIVE_GCC}/lib" ;; # Required for qt/qmake
+    *darwin*) export LIBRARY_PATH="${NATIVE_GCC}/lib" ;; # Required for native build tools
     *mingw*) export LIBRARY_PATH="${NATIVE_GCC}/lib" ;;
     *)
         NATIVE_GCC_STATIC="$(store_path gcc-toolchain static)"
@@ -172,6 +173,8 @@ make -C depends --jobs="$JOBS" HOST="$HOST" \
                                    ${SOURCES_PATH+SOURCES_PATH="$SOURCES_PATH"} \
                                    ${BASE_CACHE+BASE_CACHE="$BASE_CACHE"} \
                                    ${SDK_PATH+SDK_PATH="$SDK_PATH"} \
+                                   build_CC="$build_CC" \
+                                   build_CXX="$build_CXX" \
                                    x86_64_linux_CC=x86_64-linux-gnu-gcc \
                                    x86_64_linux_CXX=x86_64-linux-gnu-g++ \
                                    x86_64_linux_AR=x86_64-linux-gnu-gcc-ar \
@@ -181,9 +184,7 @@ make -C depends --jobs="$JOBS" HOST="$HOST" \
 
 case "$HOST" in
     *darwin*)
-        # Unset now that Qt is built
-        unset C_INCLUDE_PATH
-        unset CPLUS_INCLUDE_PATH
+        # The Darwin target build uses the SDK libraries.
         unset LIBRARY_PATH
         ;;
 esac
@@ -200,6 +201,12 @@ if [ ! -e "$GIT_ARCHIVE" ]; then
     REFERENCE_DATETIME="@${SOURCE_DATE_EPOCH}" \
     contrib/guix/libexec/make_release_tarball.sh "${GIT_ARCHIVE}" "${DISTNAME}"
 fi
+
+# Keep the exact Qt downloads alongside the application sources and patches.
+QT_SOURCE_ARCHIVE="${DIST_ARCHIVE_BASE}/${DISTNAME}-qt-sources.tar"
+make -C depends -f ../contrib/guix/libexec/qt-source-archive.mk archive \
+    ARCHIVE="$QT_SOURCE_ARCHIVE" SOURCES_PATH="${SOURCES_PATH:-$PWD/depends/sources}" \
+    SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"
 
 mkdir -p "$OUTDIR"
 
@@ -240,7 +247,8 @@ CONFIGFLAGS="$CONFIGFLAGS -DRDTS_CONSENT=IMPLICIT"
 HOST_CFLAGS="-O2 -g"
 HOST_CFLAGS+=$(find /gnu/store -maxdepth 1 -mindepth 1 -type d -exec echo -n " -ffile-prefix-map={}=/usr" \;)
 case "$HOST" in
-    *mingw*)  HOST_CFLAGS+=" -fno-ident" ;;
+    *linux*)  HOST_CFLAGS+=" -ffile-prefix-map=${BASEPREFIX}/${HOST}=/usr" ;;
+    *mingw*)  HOST_CFLAGS+=" -fno-ident -ffile-prefix-map=${BASEPREFIX}/${HOST}=/usr" ;;
     *darwin*) unset HOST_CFLAGS ;;
 esac
 
@@ -293,6 +301,11 @@ mkdir -p "$DISTSRC"
     cmake --build build_libbitcoinconsensus -j 1 --target check-symbols ${V:+--verbose}
 
     # Configure this DISTSRC for $HOST
+    if [ "$HOST" = x86_64-linux-gnu ]; then
+        # Resolve Qt's half-float conversion helper from libgcc.a before the
+        # driver's implicit libgcc_s, preserving the existing runtime ABI.
+        CONFIGFLAGS="$CONFIGFLAGS -DCMAKE_CXX_STANDARD_LIBRARIES=-lgcc"
+    fi
     # shellcheck disable=SC2086
     env CFLAGS="${HOST_CFLAGS}" CXXFLAGS="${HOST_CXXFLAGS}" LDFLAGS="${HOST_LDFLAGS}" \
     cmake -S . -B build \
@@ -369,6 +382,8 @@ mkdir -p "$DISTSRC"
         cp "${DISTSRC}/share/examples/bitcoin.conf" "${DISTNAME}/"
 
         cp -r "${DISTSRC}/share/rpcauth" "${DISTNAME}/share/"
+        mkdir -p "${DISTNAME}/share/qt-notices"
+        cp "${DISTSRC}"/share/qt/notices/*.txt "${DISTNAME}/share/qt-notices/"
 
         # Deterministically produce {non-,}debug binary tarballs ready
         # for release
@@ -455,6 +470,7 @@ mv --no-target-directory "$OUTDIR" "$ACTUAL_OUTDIR" \
     cd /outdir-base
     {
         echo "$GIT_ARCHIVE"
+        echo "$QT_SOURCE_ARCHIVE"
         find "$ACTUAL_OUTDIR" -type f
     } | xargs realpath --relative-base="$PWD" \
       | xargs sha256sum \
