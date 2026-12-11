@@ -148,3 +148,5 @@ The full local ci/lint/06_script.sh entry point passed in a clean clone on the m
 The pinned Linux Qt 6.8.4 GUI suite passed under Clang 19 ASan and UBSan with leak detection enabled. A second run passed with no leak suppressions. Updated validation.md with configuration, runtime verification and the distinction from the outstanding full CI sanitizer matrix.
 
 Completed the full Clang 19 ASan/UBSan Linux build. Of 155 CTest entries, 154 passed including the pinned GUI. An isolated rerun confirmed the sole failure, a 640-byte Berkeley DB leak in wallet_tests. Recorded both runs and allocation stacks in validation.md. Next compare with the migration baseline before attributing the leak. Native macOS and Windows CI still need to exercise the local fixes.
+
+Reproduced the wallet_tests leak on the pre-migration baseline with the GUI disabled. The four Berkeley DB allocation stacks match the candidate by test and source line. Recorded the baseline build and result in validation.md. Keep the full sanitizer run marked failed and track this pre-existing wallet issue separately. Native CI on the revised macOS and Windows workflows remains pending.

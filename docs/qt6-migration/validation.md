@@ -581,3 +581,18 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0 ctest --test
 ```
 
 Default build PASS. Full CTest FAIL in 297.36 s, 154 passed, one failed and zero skipped. The GUI suite passed. wallet_tests passed its Boost assertions, then LeakSanitizer reported 640 bytes in four allocations. The isolated rerun reproduced the same leak in 50.74 s. All four allocations went through Berkeley DB 4.8 __lock_open, DbEnv::open and BerkeleyDatabase::Verify. Two came from LoadReceiveRequests and two from CreateWallet. git diff 9669f2786d..0f3b634ae7 showed no changes to src/wallet/bdb.cpp or src/wallet/test/wallet_tests.cpp. A baseline runtime comparison remains pending.
+
+### Wallet leak on the pre-migration baseline
+
+Built the non-GUI test executable from a clean archive of 9669f2786d8fb7a7fbc889c549c3165ce9bf44bd using the same staged Clang 19 compiler and Berkeley DB 4.8.30 static library as the candidate. SQLite and BDB were enabled. The comparison used the wallet suite alone.
+
+```sh
+mkdir "$w/src"
+git archive 9669f2786d | tar -x -C "$w/src"
+cmake -S "$w/src" -B "$w/build" -G Ninja -DBUILD_GUI=OFF -DBUILD_SV2=OFF -DBUILD_DATUM=OFF -DWITH_BDB=ON -DBerkeleyDB_INCLUDE_DIR="$d/bdb48/include" -DBerkeleyDB_LIBRARY_RELEASE="$d/bdb48/lib/libdb_cxx-4.8.a" -DCMAKE_BUILD_TYPE=Debug '-DCMAKE_CXX_FLAGS_DEBUG=-O0 -gline-tables-only' '-DCMAKE_C_FLAGS_DEBUG=-O0 -gline-tables-only' -DSANITIZERS=address,undefined
+cmake --build "$w/build" --target test_bitcoin -j6
+unset LSAN_OPTIONS
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 ASAN_SYMBOLIZER_PATH=/workspace/purity-tools/root/usr/bin/llvm-symbolizer-19 ctest --test-dir "$w/build" -R '^wallet_tests$' --no-tests=error --output-on-failure
+```
+
+Baseline build PASS. Baseline wallet_tests FAIL in 37.53 s (CTest exit 8). Both baseline and candidate reported four direct leaks of 160 bytes through __lock_open and BerkeleyDatabase::Verify. The same four call sites in wallet_tests.cpp appeared in both runs: LoadReceiveRequests at lines 499 and 511, CreateWallet at lines 893 and 932. This leak predates the Qt migration. The candidate's complete sanitizer suite remains recorded as failed.
