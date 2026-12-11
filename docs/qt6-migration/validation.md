@@ -399,3 +399,16 @@ PURITY_TEST_LIVE_PACKAGE_MANIFEST=1 ctest --test-dir "$b/app" -j4 --no-tests=err
 ```
 
 Both commands exited 0. The JUnit report recorded 155 tests with status run, zero failures, zero skipped and zero disabled. Wall time was 84.17 s. The registered tests included datum_c_tests and test_bitcoin-qt. The three SV2 Python functional cases are recorded separately above.
+
+### Functional cases skipped for unavailable previous releases
+
+On the pinned Linux Qt 6.8.4 Debug build with SQLite, BDB, DATUM and SV2 enabled, reused the verified upstream release directory from the BDB run. Selected the four invocations recorded as skipped for missing previous releases in the earlier default suite.
+
+```sh
+export PREVIOUS_RELEASES_DIR="$(cat "$b/current-bdb-functional")/releases"
+python3 "$b/app/test/functional/test_runner.py" -j3 --previous-releases --filter='^(wallet_backwards_compatibility.py --descriptors|mempool_compatibility.py|feature_unsupported_utxo_db.py|wallet_migration.py)$' --tmpdirprefix="$w" --resultsfile="$w/results.csv"
+python3 test/get_previous_releases.py -b -t "$PREVIOUS_RELEASES_DIR" v0.14.3 v28.0
+python3 "$b/app/test/functional/test_runner.py" -j2 --previous-releases --filter='^(feature_unsupported_utxo_db.py|wallet_migration.py)$' --tmpdirprefix="$w" --resultsfile="$w/retry.csv"
+```
+
+The first run passed descriptor wallet backwards compatibility (8 s) and mempool compatibility (2 s). The UTXO and wallet migration tests stopped at fixture setup because v0.14.3 and v28.0 were missing. The release helper fetched and verified both upstream archives. The retry passed the unsupported UTXO database case (3 s) and wallet migration (31 s). All four selected invocations now have passing results. These functional fixtures are upstream Bitcoin Core releases.
