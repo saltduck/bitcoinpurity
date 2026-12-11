@@ -636,3 +636,20 @@ dbus-run-session -- bash -ec '"$w/build/probe" receive > "$w/receiver.log" & p=$
 ```
 
 The receiver verified the application name, replacement ID 0, empty icon name and action list, exact Unicode strings and timeout. It decoded icon_data and verified 128 × 128 RGBA pixels, 512-byte stride, alpha, 8 bits per sample and all 65,536 payload bytes. Both processes exited 0. This covers transport and serialization. Visible compositor presentation and native notifications on Windows and macOS remain unverified by this test. The pinned local Qt 6.8.4 GUI configuration has D-Bus disabled.
+
+### Repeating Freedesktop notification delivery with pinned Qt 6.8.4
+
+Built a fresh shared Qt Base from the staged 6.8.4 source with runtime loading of libdbus. Configured a clean application archive of 3be9322c93. Here `b` is the existing pinned Qt tools build and `old` contains the preceding notification probe.
+
+```sh
+cmake -S "$d/qtbase-everywhere-src-6.8.4" -B "$w/qt" -G Ninja -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_BUILD_TYPE=Release '-DCMAKE_CXX_FLAGS_RELEASE=-O0 -DNDEBUG' -DQT_BUILD_TESTS=OFF -DQT_BUILD_EXAMPLES=OFF -DFEATURE_dbus=ON -DFEATURE_dbus_linked=OFF -DFEATURE_opengl=OFF -DFEATURE_xcb=OFF -DFEATURE_vulkan=OFF -DFEATURE_xkbcommon=OFF -DCMAKE_INSTALL_PREFIX="$w/install"
+cmake --build "$w/qt" --target DBus Widgets QOffscreenIntegrationPlugin -j4
+cmake --build "$w/qt" --target uic -j4
+cmake -S "$w/app-src" -B "$w/app" -G Ninja -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DREQUIRED_QT_VERSION=6.8.4 -DQt6_DIR="$w/qt/lib/cmake/Qt6" -DQt6LinguistTools_DIR="$b/qttools/lib/cmake/Qt6LinguistTools" -DBUILD_TESTS=OFF -DBUILD_DATUM=OFF -DBUILD_SV2=OFF -DWITH_QRSCAN_CAMERA=OFF -DWITH_DBUS=ON
+cmake -S "$old" -B "$w/probe-build" -G Ninja -DSRC="$w/app-src/src" -DCONFIG="$w/app/src" -DQt6_DIR="$w/qt/lib/cmake/Qt6"
+cmake --build "$w/probe-build" -j3
+export w QT_PLUGIN_PATH="$w/qt/plugins" QT_QPA_PLATFORM=offscreen LD_LIBRARY_PATH="$w/qt/lib:$LD_LIBRARY_PATH"
+dbus-run-session -- bash -ec '"$w/probe-build/probe" receive > "$w/receiver.log" & p=$!; for i in {1..100}; do if grep -qx ready "$w/receiver.log"; then break; fi; sleep .02; done; "$w/probe-build/probe"; wait "$p"'
+```
+
+The first application configure attempt needed the uic target. After building it, generation succeeded with USE_DBUS defined. ldd resolved Core, Gui, Widgets and DBus from the isolated 6.8.4 build. PASS: the receiver printed `6.8.4 Notify 128x128 bytes=65536 verified=1`, matching all fields and RGBA bytes checked above. This exercises the application's notification component. The full GUI executable and a visible desktop popup were not tested in this configuration.
