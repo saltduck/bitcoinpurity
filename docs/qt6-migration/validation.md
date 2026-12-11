@@ -467,3 +467,16 @@ The previous 21-file notice set omitted these four upstream texts. Copied forkfd
 The supplied native Windows x64 static configure log reports “Using Qt bundled Jpeg.” Qt Base 6.8.4 identifies bundled libjpeg-turbo 3.1.1 as the qjpeg plugin dependency. The Depends Qt recipe explicitly configures -no-libjpeg. The Windows log establishes configuration only; inclusion in a particular final executable requires its linker or package evidence.
 
 Verified the qtbase-everywhere-opensource-src-6.8.4.tar.xz digest against depends/packages/qt_details.mk with sha256sum -c. Read src/3rdparty/libjpeg/qt_attribution.json from the archive and extracted both LicenseFiles and the CopyrightFile. Compared each notice to its corresponding original with cmp: LICENSE to libjpeg-turbo.txt, ijg-license.txt to libjpeg-ijg.txt and COPYRIGHT.txt to libjpeg-copyright.txt. All passed. Added the IJG binary distribution acknowledgment to the notice README. A local Python zipfile staging check selected share/qt/notices/*.txt and compared every member payload with its source. All 28 matched. Fresh Windows release ZIP verification remains NOT RUN.
+
+### Translation catalog and resource determinism
+
+Linux x86_64 at 1cb5deef12. Used the pinned shared Qt 6.8.4 lrelease and rcc binaries (both reported 6.8.4). Copied all src/qt/locale/*.ts and src/qt/bitcoin_locale.qrc to two distinct temporary roots, preserving the relative locale/ layout. Set SOURCE_DATE_EPOCH=1796973731 in both runs and set the .ts and generated .qm file mtimes to 1000000000 in one root and 1500000000 in the other. For each root out, ran:
+
+```sh
+for f in "$out"/locale/*.ts; do "$b/qttools/bin/lrelease" "$f" -qm "${f%.ts}.qm"; done
+find "$out" -name '*.qm' -exec touch -d "@$stamp" {} +
+"$b/libexec/rcc" --binary "$out/bitcoin_locale.qrc" -o "$out/translations.rcc"
+"$b/libexec/rcc" --name bitcoin_locale "$out/bitcoin_locale.qrc" -o "$out/qrc.cpp"
+```
+
+PASS. All 129 QM files matched across roots and matched the application CMake outputs in app/src/qt/locale byte for byte. The binary resource and generated C++ also matched across roots (SHA-256 a321c325f8cfab33ff118eb8a941e8853a211d3a5e073fe9954a4d0c0f725c63 and 23c75c2131c5970c389dead2a814d96dc9c87a3f7b71bbba915e9335b76bf5ef respectively). A QtCore runtime probe registered the binary resource with QResource::registerResource, successfully loaded every alias under :/translations with QTranslator, and checked that the zh_CN BitcoinGUI string “Show general overview of wallet” resolved to “显示钱包概况”. These are local tool and resource results at a fixed epoch. Whole-archive reproducibility across builders remains pending.
