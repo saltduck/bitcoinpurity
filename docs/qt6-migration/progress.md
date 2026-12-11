@@ -138,3 +138,5 @@ Verified GitHub release selection with synthetic artifacts and the workflow's ac
 Fixed three migration lint findings in the macOS Qt helper, Guix source companion writer mode and Qt proxy test port formatting. All 15 selected repository lints and the pinned Linux GUI CTest passed after the fixes. Updated validation.md with selection and scope. The remote PR still needs CI on a revision carrying these changes.
 
 Fixed the pinned Qt Depends CI environment script so exporting the architecture-specific container name preserves uname errors. Verified both architecture names, failure propagation and the entire repository shell lint with CI's ShellCheck 0.8.0. Updated validation.md. Buildkite lint on the revised branch remains pending.
+
+Verified the Python portion of lint with CI's pinned tools in a clean checkout. Ruff, mypy and encoding checks passed. The repository dead-code scan reported the same three findings as the migration baseline, with none in either changed Python file. Recorded commands and scope in validation.md. Full hosted CI validation remains outstanding.

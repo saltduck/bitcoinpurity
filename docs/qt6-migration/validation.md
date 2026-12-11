@@ -531,3 +531,17 @@ Initial failures: lint-files flagged mode 0644 on the source tar writer with a P
 ### Pinned ShellCheck for CI scripts
 
 Ran the repository's `python3 test/lint/lint-shell.py` with ShellCheck 0.8.0 from ci/lint/04_install.sh on de63d51958. It reported SC2155 in ci/test/00_setup_env_native_qt6_depends.sh: export masked the exit status of the uname command substitution. After separating assignment from export, the complete repository shell lint and `bash -n ci/test/00_setup_env_native_qt6_depends.sh` both exited 0. Sourced the corrected script under bash -eu with uname -m fixtures for x86_64 and aarch64; a child shell saw ci_native_qt6_depends_x86_64 and ci_native_qt6_depends_aarch64 respectively. A failing uname fixture returned 42 through the script under bash -e. The architecture fixtures check environment setup only. Native ARM64 compilation and the full hosted lint run remain pending.
+
+### Pinned Python lint tools
+
+Clean temporary clone at d92249c0ea on Linux. Used Python 3.10.14 from .python-version with the CI pins ruff 0.5.5, mypy 1.4.1, lief 0.13.2, pyzmq 25.1.0 and vulture 2.6. Ran the following with the virtual environment on PATH:
+
+```sh
+"$runner" --lint=py_lint
+python test/lint/lint-python.py
+python test/lint/lint-python-utf8-encoding.py
+python test/lint/lint-python-dead-code.py
+vulture --min-confidence=100 contrib/devtools/symbol-check.py contrib/guix/libexec/write-qt-source-tar.py
+```
+
+Ruff and the encoding check passed. Mypy checked 355 source files successfully. Vulture emitted no findings on the two Python files changed by the migration. The repository dead-code wrapper returns zero even when it reports findings. It reported three in circular-dependencies.py, gen-manpages.py and wallet_createwallet.py. Re-ran the wrapper at baseline 9669f2786d in the disposable clone and compared both logs with diff -u: identical. Full merge-commit Docker lint on the hosted job remains pending.
