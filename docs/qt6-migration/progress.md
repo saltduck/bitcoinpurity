@@ -1,5 +1,11 @@
 # Qt 6 migration progress — recovery record
 
+## Cloud handoff · 2026-12-12 Melbourne
+
+See [handoff.md](handoff.md) for the current state and next actions. Earlier entries below are chronological evidence. The migration remains open. PR [#143](https://github.com/saltduck/bitcoinpurity/pull/143) received six fixes through `1e6d8f5e2a7fb49028b104da142f97b4b19e9dcf`. Build [345](https://buildkite.com/marvin-hong/bitcoin-purity-ci-advanced/builds/345) was running at the handoff snapshot. Verify the newest PR head separately. The seven original working-tree edits match this remote revision exactly. No migration fix remains local only.
+
+Build 344 failed seven jobs. Changes cover MinGW link order, Darwin framework diagnostics, lint, Qt integer sanitizer reporting, the checkbox slot, Signet disk warnings and fuzz scheduling. The wallet replay timeout is still under investigation. The API now provides job logs. Restrict the credential to read-only scopes before routine use.
+
 This is a partial reconstruction from the chat after workspace reconnection. The previous detailed progress log is outstanding.
 
 Recovered feature/qt6-migration on baseline 9669f2786d8fb7a7fbc889c549c3165ce9bf44bd. Restored the 130-path migration delta from the verified unmarked candidate into the working tree. A local recovery branch retains the standalone candidate commit. The seven existing edits outside that delta retain their original diff hash. Restored plan.md verbatim from the maintainer's original attachment.
