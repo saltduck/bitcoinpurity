@@ -232,3 +232,15 @@ cmake --build "$b/build" --target "$target" -j6
 Both configurations found Berkeley DB 4.8.30 and reported legacy wallets ON. In two baseline-only setup attempts, mining to the newly created encrypted legacy wallet followed by walletcreatefundedpsbt returned RPC -4 (insufficient funds), including with an explicitly owned legacy address. The migration GUI had not opened these wallets. The underlying baseline behavior is unresolved.
 
 PASS for the cross-version sequence with an explicit baseline unloadwallet/loadwallet immediately after encrypted wallet creation. Ran `QT_QPA_PLATFORM=offscreen python3 "$w/cross.py"` with fresh isolated XDG directories. Used the SQLite RPC sequence above with descriptors=false, -addresstype=legacy and -changetype=legacy. Baseline checked format=bdb and address ownership before mining. The migrated system Qt 6.8.2 GUI signed and confirmed the baseline PSBT, changed the passphrase and label and backed up the wallet. After downgrade, both the original and restored backup reported format=bdb, descriptors=false and locked state, preserved balances, labels and confirmed history, rejected the previous passphrase and signed new funded PSBTs after unlocking. All three processes shut down with exit 0. Pinned GUI-to-GUI coverage remains outstanding.
+
+### First funding of a newly encrypted legacy wallet
+
+Reproduced independently on baseline bitcoind (9669f2786d) and the migrated Linux GUI (system Qt 6.8.2) using the BDB-enabled binaries above. Ran `python3 "$w/check.py"` and `QT_QPA_PLATFORM=offscreen python3 "$n/check.py"` on separate empty regtest chains with P2P disabled. Each run used three new wallets in sequence. RPC sequence per wallet: createwallet with descriptors=false, optionally unloadwallet/loadwallet immediately, walletpassphrase if encrypted, getnewaddress with address_type=legacy, assert getaddressinfo.ismine, generatetoaddress 105, getwalletinfo. Both processes exited 0 and returned the same observations:
+
+| Legacy wallet | birthtime before mining | Last processed height | txcount | Mature balance |
+| --- | --- | ---: | ---: | ---: |
+| Created encrypted | absent | 105 | 0 | 0 |
+| Created encrypted and reopened before mining | present after reopening | 210 | 105 | 250 |
+| Created unencrypted | present from creation | 315 | 105 | 125 |
+
+Each wallet mined at a different starting height on its run's chain. The latter two balances reflect different subsidy intervals. Source inspection explains the first row: CreateWallet creates a blank wallet before encrypting and generating its legacy keys. The wallet caches the first key time during CWallet::Create, before key generation. AddWallet connects the key-time notifier after generation. The cached wallet birth time remains UNKNOWN_TIME; blockConnected updates the last processed height and returns at the birthday check before scanning transactions. Reopening reads the persisted first-key time. The test reopened before mining and does not establish recovery of previously missed transactions. `git diff 9669f2786d HEAD -- src/wallet` was empty. First funding without reopening: FAIL on both revisions.
