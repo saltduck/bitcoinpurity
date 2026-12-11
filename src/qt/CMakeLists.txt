@@ -4,6 +4,15 @@
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
   enable_language(OBJCXX)
+  if(WITH_QT_VERSION STREQUAL "6")
+    get_target_property(qt_core_framework Qt6::Core FRAMEWORK)
+    if(qt_core_framework)
+      # Clang searches ordinary -isystem directories before -iframework.
+      # Prefer the selected frameworks over Qt headers in a Homebrew include directory.
+      set(CMAKE_CXX_SYSTEM_FRAMEWORK_SEARCH_FLAG "-F")
+      set(CMAKE_OBJCXX_SYSTEM_FRAMEWORK_SEARCH_FLAG "-F")
+    endif()
+  endif()
   set(CMAKE_OBJCXX_FLAGS_RELWITHDEBINFO "${CMAKE_CXX_FLAGS_RELWITHDEBINFO}")
   set(CMAKE_OBJCXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE}")
   set(CMAKE_OBJCXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG}")

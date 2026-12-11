@@ -357,7 +357,8 @@ jobs:
         shell: pwsh
         run: |
           choco install msys2 --version 20260927.0.0 --yes --no-progress
-          C:/tools/msys64/usr/bin/bash -lc "pacman -Sy --noconfirm mingw-w64-x86_64-librsvg mingw-w64-x86_64-imagemagick"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          C:/tools/msys64/usr/bin/bash .github/scripts/install-msys2-svg-tools.sh
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "C:/tools/msys64/mingw64/bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
 
@@ -851,7 +852,8 @@ jobs:
           # databases ("keyring is not writable", "invalid or corrupted
           # database (PGP signature)").
           choco install msys2 --version 20260927.0.0 --yes --no-progress
-          C:/tools/msys64/usr/bin/bash -lc "pacman -Sy --noconfirm mingw-w64-x86_64-librsvg mingw-w64-x86_64-imagemagick"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          C:/tools/msys64/usr/bin/bash .github/scripts/install-msys2-svg-tools.sh
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           "C:\tools\msys64\mingw64\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
       # A self-hosted runner keeps the vcpkg downloads, the vcpkg binary
