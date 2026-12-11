@@ -206,3 +206,5 @@ Build 343 macOS SV2 reached the Qt tests. The SOCKS5 refusal returned UnknownNet
 Build 343 Win64 dynamic stopped before CMake while MSYS2 synchronized package signatures. Both Windows Qt setup paths now use .github/scripts/install-msys2-svg-tools.sh to reuse working renderers and retry a failed pacman invocation up to three times. Native rerun pending.
 
 Build 344 Win64 cross failed linking bitcoin-qt.exe. Added bcrypt to the MinGW CURL::libcurl link interface in src/datum/CMakeLists.txt to order the import library after static curl. A focused MinGW link reproduced the failure and linked with the fix. Full cross deploy rerun pending.
+
+Build 344 macOS cross failed on QtGui qevent.h shadow warnings after the framework precedence change. Restricted -F to native Qt 6 framework builds in src/qt/CMakeLists.txt and marked the Qt module include prefixes as system headers there. Cross builds retain CMake's -iframework. Rerun macOS cross and native CI.
