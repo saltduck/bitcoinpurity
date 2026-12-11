@@ -146,3 +146,5 @@ Reviewed both added diagnostics from the pinned CI spelling checker against the 
 The full local ci/lint/06_script.sh entry point passed in a clean clone on the migration commit range with all pinned lint tools present. Advisory spelling and dead-code output is tracked separately. Recorded scope and invocation in validation.md. The hosted PR merge-commit job still requires a run on the revised branch.
 
 The pinned Linux Qt 6.8.4 GUI suite passed under Clang 19 ASan and UBSan with leak detection enabled. A second run passed with no leak suppressions. Updated validation.md with configuration, runtime verification and the distinction from the outstanding full CI sanitizer matrix.
+
+Completed the full Clang 19 ASan/UBSan Linux build. Of 155 CTest entries, 154 passed including the pinned GUI. An isolated rerun confirmed the sole failure, a 640-byte Berkeley DB leak in wallet_tests. Recorded both runs and allocation stacks in validation.md. Next compare with the migration baseline before attributing the leak. Native macOS and Windows CI still need to exercise the local fixes.

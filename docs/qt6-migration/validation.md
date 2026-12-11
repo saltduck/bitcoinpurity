@@ -569,3 +569,15 @@ ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_
 ```
 
 PASS in 5.44 s using the repository LSan suppression file. Repeated with LSAN_OPTIONS unset and fresh XDG directories: PASS in 5.91 s. Seven Qt Test suites reported 51 passes including setup/cleanup, zero failures and zero skips. The QR image and live signed-manifest checks passed. No ASan, LSan or UBSan diagnostics. Confirmed __asan_init and __ubsan_handle_type_mismatch_v1 in the GUI test executable with nm. Instrumentation covers the application build; Qt itself was prebuilt. The Clang 21 CI matrix with additional integer and float-divide checks, USDT and its functional tests remains outstanding.
+
+### Full Linux CTest with Clang 19 ASan and UBSan
+
+Using the Debug configuration, staged dependencies and runtime environment above, with fresh XDG directories and LSAN_OPTIONS unset, ran:
+
+```sh
+cmake --build "$w/build" -j5
+ctest --test-dir "$w/build" -j4 --no-tests=error --output-on-failure --output-junit "$x/results.xml"
+ASAN_OPTIONS=detect_leaks=1:halt_on_error=1:fast_unwind_on_malloc=0 ctest --test-dir "$w/build" -R '^wallet_tests$' --no-tests=error --output-on-failure
+```
+
+Default build PASS. Full CTest FAIL in 297.36 s, 154 passed, one failed and zero skipped. The GUI suite passed. wallet_tests passed its Boost assertions, then LeakSanitizer reported 640 bytes in four allocations. The isolated rerun reproduced the same leak in 50.74 s. All four allocations went through Berkeley DB 4.8 __lock_open, DbEnv::open and BerkeleyDatabase::Verify. Two came from LoadReceiveRequests and two from CreateWallet. git diff 9669f2786d..0f3b634ae7 showed no changes to src/wallet/bdb.cpp or src/wallet/test/wallet_tests.cpp. A baseline runtime comparison remains pending.
