@@ -351,3 +351,16 @@ Built a fresh Linux x86_64 Clang 19 Release configuration from the same migratio
 Reviewed the active Linux, BSD and macOS build guides against CMakeLists.txt. WITH_QT_VERSION still defaults to 5, so a fresh native GUI configure needs both -DBUILD_GUI=ON and -DWITH_QT_VERSION=6. The macOS SQLite and UPnP examples omitted the selector. The Linux package instructions now present both flags together. Checked the Rust 1.96.0 prerequisite against src/sv2/CMakeLists.txt and src/sv2/rust-toolchain.toml and the rustup installation command against the CI workflow.
 
 On Linux, a fresh Ninja configure with the two GUI flags found the staged system Qt 6.8.2, then stopped at the missing Cargo dependency. Disabling SV2 next exposed a missing jansson.h for DATUM. Ran `cmake -S "$d/src" -B "$w" -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DBUILD_SV2=OFF -DBUILD_DATUM=OFF` in the staged Linux dependency environment: configure and generation passed and reported GUI ON (Qt 6). This verifies the system-Qt selector. Native macOS and a default-feature Linux build were not run in this check.
+
+### DATUM mining with the pinned Qt GUI
+
+Linux x86_64, Clang 19 Debug, Qt 6.8.4, SQLite and BDB enabled. Downloaded and extracted the Debian trixie development and runtime packages for libcurl (8.14.1), Jansson (2.14) and libsodium (1.0.18) into a temporary dependency prefix p. Added p to CMAKE_PREFIX_PATH and its lib/x86_64-linux-gnu to LD_LIBRARY_PATH. Ran:
+
+```sh
+cmake -S "$d/src" -B "$b/app" -DBUILD_DATUM=ON -DBUILD_SV2=OFF -DCURL_LIBRARY_RELEASE="$p/lib/x86_64-linux-gnu/libcurl.so" -DCURL_INCLUDE_DIR="$p/include/x86_64-linux-gnu"
+cmake --build "$b/app" --target test_bitcoin-qt bitcoind -j4
+bash "$b/run-pinned-gui-ctest.sh"
+python3 "$b/app/test/functional/test_runner.py" -j1 feature_datum.py --tmpdirprefix="$w" --resultsfile="$w/datum.csv"
+```
+
+The prior pinned GUI CTest harness selected test_bitcoin-qt, verified the Qt libraries and enabled the live signed manifest check. PASS in 2.18 s. Eight mining-page test methods passed, covering fractional share work, hashrate calculations, windows and resets, visibility/history, axis units, network hashrate and estimated chance, best-share formatting and share/block labels. The SV2 settings and credential-masking method explicitly SKIPPED because SV2 was disabled. The separate DATUM regtest functional test passed in 50 s. These results apply to DATUM-enabled, SV2-disabled binaries.
