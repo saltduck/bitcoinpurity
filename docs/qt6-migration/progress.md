@@ -172,3 +172,5 @@ Exercised the Linux x86_64 release workflow packaging step twice with the local 
 Ran the release workflow's executable version checks and feature_ipc_gui.py against the extracted local Linux archive. The GUI's regtest RPC, block generation, next block template and shutdown checks passed. Recorded the commands and shared runtime scope in validation.md. Final static release artifact and ABI validation remain pending.
 
 Confirmed the cloud executor lacks Guix and sufficient store space for the final Linux build. Prepared and locally verified a small baseline-dependent Git bundle of df7c099eb7 for the maintainer's Mac-to-builder route. Updated validation.md with prerequisite, digest and verified import. Next build that exact revision on the Guix host and retain its manifest and ELF check results.
+
+Confirmed the generated x86_64 and AArch64 Linux Depends toolchains select Qt major 6, require 6.8.4 and point CMake at the target prefix. A clean NO_QT=1 control disabled the GUI and omitted the Qt pin. Updated validation.md with test scope and the corrected isolation of the headless probe. Final Guix binaries remain pending.

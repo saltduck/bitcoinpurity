@@ -746,3 +746,14 @@ PASS. The daemon and CLI reported v1.3.0. The functional test started the extrac
 Candidate df7c099eb7b6845d4d42fc0a715a6e83e9f18888: final-revision x86_64-linux-gnu Guix build and ABI checks NOT RUN. The cloud executor had no guix executable, /gnu/store or Guix daemon socket. Both /tmp and /workspace reported 8.7 GiB available on the same filesystem. contrib/guix/README.md calls for 16 GB for the store and another 8 GB per target. The only bitcoinpurity-*-x86_64-linux-gnu.tar.gz found under those workspace and temporary roots was the historical v1.3.1 release.
 
 Prepared an incremental Git bundle for the existing Mac-to-Guix-host route using `git bundle create "$bundle" feature/qt6-migration ^9669f2786d`. SHA-256 1c8785b65d6835d7d012acf4923daf368ebeee00af8294c0e85a58d440addcfb. In a fresh bare repository populated with baseline 9669f2786d8fb7a7fbc889c549c3165ce9bf44bd, git bundle verify passed. Fetched the feature ref and compared its tree ID with the source revision: identical. This verifies source transfer only. The target build, extracted ELF checks and independent binary comparison remain open.
+
+### Qt selection in generated Linux Depends toolchains
+
+Used the toolchain-generating Make recipe from 5522f6648f and a CMake project with languages disabled to inspect only the generated cache defaults. Exported depends from Git into temporary directories. For each HOST selected NO_USDT=1, adding NO_QT=1 for the headless control. Derived prefix and id from make print-host_prefix and print-final_build_id. Ran:
+
+```sh
+make -s "${args[@]}" -o "$prefix/.stamp_$id" -o check-packages "$prefix/toolchain.cmake"
+cmake -S "$w/probe" -B "$build" -G Ninja --toolchain "$prefix/toolchain.cmake" -DTEST_GUI="$gui"
+```
+
+PASS for x86_64-pc-linux-gnu and aarch64-linux-gnu: both fresh CMake caches had BUILD_GUI=ON, WITH_QT_VERSION=6, REQUIRED_QT_VERSION=6.8.4 and Qt6_DIR under the target Qt6_ROOT. PASS for a clean x86_64-pc-linux-gnu NO_QT=1 control: BUILD_GUI=OFF and neither Qt6_DIR nor REQUIRED_QT_VERSION was set. The first headless probe reused the GUI toolchain output because its stamp prerequisite had been skipped for this generation-only test. Repeated from a separate clean source directory. No Depends libraries or cross binaries were compiled in this probe.
