@@ -192,3 +192,5 @@ Extended contrib/macdeploy/check_bundle.sh to resolve explicit executable-relati
 Prepared a Git bundle of revision 91f36ade72 for native CI diagnosis and verified checkout against the remote migration branch in an isolated repository. Next action is native execution of the corrected macOS and Windows SV2 jobs.
 
 Buildkite 342 ARM32 stopped at Qt preprocessing. Changed depends/packages/qt.mk to enter qtbase in a subshell for the INI compatibility patch because BusyBox patch rejects -d. The arm-linux-gnueabihf qt_preprocessed target passed locally with BusyBox patch. Full ARM CI rerun remains pending.
+
+Buildkite 342 native ARM64 failed while Depends selected the host makefile, before Qt preprocessing. Reproduced the reported error for empty and invalid HOST inputs. Await the actual make invocation and config.guess/config.sub diagnostics from the job before changing host selection.
