@@ -11,6 +11,11 @@ on:
 
   # Also allow manual test runs from the Actions page.
   workflow_dispatch:
+    inputs:
+      linux_arm64_only:
+        description: Build and verify the Linux ARM64 release archive only
+        type: boolean
+        default: false
 
 # Jobs only read the repository, except where a job asks for more.
 permissions:
@@ -25,6 +30,7 @@ jobs:
   # ============================================================
   linux-x86_64:
     name: Linux x86_64
+    if: inputs.linux_arm64_only != true
     runs-on: ubuntu-24.04
     container: quay.io/pypa/manylinux_2_28_x86_64@sha256:7b5703aadd717d6713068e4b088f2112377b303ca887904d560361a1d1e753ad
     defaults:
@@ -281,6 +287,7 @@ jobs:
   # ============================================================
   macos-arm64:
     name: macOS Apple Silicon
+    if: inputs.linux_arm64_only != true
     runs-on: macos-15
     timeout-minutes: 120
 
@@ -560,6 +567,7 @@ jobs:
   # ============================================================
   windows-x86_64:
     name: Windows x64
+    if: inputs.linux_arm64_only != true
     runs-on: windows-2022
     timeout-minutes: 120
 
