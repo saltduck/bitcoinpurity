@@ -1,5 +1,39 @@
 # Qt 6 migration progress — recovery record
 
+## Linux ARM64 release acceptance · 2026-12-14 Melbourne
+
+Built and packaged the local ARM64 release candidate with static Qt 6.8.4 and glibc 2.28. Verified all 29 notice-directory files, ran the extracted daemon, CLI and GUI in an offline Cortex-A72 guest, and passed both ELF checks on all three AArch64 binaries. The ARM64 LIEF wheel requires a newer libstdc++ symbol than the runtime image provides. The release workflow now checks the ARM64 archive in a separate job using the same pinned LIEF version. See [validation.md](validation.md#linux-arm64-release-workflow-follow-up).
+
+## Linux release candidate follow-up · 2026-12-14 Melbourne
+
+Reproduced and corrected Linux release build failures for OpenSSL's Perl requirements, pkgconf 1.4.2's version probe, and mixed GCC toolsets. Declared the three XCB runtime packages needed to launch the extracted GUI on the workflow runner. Scoped the older glibc POSIX shared-memory dependency to the GUI in the ELF dependency check. Added the missing xcb-util-cursor notice and verified the linked code and its notice in the packaged candidate.
+
+The local x86_64 manylinux glibc 2.28 candidate passed the extracted binaries' hardening and symbol checks, the GUI and mining-template smoke test, and the packaged SQLite/BDB wallet smoke. All 29 notice-directory files match the candidate source, and the recipient reproduced the Qt 6.8.4 source companion. Linux ARM64 workflow syntax passed. See [validation.md](validation.md#linux-x86_64-release-workflow-follow-up).
+
+## Additional acceptance on the current PR head · 2026-12-14 Melbourne
+
+Generated the source package on `463acd77ef9c` and verified that all 17 Qt patch files and 28 notice-directory files match the committed tree. The recipient reproduced the Qt 6.8.4 source companion byte for byte from the extracted source. The full legacy-wallet functional case also passed with the pinned Berkeley DB 4.8.30 and the previous-releases job's seed. See [validation.md](validation.md#source-packaging-on-the-current-pr-head).
+
+The Debian 12 Clang 16.0.6 no-wallet Depends build passed with static Qt 6.8.4, DATUM and SV2 enabled. Its 141 CTest entries, ten selected functional invocations and the shared kernel genesis smoke passed. All six project hardening targets passed. The hosted CI run remains open. See [validation.md](validation.md#debian-bookworm-no-wallet-depends-build).
+
+## Buildkite acceptance follow-up · 2026-12-14 Melbourne
+
+Build 346 concluded at 22 passes and five failures on `463acd77ef9c`. The complete 217-target fuzz replay, MinGW deploy, ARM64 Depends and lint all ran and passed. The hosted ASan GUI test reached the same quirc loop exit already fixed in the local worktree. Verified the MSan timeout in the P2P test log and the previous-releases exit from the legacy wallet tool. See [validation.md](validation.md#buildkite-346-final-results).
+
+The local wallet test now checks stderr and preserves the actual diagnostic on a failed tool invocation. Its full descriptor and legacy functional cases passed under Clang ASan/UBSan/integer with system BDB 5.3. All three standalone salvage checks passed with pinned BDB 4.8.30. The same sanitizer build passed the v1 P2P functional case with the failing hosted job's random seed. Hosted previous-releases and MSan validation remain open.
+
+Local sanitizer CTest passed 155 of 156 entries. The GUI entry was the sole failure after all its assertions passed. LeakSanitizer traced the report to the system libproxy backend during an automatic update request. Disabled the automatic update and broadcast checks in the GUI test entry point. The rebuilt GUI suite passed twice with the CI sanitizer settings, including an 86-second run with the QR, HTTPS and SOCKS5 tests.
+
+## Buildkite follow-up · 2026-12-12 Melbourne
+
+Build 345 was canceled. Build 346 on PR #143 head `463acd77ef9c` imported all 27 workflow jobs. Reviewed both the live importer configuration and the failure logs. The tidy job stopped while the agent tried to write its shared global Git configuration. The no-wallet job reached container setup and stopped on a concurrent Docker image prune. The local container script now logs a prune failure and proceeds to start the build container. A simulated prune conflict reached the test entry point and exited successfully. The container-start failure control still propagated its exit code. See [validation.md](validation.md#buildkite-345-and-346).
+
+On build 346, the native ARM64 macOS job built the pinned Qt configuration and passed the GUI and functional suites. This supplies native CI evidence for the checkbox slot fix from build 344. The macOS x86_64 cross build also passed after the framework-header fix. Windows x64 SV2 passed with static Qt 6.8.4 for both the SV2/DATUM-enabled build and the build without either backend, verifying the CMake version argument changes. The dedicated dynamic Qt 6.8.4 Windows job passed setup, build and GUI tests.
+
+Reproduced the build 344 Qt array alignment report with the original suppression file in a local Ubuntu 24.04 GUI sanitizer build. With the current suppression, the suite exposed a quirc wrap on loop exit and Qt 6.4.2's SOCKS5 refusal error mapping. A bounded histogram loop and a version condition based on the Qt 6.5.3 mapping fix passed the local GUI CTest. The hosted sanitizer matrix still needs to run with both changes.
+
+The no-wallet GUI test and libbitcoinkernel smoke passed on the local Ubuntu build. The isolated wallet fuzz replay finished with exit 0 after 27 minutes 46 seconds using the build 344 corpus. The hosted multi-worker replay and pinned no-wallet matrix remain open.
+
 ## Cloud handoff · 2026-12-12 Melbourne
 
 See [handoff.md](handoff.md) for the current state and next actions. Earlier entries below are chronological evidence. The migration remains open. PR [#143](https://github.com/saltduck/bitcoinpurity/pull/143) received six fixes through `1e6d8f5e2a7fb49028b104da142f97b4b19e9dcf`. Build [345](https://buildkite.com/marvin-hong/bitcoin-purity-ci-advanced/builds/345) was running at the handoff snapshot. Verify the newest PR head separately. The seven original working-tree edits match this remote revision exactly. No migration fix remains local only.
@@ -46,13 +80,13 @@ The baseline is `9669f2786d8fb7a7fbc889c549c3165ce9bf44bd`. Each checkbox below 
 
 | Phase | Recorded evidence | Next acceptance item |
 | --- | --- | --- |
-| [ ] 0 · Audit | Baseline, migration delta and three primary upstream references recovered | Reconcile the original detailed audit and the outstanding upstream adaptation inventory. |
-| [ ] 1 · GUI source | Qt 6 GUI builds and runtime checks on Linux, macOS ARM64 and Windows x64 | Mining-page tests passed on pinned Linux with both backends. Verify multi-display behavior. |
-| [ ] 2 · Depends | Shared 6.8.4 source pins, host/target recipes and cache invalidation verified | Tie release-target and native-tool results to the final revision. |
+| [ ] 0 · Audit | Baseline, migration delta and upstream compiler and platform patch inventory recorded | Reconcile the original detailed audit. |
+| [ ] 1 · GUI source | Qt 6 GUI builds and runtime checks on Linux, macOS ARM64 and Windows x64. Virtual mixed-DPI transitions passed | Verify moving windows between physical displays with different scaling. |
+| [ ] 2 · Depends | Shared 6.8.4 source pins, host/target recipes and cache invalidation verified. All nine Guix HOST configurations resolve both pins on the current PR head | Tie release-target builds and native-tool executions to the final revision. |
 | [ ] 3 · HTTPS and proxy | System Qt TLS, signed manifest, loopback certificate failures, SOCKS5 and artifact checks passed | Verify required backends on final pinned platform builds. |
 | [ ] 4 · Multimedia | System Qt 6.8.2 QR file and synthetic video-sink tests passed, including post-cancel handling | Exercise capture and decode with camera hardware. |
-| [ ] 5 · MSVC | Historical static/dynamic builds, CTest and plugin relocation checks passed | Run the updated Windows SV2 configure and build on the native agent. |
-| [ ] 6 · CI | Build 341 has eight failing jobs and a failing aggregate on PR head 59cb4e2de2d3. The no-wallet check reports success. macOS and Windows fixes are local | Obtain native CI results from a revision containing both fixes. |
+| [ ] 5 · MSVC | Build 346 passed the static SV2 and both dedicated Windows Qt jobs. Historical CTest and plugin relocation checks passed | Verify the final package and minimum Windows runtime. |
+| [ ] 6 · CI | Build 346 completed 22 of 27 jobs successfully, including the full fuzz replay, lint and pinned Linux jobs | Resolve the five failures recorded in validation.md and run the matrix on a candidate carrying the local fixes. |
 | [ ] 7 · Guix | Historical target builds, recipient source archive equality and Qt patch preprocessing verified | Compare unsigned output hashes from independent builds of the same source. |
 | [ ] 8 · Packaging | Linux, Darwin and Windows artifact and notice checks recorded by revision | Verify remaining runtime floors, 28 notices in new artifacts, and configuration-specific license coverage. |
 | [ ] 9 · Wallet and GUI data | Pinned Qt 5.15.19 → 6.8.4 → 5.15.19 Linux GUI round trip passed for encrypted SQLite and BDB wallets and widget state | Coin control, proxy settings and a published Qt 5 SQLite round trip passed. A published Qt 6 counterpart is still unavailable. |
@@ -66,6 +100,16 @@ The baseline is `9669f2786d8fb7a7fbc889c549c3165ce9bf44bd`. Each checkbox below 
 | [#30997](https://github.com/bitcoin/bitcoin/pull/30997), switch to Qt 6 | `639279e86a6edd6cb68e8cf077d14337bcd13959` | The cross-build follows the split between shared module metadata (`248613eb3ee034bf143821a51635e697dc114e6c`) and native build tools (`ab399c4db2e98aee8e01323c4c6cca48b520dc7f`). The target recipe selects Purity's TLS backend and enables SOCKS5 for official downloads. The intermediate upstream 6.7.3 version was excluded. |
 | [#35709](https://github.com/bitcoin/bitcoin/pull/35709), Qt 6.8.4 inputs | `bc49bd154a31b285c0f89be51767a424ac380924` | `depends/packages/qt_details.mk` matches this upstream revision byte for byte, including all six SHA-256 values. |
 | [#37103](https://github.com/bitcoin/bitcoin/pull/37103), missing declaration for getenv | `9846bf760be0104ff1f40f790737ab7d522b3941` | Both Qt recipes apply `fix_missed_headers.patch`. The patch matches upstream after ignoring trailing whitespace and adds stdlib.h to qsimd.cpp. |
+
+### Additional upstream Depends adaptations verified on the current PR head
+
+| Upstream commits | Purity application |
+| --- | --- |
+| [d7e972a90d59](https://github.com/bitcoin/bitcoin/commit/d7e972a90d59bbf705bd06f5d2606cccd1dcdcf9), [3cb4d6066b83](https://github.com/bitcoin/bitcoin/commit/3cb4d6066b83348411c43587605b624f067dbbf3) and [473e5f8efcda](https://github.com/bitcoin/bitcoin/commit/473e5f8efcdabc584b99f72c364cf15afad1ca97) | The target recipe applies the six GCC 16 header and template patches. Their patch bodies match upstream, with hunk positions adjusted for Qt 6.8.4 where needed. |
+| [3aeccb7d739c](https://github.com/bitcoin/bitcoin/commit/3aeccb7d739c7e9a82c95fbc8f5647ea85a79635) | The Apple Silicon `qyieldcpu.h` patch matches upstream and is applied by both Depends recipes and the native macOS Qt helper. |
+| [6848ed56dc5f](https://github.com/bitcoin/bitcoin/commit/6848ed56dc5f2c0f7cf8d67271896f81116352ec) | The static XCB fixes match the upstream patch body. The target recipe also enables HTTP, SOCKS5 and the platform TLS options used by Purity. |
+| [8558902e576e](https://github.com/bitcoin/bitcoin/commit/8558902e576e2c2d66f6083b66953dd6cc464de4) | The pinned Qt Base source already has the Windows 11 spinbox size fix and removes the old forced-width property. Purity registers the pinned Qt release's modern Windows style plugin in static builds. |
+| [bitcoin/bitcoin#32764](https://github.com/bitcoin/bitcoin/pull/32764), `d472a7798ac1ef0d7fe1fa11709e2cd2f9c6b4f3` | The separate LLVM-only Guix Darwin transition is outside this migration. The existing Guix toolchain is retained and its Qt native compiler settings are passed separately to Depends. |
 
 The Linux x86_64 system Qt 6.8.2 GUI and GUI test executable built from c2242a3bc3. Loopback TLS, authenticated SOCKS5, proxy failure, redirect policy, artifact verification, cancellation, resume and QR image round-trip tests passed. The opt-in GUI test retrieved the live signed official manifest successfully. The release pin rejected Qt 6.8.2 when 6.8.4 was required. A separate Qt 5.15.15/6.8.2 widget probe preserved window size and transaction-header layout in both directions. Physical camera capture and the exact-version application and wallet round trip remain open. Depends cache invalidation passed for changes to version, source digest, shared patch, target options and native tool options.
 
