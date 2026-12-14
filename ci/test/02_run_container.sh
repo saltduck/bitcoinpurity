@@ -93,7 +93,8 @@ if [ -z "$DANGER_RUN_CI_ON_HOST" ]; then
   fi
   echo "Prune all dangling $CI_IMAGE_LABEL images"
   # When detecting podman-docker, `--external` should be added.
-  docker image prune --force --filter "label=$CI_IMAGE_LABEL"
+  # Concurrent jobs on a shared Docker daemon may already be pruning images.
+  docker image prune --force --filter "label=$CI_IMAGE_LABEL" || echo "Continuing without pruning dangling $CI_IMAGE_LABEL images"
 
   # A failed run exits before the container is killed below. On a persistent
   # (self-hosted) runner that container would keep the name in use and make

@@ -266,8 +266,8 @@ void URITests::socks5Proxy()
         network_error = reply->error();
     });
     const auto failed = FetchOfficialManifest(retry, direct_req, /*timeout_ms=*/5000);
-#if QT_VERSION < QT_VERSION_CHECK(6, 3, 0) || defined(Q_OS_MACOS)
-    // Older Qt and the macOS Qt 6 network backend can report a refused proxy as unknown.
+#if QT_VERSION < QT_VERSION_CHECK(6, 5, 3) || defined(Q_OS_MACOS)
+    // Qt before 6.5.3 and the macOS network backend can report a refused proxy as unknown.
     QVERIFY(network_error == QNetworkReply::ProxyConnectionRefusedError ||
             network_error == QNetworkReply::UnknownNetworkError);
 #else
