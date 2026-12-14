@@ -39,6 +39,8 @@ The Qt XCB platform plugin can include XCB-XInput under the MIT terms in
 xcb-xinput.txt. Copyright (C) 2001-2006 Bart Massey, Jamey Sharp and Josh
 Triplett; Copyright (C) 2006 Peter Hutterer; Copyright (C) 2013 Daniel
 Martin.
+The Linux Depends XCB platform plugin links xcb-util-cursor. Its copyright
+notices and permission terms are in xcb-util-cursor.txt.
 
 Camera-enabled GUI builds use Qt Multimedia, available under LGPLv3.
 The native macOS build uses Qt's Darwin media plugin and uses the qsb

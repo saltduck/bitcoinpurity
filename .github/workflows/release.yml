@@ -41,7 +41,8 @@ jobs:
       - name: Install pinned build prerequisites
         run: |
           test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
-          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool patch pkgconf-pkg-config xcb-util-cursor xz
+          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool \
+            libxkbcommon-x11 patch perl-core pkgconf-pkg-config xcb-util-cursor xcb-util-keysyms xcb-util-wm xz
           /opt/python/cp311-cp311/bin/python -m venv "$RUNNER_TEMP/build-tools"
           "$RUNNER_TEMP/build-tools/bin/python" -m pip install --only-binary=:all: cmake==3.31.6 ninja==1.11.1.4 lief==0.13.2
           echo "$RUNNER_TEMP/build-tools/bin" >> "$GITHUB_PATH"
@@ -56,6 +57,9 @@ jobs:
         run: |
           cmake -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$DEPENDS_TOOLCHAIN" \
+            -DCMAKE_C_COMPILER="$(command -v gcc)" \
+            -DCMAKE_CXX_COMPILER="$(command -v g++)" \
+            -DPKG_CONFIG_EXECUTABLE="$PWD/.github/scripts/manylinux-pkg-config.sh" \
             -DCMAKE_SKIP_BUILD_RPATH=TRUE \
             "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-O2" \
             -DCMAKE_CXX_STANDARD_LIBRARIES=-lgcc \
@@ -151,9 +155,10 @@ jobs:
       - name: Install pinned build prerequisites
         run: |
           test "$(getconf GNU_LIBC_VERSION)" = "glibc 2.28"
-          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool patch pkgconf-pkg-config xcb-util-cursor xz
+          dnf -y install autoconf automake bison bzip2 file fontconfig ImageMagick librsvg2-tools libtool \
+            libxkbcommon-x11 patch perl-core pkgconf-pkg-config xcb-util-cursor xcb-util-keysyms xcb-util-wm xz
           /opt/python/cp311-cp311/bin/python -m venv "$RUNNER_TEMP/build-tools"
-          "$RUNNER_TEMP/build-tools/bin/python" -m pip install --only-binary=:all: cmake==3.31.6 ninja==1.11.1.4 lief==0.13.2
+          "$RUNNER_TEMP/build-tools/bin/python" -m pip install --only-binary=:all: cmake==3.31.6 ninja==1.11.1.4
           echo "$RUNNER_TEMP/build-tools/bin" >> "$GITHUB_PATH"
 
       - name: Build pinned dependencies
@@ -166,6 +171,9 @@ jobs:
         run: |
           cmake -B build -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$DEPENDS_TOOLCHAIN" \
+            -DCMAKE_C_COMPILER="$(command -v gcc)" \
+            -DCMAKE_CXX_COMPILER="$(command -v g++)" \
+            -DPKG_CONFIG_EXECUTABLE="$PWD/.github/scripts/manylinux-pkg-config.sh" \
             -DCMAKE_SKIP_BUILD_RPATH=TRUE \
             "-DCMAKE_EXE_LINKER_FLAGS=-Wl,--as-needed -static-libstdc++ -Wl,--exclude-libs,ALL -Wl,-O2" \
             -DCMAKE_BUILD_TYPE="${BUILD_TYPE}" \
@@ -207,14 +215,12 @@ jobs:
             --owner=0 --group=0 --numeric-owner --mode='u=rwX,go=rX' \
             -C release -cf - "${PACKAGE}" | gzip -n > "${PACKAGE}.tar.gz"
 
-      - name: Verify extracted release binaries and GUI
+      - name: Start extracted release binaries and GUI
         shell: bash
         run: |
           mkdir "$RUNNER_TEMP/release-extracted"
           tar -xzf "${PACKAGE}.tar.gz" -C "$RUNNER_TEMP/release-extracted"
           diff -r share/qt/notices "$RUNNER_TEMP/release-extracted/$PACKAGE/share/qt-notices"
-          python3 contrib/devtools/security-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
-          python3 contrib/devtools/symbol-check.py "$RUNNER_TEMP/release-extracted/$PACKAGE/bin/"*
           export BITCOIND="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoind"
           export BITCOINCLI="$RUNNER_TEMP/release-extracted/$PACKAGE/bin/bitcoin-cli"
           mkdir "$RUNNER_TEMP/release-version"
@@ -228,6 +234,46 @@ jobs:
           name: linux-arm64
           path: bitcoin-purity-*.tar.gz
           if-no-files-found: error
+
+  verify-linux-arm64:
+    name: Linux ARM64 ELF checks
+    needs: linux-arm64
+    runs-on: ubuntu-24.04
+    # The pinned aarch64 LIEF wheel needs GLIBCXX_3.4.26, which the ARM64 release image lacks.
+    container: quay.io/pypa/manylinux_2_28_x86_64@sha256:7b5703aadd717d6713068e4b088f2112377b303ca887904d560361a1d1e753ad
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout ELF checkers
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Download ARM64 release archive
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-arm64
+          path: ${{ runner.temp }}/arm64-artifact
+
+      - name: Verify ARM64 ELF hardening and ABI
+        shell: bash
+        run: |
+          /opt/python/cp311-cp311/bin/python -m venv "$RUNNER_TEMP/elf-tools"
+          python="$RUNNER_TEMP/elf-tools/bin/python"
+          "$python" -m pip install --only-binary=:all: lief==0.13.2
+          shopt -s nullglob
+          archives=("$RUNNER_TEMP/arm64-artifact/"bitcoin-purity-*-aarch64-linux-gnu.tar.gz)
+          test "${#archives[@]}" -eq 1
+          package=${archives[0]##*/}
+          mkdir "$RUNNER_TEMP/release-extracted"
+          tar -xzf "${archives[0]}" -C "$RUNNER_TEMP/release-extracted"
+          binaries=("$RUNNER_TEMP/release-extracted/${package%.tar.gz}/bin/"*)
+          test "${#binaries[@]}" -gt 0
+          for binary in "${binaries[@]}"; do
+            LC_ALL=C readelf -h "$binary" | grep -E 'Machine:[[:space:]]+AArch64$'
+          done
+          "$python" contrib/devtools/security-check.py "${binaries[@]}"
+          "$python" contrib/devtools/symbol-check.py "${binaries[@]}"
 
 
   # ============================================================
@@ -693,6 +739,7 @@ jobs:
     needs:
       - linux-x86_64
       - linux-arm64
+      - verify-linux-arm64
       - macos-arm64
       - windows-x86_64
 

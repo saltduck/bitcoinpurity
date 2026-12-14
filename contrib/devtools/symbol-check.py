@@ -236,9 +236,13 @@ def check_RUNPATH(binary) -> bool:
     return True
 
 def check_ELF_libraries(binary) -> bool:
+    allowed_libraries = ELF_ALLOWED_LIBRARIES
+    if Path(filename).name == 'bitcoin-qt':
+        # Qt uses librt for POSIX shared memory on older glibc targets.
+        allowed_libraries = allowed_libraries | {'librt.so.1'}
     ok: bool = True
     for library in binary.libraries:
-        if library not in ELF_ALLOWED_LIBRARIES:
+        if library not in allowed_libraries:
             print(f'{filename}: {library} is not in ALLOWED_LIBRARIES!')
             ok = False
     return ok
