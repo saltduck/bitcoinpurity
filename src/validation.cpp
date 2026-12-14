@@ -4642,7 +4642,7 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
         if (!CheckTransaction(*tx, tx_state)) {
             // CheckBlock() does context-free validation checks. The only
             // possible failures are consensus failures.
-            assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS);
+            assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS_PERMANENT);
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s", tx->GetHash().ToString(), tx_state.GetDebugMessage()));
         }

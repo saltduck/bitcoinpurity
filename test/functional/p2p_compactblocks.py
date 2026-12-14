@@ -10,6 +10,7 @@ from test_framework.blocktools import (
     NORMAL_GBT_REQUEST_PARAMS,
     add_witness_commitment,
     create_block,
+    create_empty_fork,
 )
 from test_framework.messages import (
     BlockTransactions,
@@ -147,6 +148,7 @@ class CompactBlocksTest(BitcoinTestFramework):
         self.num_nodes = 1
         self.extra_args = [[
             "-acceptnonstdtxn=1",
+            "-blockreconstructionextratxn=1",
         ]]
         self.utxos = []
 
@@ -374,6 +376,44 @@ class CompactBlocksTest(BitcoinTestFramework):
                 assert_equal(shortid, header_and_shortids.shortids[0])
                 header_and_shortids.shortids.pop(0)
             index += 1
+
+    def test_extrapool_on_parked_fork(self, peer):
+        node = self.nodes[0]
+        txid, index, value = self.utxos.pop()
+        tx = CTransaction()
+        tx.vin = [CTxIn(COutPoint(txid, index))]
+        # RDTS output-size limits apply in the mempool even before activation.
+        tx.vout = [CTxOut(value - 1000, CScript([OP_TRUE, OP_DROP] * 17 + [OP_TRUE]))]
+        tx.rehash()
+        with node.assert_debug_log(["bad-txns-vout-script-toolarge"]):
+            peer.send_and_ping(msg_tx(tx))
+        assert tx.hash not in node.getrawmempool()
+
+        # A permanent failure must not evict the only extra transaction.
+        invalid = CTransaction(tx)
+        invalid.vin = [tx.vin[0], tx.vin[0]]
+        invalid.rehash()
+        with node.assert_debug_log(["bad-txns-inputs-duplicate"]):
+            peer.send_and_ping(msg_tx(invalid))
+
+        root, child = create_empty_fork(node, fork_length=2)
+        active_tip = self.generate(self.wallet, 1)[0]
+        node.submitheader(CBlockHeader(root).serialize().hex())
+        node.parkblock(root.hash)
+        node.submitblock(root.serialize().hex())
+        child.vtx.append(tx)
+        child.hashMerkleRoot = child.calc_merkle_root()
+        child.solve()
+        compact = HeaderAndShortIDs()
+        compact.initialize_from_block(child, use_witness=True)
+        with node.assert_debug_log(["1 from extra pool) and 0 txn requested"]):
+            peer.send_and_ping(msg_cmpctblock(compact.to_p2p()))
+
+        assert_equal(node.getbestblockhash(), active_tip)
+        assert_equal(node.getblock(child.hash, 0), child.serialize().hex())
+        node.unparkblock(root.hash)
+        assert_equal(node.getbestblockhash(), child.hash)
+        self.utxos.append([tx.sha256, 0, tx.vout[0].nValue])
 
     # Test that bitcoind requests compact blocks when we announce new blocks
     # via header or inv, and that responding to getblocktxn causes the block
@@ -953,6 +993,9 @@ class CompactBlocksTest(BitcoinTestFramework):
         self.test_sendcmpct(self.additional_segwit_node)
         self.test_sendcmpct(self.onemore_inbound_node)
         self.test_sendcmpct(self.outbound_node)
+
+        self.log.info("Testing extrapool reconstruction on a parked fork...")
+        self.test_extrapool_on_parked_fork(self.segwit_node)
 
         self.log.info("Testing compactblock construction...")
         self.test_compactblock_construction(self.segwit_node)

@@ -12,12 +12,12 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
 {
     // Basic checks that don't depend on any context
     if (tx.vin.empty())
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vin-empty");
+        return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-vin-empty");
     if (tx.vout.empty())
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-empty");
+        return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-vout-empty");
     // Size limits (this doesn't take the witness into account, as that hasn't been checked for malleability)
     if (::GetSerializeSize(TX_NO_WITNESS(tx)) * WITNESS_SCALE_FACTOR > MAX_BLOCK_WEIGHT) {
-        return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-oversize");
+        return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-oversize");
     }
 
     // Check for negative or overflow output values (see CVE-2010-5139)
@@ -25,12 +25,12 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     for (const auto& txout : tx.vout)
     {
         if (txout.nValue < 0)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-negative");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-vout-negative");
         if (txout.nValue > MAX_MONEY)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-vout-toolarge");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-vout-toolarge");
         nValueOut += txout.nValue;
         if (!MoneyRange(nValueOut))
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-txouttotal-toolarge");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-txouttotal-toolarge");
     }
 
     // Check for duplicate inputs (see CVE-2018-17144)
@@ -41,19 +41,19 @@ bool CheckTransaction(const CTransaction& tx, TxValidationState& state)
     std::set<COutPoint> vInOutPoints;
     for (const auto& txin : tx.vin) {
         if (!vInOutPoints.insert(txin.prevout).second)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-inputs-duplicate");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-inputs-duplicate");
     }
 
     if (tx.IsCoinBase())
     {
         if (tx.vin[0].scriptSig.size() < 2 || tx.vin[0].scriptSig.size() > 100)
-            return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-cb-length");
+            return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-cb-length");
     }
     else
     {
         for (const auto& txin : tx.vin)
             if (txin.prevout.IsNull())
-                return state.Invalid(TxValidationResult::TX_CONSENSUS, "bad-txns-prevout-null");
+                return state.Invalid(TxValidationResult::TX_CONSENSUS_PERMANENT, "bad-txns-prevout-null");
     }
 
     return true;
