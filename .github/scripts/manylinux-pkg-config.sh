@@ -1,4 +1,4 @@
-#!/usr/bin/env sh
+#!/bin/sh
 # Distributed under the MIT software license, see the accompanying file COPYING.
 export LC_ALL=C
 set -eu
