@@ -18,6 +18,7 @@
              ((gnu packages linux) #:select (linux-libre-headers-6.1))
              (gnu packages llvm)
              (gnu packages mingw)
+             ((gnu packages ninja) #:select (ninja))
              (gnu packages pkg-config)
              ((gnu packages perl) #:select (perl))
              ((gnu packages python) #:select (python-minimal))
@@ -563,6 +564,7 @@ inspecting signatures in Mach-O binaries.")
         gcc-toolchain-13
         cmake-minimal
         gnu-make
+        ninja
         pkg-config
         ;; Runs the prebuilt Rust toolchain from depends (embedded SV2):
         ;; patchelf points it at this environment, whose lib directory must

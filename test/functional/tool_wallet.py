@@ -23,6 +23,10 @@ from test_framework.util import (
 )
 from test_framework.wallet import getnewdestination
 
+BDB_DUMP_WARNING = "dump: WARNING: BDB-backed wallets have a wallet id that is not currently dumped.\n"
+BDB_RESTORE_WARNING = "Warning: BDB-backed wallets have a wallet id that is not currently restored.\n"
+DUMP_PRIVATE_KEYS_WARNING = "The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n"
+
 
 class ToolWalletTest(BitcoinTestFramework):
     def add_options(self, parser):
@@ -63,10 +67,15 @@ class ToolWalletTest(BitcoinTestFramework):
 
     def assert_tool_output(self, output, *args, stderr=''):
         p = self.bitcoin_wallet_process(*args)
-        stdout, stderr = p.communicate()
-        assert_equal(stderr, stderr)
+        stdout, actual_stderr = p.communicate()
+        assert p.returncode == 0, f"bitcoin-wallet exited with status {p.returncode}: {actual_stderr.strip()}"
         assert_equal(stdout, output)
-        assert_equal(p.poll(), 0)
+        assert_equal(actual_stderr, stderr)
+
+    def assert_dump_output(self, wallet_name, dumpfile, file_format):
+        warning = BDB_DUMP_WARNING if file_format.startswith("bdb") else ""
+        self.assert_tool_output('', f"-wallet={wallet_name}", f"-dumpfile={dumpfile}", "dump",
+                                stderr=warning + DUMP_PRIVATE_KEYS_WARNING)
 
     def wallet_shasum(self):
         return sha256sum_file(self.wallet_path).hex()
@@ -180,13 +189,15 @@ class ToolWalletTest(BitcoinTestFramework):
             args.append("-format={}".format(file_format))
         args.append("createfromdump")
 
-        load_output = ""
-        if file_format is not None and file_format != dump_data["format"]:
-            load_output += "Warning: Using command line wallet format \"{}\" instead of the dumpfile format.\n".format(file_format)
+        source_format = dump_data["format"]
+        target_format = file_format if file_format is not None else source_format
+        load_output = BDB_RESTORE_WARNING if source_format.startswith("bdb") or target_format.startswith("bdb") else ""
+        if target_format != source_format:
+            load_output += f'Warning: Using command line wallet format "{target_format}" instead of the dumpfile format.\n'
         self.assert_tool_output('', *args, stderr=load_output)
         assert (self.nodes[0].wallets_path / wallet_name).is_dir()
 
-        self.assert_tool_output('', '-wallet={}'.format(wallet_name), '-dumpfile={}'.format(rt_dumppath), 'dump', stderr="The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n")
+        self.assert_dump_output(wallet_name, rt_dumppath, target_format)
 
         rt_dump_data = self.read_dump(rt_dumppath)
         wallet_dat = self.nodes[0].wallets_path / wallet_name / "wallet.dat"
@@ -341,7 +352,7 @@ class ToolWalletTest(BitcoinTestFramework):
 
         self.log.info('Checking basic dump')
         wallet_dump = self.nodes[0].datadir_path / "wallet.dump"
-        self.assert_tool_output('', '-wallet=todump', '-dumpfile={}'.format(wallet_dump), 'dump', stderr='The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n')
+        self.assert_dump_output("todump", wallet_dump, file_format)
 
         dump_data = self.read_dump(wallet_dump)
         orig_dump = dump_data.copy()
@@ -354,8 +365,8 @@ class ToolWalletTest(BitcoinTestFramework):
         if self.options.descriptors:
             expected_warnings_dump = expected_warnings_restore = ""
         else:
-            expected_warnings_dump = "dump: WARNING: BDB-backed wallets have a wallet id that is not currently dumped.\n"
-            expected_warnings_restore = "Warning: BDB-backed wallets have a wallet id that is not currently restored.\n"
+            expected_warnings_dump = BDB_DUMP_WARNING
+            expected_warnings_restore = BDB_RESTORE_WARNING
         self.assert_raises_tool_error(f'{expected_warnings_dump}File {wallet_dump} already exists. If you are sure this is what you want, move it out of the way first.',  '-wallet=todump2', '-dumpfile={}'.format(wallet_dump), 'dump')
 
         if os.name == "posix":
@@ -540,7 +551,7 @@ class ToolWalletTest(BitcoinTestFramework):
         self.stop_node(0)
 
         wallet_dump = self.nodes[0].datadir_path / "endian.dump"
-        self.assert_tool_output('', "-wallet=endian", f"-dumpfile={wallet_dump}", "dump", stderr="The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n")
+        self.assert_dump_output("endian", wallet_dump, "bdb")
         expected_dump = self.read_dump(wallet_dump)
 
         self.do_tool_createfromdump("native_endian", "endian.dump", "bdb")
@@ -579,7 +590,7 @@ class ToolWalletTest(BitcoinTestFramework):
         self.stop_node(0)
 
         wallet_dump = self.nodes[0].datadir_path / "bigrecords.dump"
-        self.assert_tool_output('', "-wallet=bigrecords", f"-dumpfile={wallet_dump}", "dump", stderr="The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n")
+        self.assert_dump_output("bigrecords", wallet_dump, "sqlite" if self.options.descriptors else "bdb")
         dump = self.read_dump(wallet_dump)
         for k,v in dump.items():
             if tx["hex"] in v:
@@ -610,7 +621,7 @@ class ToolWalletTest(BitcoinTestFramework):
         self.start_node(0)
         self.nodes[0].loadwallet("unclean_lsn")
         self.stop_node(0)
-        self.assert_tool_output('', "-wallet=unclean_lsn", f"-dumpfile={wallet_dump}", "dump", stderr="The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n")
+        self.assert_dump_output("unclean_lsn", wallet_dump, "bdb")
 
     def test_compare_legacy_dump_with_framework_bdb_parser(self):
         self.log.info("Verify that legacy wallet database dump matches the one from the test framework's BDB parser")
@@ -630,7 +641,7 @@ class ToolWalletTest(BitcoinTestFramework):
         self.stop_node(0)
 
         wallet_dumpfile = self.nodes[0].datadir_path / "bdb_ro_test.dump"
-        self.assert_tool_output('', "-wallet={}".format(wallet_name), "-dumpfile={}".format(wallet_dumpfile), "dump", stderr="The dumpfile may contain private keys. To ensure the safety of your Bitcoin, do not share the dumpfile.\n")
+        self.assert_dump_output(wallet_name, wallet_dumpfile, "bdb")
 
         expected_dump = self.read_dump(wallet_dumpfile)
         # remove extra entries from wallet tool dump that are not actual key/value pairs from the database

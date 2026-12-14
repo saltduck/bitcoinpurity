@@ -13,20 +13,25 @@
 #include <qt/bitcoin.h>
 #include <qt/bitcoingui.h>
 #include <qt/networkstyle.h>
+#include <qt/qrimagewidget.h>
+#include <qt/qrscan.h>
 #include <qt/rpcconsole.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
 
 #include <QAction>
+#include <QActionGroup>
 #include <QLabel>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QScopedPointer>
 #include <QSignalSpy>
 #include <QSplitter>
+#include <QSslSocket>
 #include <QString>
 #include <QTabBar>
 #include <QTabWidget>
+#include <QTemporaryDir>
 #include <QTest>
 #include <QTextEdit>
 #include <QToolBar>
@@ -58,6 +63,46 @@ void TestRpcCommand(RPCConsole* console)
     QCOMPARE(FindInConsole(output, pattern), QString("regtest"));
 }
 } // namespace
+
+void AppTests::tlsBackend()
+{
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#if defined(Q_OS_WIN) || defined(Q_OS_MACOS) || (defined(Q_OS_LINUX) && (defined(Q_PROCESSOR_X86_64) || defined(Q_PROCESSOR_ARM_64)))
+    const auto backends = QSslSocket::availableBackends();
+    QVERIFY2(QSslSocket::supportsSsl(), qPrintable(backends.join(", ")));
+    const auto active = QSslSocket::activeBackend();
+    QVERIFY(!active.isEmpty());
+    QVERIFY(backends.contains(active));
+#if defined(Q_OS_WIN) && (defined(QT_STATIC) || defined(EXPECT_SCHANNEL_BACKEND))
+    QCOMPARE(active, QStringLiteral("schannel"));
+#elif defined(QT_STATIC) && defined(Q_OS_MACOS)
+    QCOMPARE(active, QStringLiteral("securetransport"));
+#elif defined(QT_STATIC) && defined(Q_OS_LINUX)
+    QCOMPARE(active, QStringLiteral("openssl"));
+#endif
+#else
+    QSKIP("This platform has no mandated TLS backend.");
+#endif
+#else
+    QSKIP("TLS backend enumeration requires Qt 6.");
+#endif
+}
+
+void AppTests::qrImageRoundTrip()
+{
+#if defined(ENABLE_WALLET) && defined(USE_QRCODE)
+    const QString payload = QStringLiteral("bitcoin:qr-image-test");
+    QRImageWidget widget;
+    QVERIFY(widget.setQR(payload));
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    const auto path = dir.filePath(QStringLiteral("qr.png"));
+    QVERIFY(widget.exportImage().save(path));
+    QCOMPARE(DecodeQRCode(QImage(path)), payload);
+#else
+    QSKIP("This build does not provide both QR encoding and wallet image scanning.");
+#endif
+}
 
 //! Entry point for BitcoinApplication tests.
 void AppTests::appTests()
@@ -113,7 +158,7 @@ void AppTests::guiTests(BitcoinGUI* window)
     QVERIFY(!navigation->isMovable());
     QVERIFY(!navigation->isFloatable());
     const QList<QAction*> navigation_actions = navigation->actions();
-#ifdef ENABLE_DATUM
+#if defined(ENABLE_DATUM) || defined(ENABLE_SV2)
     const QStringList expected_navigation{QStringLiteral("Overview"), QStringLiteral("Send"), QStringLiteral("Receive"), QStringLiteral("Transactions"), QStringLiteral("Address Book"), QStringLiteral("Mining")};
 #else
     const QStringList expected_navigation{QStringLiteral("Overview"), QStringLiteral("Send"), QStringLiteral("Receive"), QStringLiteral("Transactions"), QStringLiteral("Address Book")};
@@ -136,11 +181,14 @@ void AppTests::guiTests(BitcoinGUI* window)
     QAction* address_book_action = window->findChild<QAction*>(QStringLiteral("addressBookAction"));
     QVERIFY(address_book_action);
     QVERIFY(!address_book_action->isEnabled());
-#ifdef ENABLE_DATUM
+#if defined(ENABLE_DATUM) || defined(ENABLE_SV2)
     QAction* mining_action = window->findChild<QAction*>(QStringLiteral("miningAction"));
     QVERIFY(mining_action);
     QVERIFY(mining_action->actionGroup());
     QVERIFY(mining_action->actionGroup()->isExclusive());
+    // Close the initial sync overlay before navigating from the toolbar.
+    if (!mining_action->actionGroup()->isEnabled()) window->showModalOverlay();
+    QVERIFY(mining_action->isEnabled());
     mining_action->activate(QAction::Trigger);
     QVERIFY(mining_action->isChecked());
     QVERIFY(!navigation_actions.constFirst()->isChecked());

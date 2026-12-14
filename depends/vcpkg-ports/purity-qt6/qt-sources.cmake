@@ -1,0 +1,4 @@
+fetch_qt_module(qt5 487fcaa501534f0906dd2c19714f9052164142fc)
+fetch_qt_module(qtbase ed77a3ca9ef1bf5e33b6f32ea41110734fb14e88 share-cmake-config.diff qt5-compatible-ini.diff)
+fetch_qt_module(qttools fd835497a2c0d441ea08a35b09b6abd2b5c29b48)
+fetch_qt_module(qttranslations ba2badad1dcb34f0755bc79a27da0485991c5a77)

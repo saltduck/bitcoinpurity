@@ -40,7 +40,8 @@ if headers are missing.
 | [MiniUPnPc](../depends/packages/miniupnpc.mk) (networking) | [link](https://miniupnp.tuxfamily.org/) | 2.3.4_pre20260407 | 2.1 | No |
 | [qrencode](../depends/packages/qrencode.mk) (gui) | [link](https://fukuchi.org/works/qrencode/) | [4.1.1](https://github.com/bitcoin/bitcoin/pull/27312) | N/A | No |
 | [OpenSSL](../depends/packages/openssl.mk) (Linux x86_64 and ARM64 release GUI) | [link](https://github.com/openssl/openssl/releases) | 3.5.10 | N/A | No |
-| [Qt](../depends/packages/qt.mk) (gui) | [link](https://download.qt.io/archive/qt/) | 5.15.19 | [5.11.3](https://github.com/bitcoin/bitcoin/pull/24132) | No |
+| [Qt](../depends/packages/qt.mk) (gui) | [link](https://download.qt.io/archive/qt/) | 6.8.4 | 6.2 for system Qt 6 builds (tested with 6.2.4 on Ubuntu 22.04), exactly 6.8.4 for release builds | No for static Depends builds |
+| Ninja (Qt Depends builds) | [link](https://ninja-build.org/) | N/A | N/A | No |
 | libicns (macOS deploy) | [link](https://icns.sourceforge.io/) | N/A | 0.8.1 | No |
 | librsvg (gui) | [link](https://gitlab.gnome.org/GNOME/librsvg) | N/A | 2.40.21 | No |
 | [ZeroMQ](../depends/packages/zeromq.mk) (notifications) | [link](https://github.com/zeromq/libzmq/releases) | [4.3.4](https://github.com/bitcoin/bitcoin/pull/23956) | 4.0.0 | No |

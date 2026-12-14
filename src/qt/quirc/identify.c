@@ -296,8 +296,7 @@ static uint8_t otsu(const struct quirc *q)
 	unsigned int histogram[UINT8_MAX + 1];
 	(void)memset(histogram, 0, sizeof(histogram));
 	uint8_t* ptr = q->image;
-	unsigned int length = numPixels;
-	while (length--) {
+	for (unsigned int length = numPixels; length > 0; --length) {
 		uint8_t value = *ptr++;
 		histogram[value]++;
 	}

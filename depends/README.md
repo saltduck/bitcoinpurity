@@ -47,7 +47,16 @@ The paths are automatically configured and no other options are needed.
 
 Skip the following packages if you don't intend to use the GUI and will build with [`NO_QT=1`](#dependency-options):
 
-    apt install bison g++ pkgconf python3 xz-utils
+    apt install bison g++ ninja-build pkgconf python3 xz-utils
+
+GUI Depends builds use static Qt 6.8.4. Cross builds use native Qt tools
+from the same source version. The generated toolchain selects Qt 6 and
+checks the exact version. Use a fresh build directory when switching
+from a Qt 5 toolchain.
+
+On Linux, install the XCB cursor runtime when using the XCB platform.
+
+    apt install libxcb-cursor0
 
 #### For macOS cross compilation
 
@@ -115,7 +124,7 @@ The following can be set when running make: `make FOO=bar`
 - `CXX_STANDARD`: Set the C++ standard version used. Defaults to `c++20`.
 - `NO_BOOST`: Don't download/build/cache Boost
 - `NO_LIBEVENT`: Don't download/build/cache Libevent
-- `NO_QT`: Don't download/build/cache Qt and its dependencies
+- `NO_QT`: Don't download/build/cache target Qt, native Qt tools or their GUI dependencies
 - `NO_QR`: Don't download/build/cache packages needed for enabling qrencode
 - `NO_ZMQ`: Don't download/build/cache packages needed for enabling ZeroMQ
 - `NO_WALLET`: Don't download/build/cache libs needed to enable the wallet
