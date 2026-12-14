@@ -311,6 +311,16 @@ class DatumTest(BitcoinTestFramework):
             self.wait_until(lambda: node.getdatuminfo()["current_height"] > 0)
             self.stop_node(0)
 
+        self.log.info("Stop DATUM while waiting for its first template")
+        with socket.socket() as unused_rpc:
+            # Reserve a loopback port without accepting any template requests.
+            unused_rpc.bind(("127.0.0.1", 0))
+            rpc_url = f"http://127.0.0.1:{unused_rpc.getsockname()[1]}"
+            with node.assert_debug_log(expected_msgs=["Waiting for our first job before starting listening server"], timeout=10):
+                self.start_node(0, extra_args=[*enabled, f"-datumrpcurl={rpc_url}"], env=proxy_env)
+            with node.assert_debug_log(expected_msgs=["[datum] subsystem stopped"]):
+                self.stop_node(0)
+
     def _can_connect(self):
         try:
             client = self.connect()

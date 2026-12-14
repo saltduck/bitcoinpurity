@@ -430,7 +430,7 @@ void *datum_stratum_v1_socket_server(void *arg) {
 				DLOG_ERROR("Did not see an initial stratum job after ~%d seconds. Is your node properly setup?", j / 20);
 			}
 		}
-		if (datum_embedded_should_stop()) return NULL;
+		if (datum_embedded_should_stop()) goto cleanup;
 	}
 	
 	// start the DATUM socket server
@@ -484,6 +484,7 @@ void *datum_stratum_v1_socket_server(void *arg) {
 		// The listener thread was joined above, so pthread_started is stable here.
 		if (app->datum_threads[i].pthread_started) pthread_join(app->datum_threads[i].pthread, NULL);
 	}
+cleanup:
 	pthread_mutex_lock(&stratum_app_lock);
 	global_stratum_app = NULL;
 	for (i = 0; i < app->max_threads; ++i) {
