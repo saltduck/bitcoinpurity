@@ -17,7 +17,7 @@ from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port,
 
 
 class StratumClient:
-    def __init__(self, port, response_timeout):
+    def __init__(self, port, *, response_timeout=None):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=3)
         self.response_timeout = response_timeout
         self.stream = self.socket.makefile("rb")
@@ -31,8 +31,10 @@ class StratumClient:
         self.socket.sendall((message + "\n").encode())
 
     def receive(self, *, timeout=None):
+        if timeout is None:
+            timeout = self.response_timeout
         previous_timeout = self.socket.gettimeout()
-        self.socket.settimeout(self.response_timeout if timeout is None else timeout)
+        self.socket.settimeout(previous_timeout if timeout is None else timeout)
         try:
             line = self.stream.readline()
         finally:
