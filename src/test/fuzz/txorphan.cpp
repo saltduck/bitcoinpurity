@@ -108,9 +108,11 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                 fuzzed_data_provider,
                 [&] {
                     {
+                        const bool pending = orphanage.HaveTxToReconsider(peer_id);
                         CTransactionRef ref = orphanage.GetTxToReconsider(peer_id);
+                        Assert(pending == (ref != nullptr));
                         if (ref) {
-                            Assert(orphanage.HaveTx(ref->GetWitnessHash()));
+                            Assert(orphanage.HaveTxFromPeer(ref->GetWitnessHash(), peer_id));
                         }
                     }
                 },
@@ -196,6 +198,7 @@ FUZZ_TARGET(txorphan, .init = initialize_orphanage)
                 },
                 [&] {
                     orphanage.EraseForPeer(peer_id);
+                    Assert(!orphanage.HaveTxToReconsider(peer_id));
                     Assert(!orphanage.HaveTxFromPeer(tx->GetWitnessHash(), peer_id));
                     Assert(orphanage.UsageByPeer(peer_id) == 0);
                 },
