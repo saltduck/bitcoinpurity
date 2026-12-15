@@ -49,9 +49,7 @@ if headers are missing.
 | Python (scripts, tests) | [link](https://www.python.org) | N/A | [3.10](https://github.com/bitcoin/bitcoin/pull/30527) | No |
 | [systemtap](../depends/packages/systemtap.mk) ([tracing](tracing.md)) | [link](https://sourceware.org/systemtap/) | [4.8](https://github.com/bitcoin/bitcoin/pull/26945)| N/A | No |
 | [capnproto](../depends/packages/capnp.mk) ([multiprocess](multiprocess.md)) | [link](https://capnproto.org/) | [1.5.0](https://github.com/bitcoin/bitcoin/pull/35708)| [0.7.0](https://github.com/bitcoin-core/libmultiprocess/pull/88) | No |
-| [libmultiprocess](../depends/packages/libmultiprocess.mk) ([multiprocess](multiprocess.md)) | [link](https://github.com/bitcoin-core/libmultiprocess) | [Core v32.1 snapshot](https://github.com/bitcoin/bitcoin/tree/v32.1/src/ipc/libmultiprocess) | Same pinned snapshot | No |
+| [libmultiprocess](../depends/packages/libmultiprocess.mk) ([multiprocess](multiprocess.md)) | [link](https://github.com/bitcoin-core/libmultiprocess) | [Core #37168 snapshot](https://github.com/bitcoin/bitcoin/tree/3b2a701d54e49c72fa555558f7ef0c176a3dc5a7/src/ipc/libmultiprocess) | Same pinned snapshot | No |
 | [curl](../depends/packages/curl.mk) (embedded DATUM) | [link](https://curl.se/download.html) | 8.11.1 | N/A | No |
 | [jansson](../depends/packages/jansson.mk) (embedded DATUM) | [link](https://github.com/akheron/jansson/releases) | 2.14.1 | N/A | No |
 | [libsodium](../depends/packages/libsodium.mk) (embedded DATUM) | [link](https://download.libsodium.org/libsodium/releases/) | 1.0.20 | N/A | No |
-
-\* Libmultiprocess 5.x versions should be compatible, but 6.0 and later are not due to bitcoin-core/libmultiprocess#160.

@@ -38,6 +38,8 @@ class IpcLifecycleTest(BitcoinTestFramework):
                     peer.settimeout(5)
                     with node.assert_debug_log(["IPC server: socket connected."]):
                         peer.connect(str(self.ipc_path))
+                    # Exercise the spawned child and its socket while the listener has a live peer.
+                    assert_equal(node.echoipc("child"), "child")
                     node.stop_node(wait_until_stopped=False)
                     node.wait_until_stopped(timeout=10)
                     assert_equal(peer.recv(1), b"")
