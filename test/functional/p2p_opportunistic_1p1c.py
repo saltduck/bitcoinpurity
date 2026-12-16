@@ -552,6 +552,31 @@ class PackageRelayTest(BitcoinTestFramework):
         result_missing_parent = node.submitpackage(package_hex_missing_parent)
         assert_equal(result_missing_parent["package_msg"], "package-not-child-with-unconfirmed-parents")
 
+    @cleanup
+    def test_parent_confirmed_after_fee_failure(self):
+        self.log.info("Retry a retained child when its parent is mined without entering the mempool")
+        node = self.nodes[0]
+        parent = self.create_tx_below_mempoolminfee(self.wallet)
+        # The child clears the mempool minimum alone, but cannot pay for both transactions.
+        min_fee = node.getmempoolinfo()["mempoolminfee"]
+        child = self.wallet.create_self_transfer(utxo_to_spend=parent["new_utxo"], fee_rate=min_fee * Decimal("1.2"))
+        package_vsize = parent["tx"].get_vsize() + child["tx"].get_vsize()
+        assert_greater_than(min_fee, (parent["fee"] + child["fee"]) * 1000 / package_vsize)
+
+        peer = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=1)
+        peer.send_and_ping(msg_tx(child["tx"]))
+        peer.wait_for_getdata([int(parent["txid"], 16)])
+        with node.assert_debug_log(["package rejected"]):
+            peer.send_and_ping(msg_tx(parent["tx"]))
+        assert_equal([o["wtxid"] for o in node.getorphantxs(verbosity=1)], [child["wtxid"]])
+        assert parent["txid"] not in node.getrawmempool()
+
+        self.generateblock(node, self.wallet.get_address(), [parent["hex"]])
+        node.syncwithvalidationinterfacequeue()
+        peer.sync_with_ping()
+        assert child["txid"] in node.getrawmempool()
+        assert_equal(node.getorphantxs(), [])
+
     def run_test(self):
         node = self.nodes[0]
         # To avoid creating transactions with the same txid (can happen if we set the same feerate
@@ -594,6 +619,7 @@ class PackageRelayTest(BitcoinTestFramework):
         self.test_multiple_parents()
         self.test_other_parent_in_mempool()
         self.test_trimmed_package()
+        self.test_parent_confirmed_after_fee_failure()
 
 
 if __name__ == '__main__':

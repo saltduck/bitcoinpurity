@@ -186,6 +186,13 @@ public:
         m_tracker.ForgetTxHash(TXHASHES[txhash]);
     }
 
+    void ForgetAnnouncement(int peer, int txhash)
+    {
+        m_announcements[txhash][peer].m_state = State::NOTHING;
+        Cleanup(txhash);
+        m_tracker.ForgetAnnouncement(peer, TXHASHES[txhash]);
+    }
+
     void ForgetTxHashOfType(int txhash, bool is_wtxid)
     {
         // Apply to naive structure: the announcements for that txhash of the given type are wiped.
@@ -347,7 +354,7 @@ FUZZ_TARGET(txrequest)
     // Decode the input as a sequence of instructions with parameters
     auto it = buffer.begin();
     while (it != buffer.end()) {
-        int cmd = *(it++) % 12;
+        int cmd = *(it++) % 13;
         int peer, txidnum, delaynum;
         switch (cmd) {
         case 0: // Make time jump to the next event (m_time of CANDIDATE or REQUESTED)
@@ -398,6 +405,11 @@ FUZZ_TARGET(txrequest)
         case 11: // No longer need tx by one type of identifier
             txidnum = it == buffer.end() ? 0 : *(it++);
             tester.ForgetTxHashOfType(txidnum % MAX_TXHASHES, (txidnum / MAX_TXHASHES) & 1);
+            break;
+        case 12: // Forget one peer's announcement
+            peer = it == buffer.end() ? 0 : *(it++) % MAX_PEERS;
+            txidnum = it == buffer.end() ? 0 : *(it++);
+            tester.ForgetAnnouncement(peer, txidnum % MAX_TXHASHES);
             break;
         default:
             assert(false);

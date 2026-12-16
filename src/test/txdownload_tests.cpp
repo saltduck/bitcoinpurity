@@ -423,15 +423,15 @@ BOOST_FIXTURE_TEST_CASE(known_parent_in_package_does_not_poison_after_eviction, 
     BOOST_REQUIRE(mempool_feerate.GetFee(GetVirtualTransactionSize(*parent)) > parent_fee);
     BOOST_REQUIRE(parent->GetHash() == parent_other->GetHash());
 
-    // The honest child pays for the pair. The fake child also spends an unknown outpoint, so it stays
-    // in the orphanage.
+    // The honest child pays for the pair. The fake child also spends a nonexistent output
+    // of this parent. This keeps it orphaned without introducing a parent outside the package.
     CMutableTransaction child_mtx;
     child_mtx.vin.emplace_back(parent->GetHash(), 0);
     child_mtx.vin[0].scriptWitness.stack = {{}, drop_true_bytes};
     child_mtx.vout.emplace_back(49 * COIN - parent_fee - 10000, p2wsh_drop_true);
     const auto child{MakeTransactionRef(child_mtx)};
     CMutableTransaction fake_child_mtx{child_mtx};
-    fake_child_mtx.vin.emplace_back(Txid::FromUint256(uint256::ONE), 0);
+    fake_child_mtx.vin.emplace_back(parent->GetHash(), 1);
     fake_child_mtx.vin[1].scriptWitness.stack = {{}, drop_true_bytes};
     const auto fake_child{MakeTransactionRef(fake_child_mtx)};
 
@@ -472,7 +472,13 @@ BOOST_FIXTURE_TEST_CASE(known_parent_in_package_does_not_poison_after_eviction, 
     BOOST_REQUIRE(orphaned(fake_child));
     deliver(attacker, parent_other);
     BOOST_REQUIRE(m_node.mempool->exists(GenTxid::Txid(parent->GetHash())));
-    // Evaluated with the fake child: the parent's result is DIFFERENT_WITNESS.
+    // Check that the package reaches the different-witness path before testing relay.
+    {
+        LOCK(cs_main);
+        const auto result = ProcessNewPackage(m_node.chainman->ActiveChainstate(), *m_node.mempool,
+                                              {parent, fake_child}, /*test_accept=*/false, /*client_maxfeerate=*/{});
+        BOOST_REQUIRE(result.m_tx_results.at(parent->GetWitnessHash()).m_result_type == MempoolAcceptResult::ResultType::DIFFERENT_WITNESS);
+    }
     deliver(attacker, parent);
     BOOST_REQUIRE(orphaned(fake_child));
     // The other version leaves the mempool (evicted or replaced), without a tip change.
@@ -530,6 +536,48 @@ BOOST_FIXTURE_TEST_CASE(orphan_parent_request_survives_reject_from_other_peer, T
         BOOST_REQUIRE_EQUAL(requests.size(), 1);
         BOOST_CHECK(!requests[0].IsWtxid());
         BOOST_CHECK(requests[0].GetHash() == parent->GetHash().ToUint256());
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(low_fee_txid_announcements, TestChain100Setup)
+{
+    FastRandomContext rng{true};
+    constexpr NodeId sender{1}, announcer{2}, orphan_peer{3};
+    const auto now{GetTime<std::chrono::microseconds>()};
+    const auto parent = CreatePlaceholderTx(/*segwit=*/false);
+    const auto child = CreatePlaceholderTx(/*segwit=*/true);
+    const auto txid = GenTxid::Txid(parent->GetHash());
+
+    for (bool with_orphan : {false, true}) {
+        node::TxDownloadManagerImpl manager{{*m_node.mempool, rng, DEFAULT_MAX_ORPHAN_TRANSACTIONS, true}};
+        for (const NodeId peer : {sender, announcer, orphan_peer}) {
+            manager.ConnectedPeer(peer, {/*m_preferred=*/peer != orphan_peer, /*m_relay_permissions=*/false, /*m_wtxid_relay=*/false});
+        }
+
+        // A second ordinary txid announcement arrives while the request is in flight.
+        BOOST_CHECK(!manager.AddTxAnnouncement(sender, txid, now));
+        BOOST_REQUIRE_EQUAL(manager.GetRequestsToSend(sender, now).size(), 1);
+        BOOST_CHECK(!manager.AddTxAnnouncement(announcer, txid, now));
+        if (with_orphan) {
+            TxValidationState missing;
+            missing.Invalid(TxValidationResult::TX_MISSING_INPUTS, "");
+            manager.MempoolRejectedTx(child, missing, orphan_peer, /*first_time_failure=*/true);
+        }
+
+        BOOST_REQUIRE(manager.ReceivedTx(sender, parent).first);
+        TxValidationState low_fee;
+        low_fee.Invalid(TxValidationResult::TX_RECONSIDERABLE, "");
+        manager.MempoolRejectedTx(parent, low_fee, sender, /*first_time_failure=*/true);
+
+        if (!with_orphan) BOOST_CHECK_EQUAL(manager.m_txrequest.Size(), 0U);
+
+        // Only the peer that announced a child can help us evaluate a package.
+        const auto later = now + std::chrono::seconds{10};
+        BOOST_CHECK(manager.GetRequestsToSend(announcer, later).empty());
+        BOOST_CHECK_EQUAL(manager.m_txrequest.Count(announcer), 0U);
+        const auto requests = manager.GetRequestsToSend(orphan_peer, later);
+        BOOST_REQUIRE_EQUAL(requests.size(), with_orphan ? 1U : 0U);
+        if (with_orphan) BOOST_CHECK(requests.front() == txid);
     }
 }
 

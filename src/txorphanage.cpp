@@ -221,6 +221,19 @@ bool TxOrphanage::HaveTxFromPeer(const Wtxid& wtxid, NodeId peer) const
     return (it != m_orphans.end() && it->second.announcers.contains(peer));
 }
 
+bool TxOrphanage::HaveChildFromPeer(const Txid& parent, NodeId peer) const
+{
+    // Outpoints are ordered by txid, then output index.
+    auto it = m_outpoint_to_orphan_it.lower_bound(COutPoint{parent, 0});
+    while (it != m_outpoint_to_orphan_it.end() && it->first.hash == parent) {
+        for (const auto& orphan : it->second) {
+            if (orphan->second.announcers.contains(peer)) return true;
+        }
+        ++it;
+    }
+    return false;
+}
+
 CTransactionRef TxOrphanage::GetTxToReconsider(NodeId peer)
 {
     auto peer_it = m_peer_orphanage_info.find(peer);

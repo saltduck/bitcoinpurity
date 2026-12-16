@@ -147,6 +147,9 @@ public:
      */
     void ForgetTxHash(const uint256& txhash);
 
+    /** Drop one peer's announcement and allow a future announcement from that peer. */
+    void ForgetAnnouncement(NodeId peer, const uint256& txhash);
+
     /** Deletes the announcements for a given txhash whose type (txid or wtxid) matches that of gtxid.
      *
      * Announcements of the other type for the same txhash are kept. This matters when txid == wtxid: a txid

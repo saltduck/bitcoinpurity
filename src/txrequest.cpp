@@ -589,20 +589,18 @@ public:
             if (it->m_is_wtxid == gtxid.IsWtxid()) peers.push_back(it->m_peer);
             ++it;
         }
-        for (const NodeId peer : peers) {
-            auto it_peer = m_index.get<ByPeer>().find(ByPeerView{peer, false, txhash});
-            if (it_peer == m_index.get<ByPeer>().end()) {
-                it_peer = m_index.get<ByPeer>().find(ByPeerView{peer, true, txhash});
-            }
-            // Already deleted, along with all other announcements for this txhash, when an earlier one was the last
-            // non-COMPLETED announcement.
-            if (it_peer == m_index.get<ByPeer>().end()) continue;
-            // As in DisconnectedPeer: make it COMPLETED first (which selects the next best CANDIDATE if needed, or
-            // deletes all announcements for this txhash if no non-COMPLETED ones are left), then delete it.
-            if (MakeCompleted(m_index.project<ByTxHash>(it_peer))) {
-                Erase<ByPeer>(it_peer);
-            }
-        }
+        for (const NodeId peer : peers) ForgetAnnouncement(peer, txhash);
+    }
+
+    void ForgetAnnouncement(NodeId peer, const uint256& txhash)
+    {
+        auto& index = m_index.get<ByPeer>();
+        auto it = index.find(ByPeerView{peer, false, txhash});
+        if (it == index.end()) it = index.find(ByPeerView{peer, true, txhash});
+        // Completing an earlier announcement may already have erased all of them.
+        if (it == index.end()) return;
+        // Select the next best candidate before erasing the announcement.
+        if (MakeCompleted(m_index.project<ByTxHash>(it))) Erase<ByPeer>(it);
     }
 
     void GetCandidatePeers(const uint256& txhash, std::vector<NodeId>& result_peers) const
@@ -756,6 +754,7 @@ TxRequestTracker::TxRequestTracker(bool deterministic) :
 TxRequestTracker::~TxRequestTracker() = default;
 
 void TxRequestTracker::ForgetTxHash(const uint256& txhash) { m_impl->ForgetTxHash(txhash); }
+void TxRequestTracker::ForgetAnnouncement(NodeId peer, const uint256& txhash) { m_impl->ForgetAnnouncement(peer, txhash); }
 void TxRequestTracker::ForgetTxHashOfType(const GenTxid& gtxid) { m_impl->ForgetTxHashOfType(gtxid); }
 void TxRequestTracker::DisconnectedPeer(NodeId peer) { m_impl->DisconnectedPeer(peer); }
 size_t TxRequestTracker::CountInFlight(NodeId peer) const { return m_impl->CountInFlight(peer); }

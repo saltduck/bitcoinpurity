@@ -42,6 +42,9 @@ public:
     /** Check if a {tx, peer} exists in the orphanage.*/
     bool HaveTxFromPeer(const Wtxid& wtxid, NodeId peer) const;
 
+    /** Does this peer announce an orphan spending an output of parent? */
+    bool HaveChildFromPeer(const Txid& parent, NodeId peer) const;
+
     /** Extract a transaction from a peer's work set
      *  Returns nullptr if there are no transactions to work on.
      *  Otherwise returns the transaction reference, and removes
