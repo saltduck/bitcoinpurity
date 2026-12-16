@@ -92,6 +92,7 @@ int TxOrphanage::EraseTx(const Wtxid& wtxid)
         auto peer_it = m_peer_orphanage_info.find(peer);
         if (Assume(peer_it != m_peer_orphanage_info.end())) {
             peer_it->second.m_total_usage -= tx_size;
+            peer_it->second.m_work_set.erase(wtxid);
         }
     }
 
@@ -117,8 +118,8 @@ int TxOrphanage::EraseTx(const Wtxid& wtxid)
 
 void TxOrphanage::EraseForPeer(NodeId peer)
 {
-    // Zeroes out this peer's m_total_usage.
-    m_peer_orphanage_info.erase(peer);
+    const auto peer_it = m_peer_orphanage_info.find(peer);
+    if (peer_it == m_peer_orphanage_info.end()) return;
 
     int nErased = 0;
     std::map<Wtxid, OrphanTx>::iterator iter = m_orphans.begin();
@@ -134,9 +135,13 @@ void TxOrphanage::EraseForPeer(NodeId peer)
             // No remaining announcers: clean up entry
             if (orphan.announcers.empty()) {
                 nErased += EraseTx(orphan.tx->GetWitnessHash());
+            } else if (peer_it->second.m_work_set.contains(wtxid)) {
+                // Keep pending work with the remaining announcer with the lowest NodeId.
+                m_peer_orphanage_info.at(*orphan.announcers.begin()).m_work_set.insert(wtxid);
             }
         }
     }
+    m_peer_orphanage_info.erase(peer_it);
     if (nErased > 0) LogDebug(BCLog::TXPACKAGES, "Erased %d orphan transaction(s) from peer=%d\n", nErased, peer);
 }
 
@@ -181,18 +186,17 @@ void TxOrphanage::AddChildrenToWorkSet(const CTransaction& tx, FastRandomContext
                 // Belt and suspenders, each orphan should always have at least 1 announcer.
                 if (!Assume(!elem->second.announcers.empty())) continue;
 
+                // Several inputs may become available before we process this orphan.
+                if (elem->second.m_reconsider) continue;
+
                 // Select a random peer to assign orphan processing, reducing wasted work if the orphan is still missing
-                // inputs. However, we don't want to create an issue in which the assigned peer can purposefully stop us
-                // from processing the orphan by disconnecting.
+                // inputs. EraseForPeer transfers pending work if the selected peer disconnects.
                 auto announcer_iter = std::begin(elem->second.announcers);
                 std::advance(announcer_iter, rng.randrange(elem->second.announcers.size()));
                 auto announcer = *(announcer_iter);
 
-                // Get this source peer's work set, emplacing an empty set if it didn't exist
-                // (note: if this peer wasn't still connected, we would have removed the orphan tx already)
-                std::set<Wtxid>& orphan_work_set = m_peer_orphanage_info.try_emplace(announcer).first->second.m_work_set;
-                // Add this tx to the work set
-                orphan_work_set.insert(elem->first);
+                m_peer_orphanage_info.at(announcer).m_work_set.insert(elem->first);
+                elem->second.m_reconsider = true;
                 LogDebug(BCLog::TXPACKAGES, "added %s (wtxid=%s) to peer %d workset\n",
                          tx.GetHash().ToString(), tx.GetWitnessHash().ToString(), announcer);
             }
@@ -217,22 +221,30 @@ bool TxOrphanage::HaveTxFromPeer(const Wtxid& wtxid, NodeId peer) const
     return (it != m_orphans.end() && it->second.announcers.contains(peer));
 }
 
+bool TxOrphanage::HaveChildFromPeer(const Txid& parent, NodeId peer) const
+{
+    // Outpoints are ordered by txid, then output index.
+    auto it = m_outpoint_to_orphan_it.lower_bound(COutPoint{parent, 0});
+    while (it != m_outpoint_to_orphan_it.end() && it->first.hash == parent) {
+        for (const auto& orphan : it->second) {
+            if (orphan->second.announcers.contains(peer)) return true;
+        }
+        ++it;
+    }
+    return false;
+}
+
 CTransactionRef TxOrphanage::GetTxToReconsider(NodeId peer)
 {
     auto peer_it = m_peer_orphanage_info.find(peer);
     if (peer_it == m_peer_orphanage_info.end()) return nullptr;
 
     auto& work_set = peer_it->second.m_work_set;
-    while (!work_set.empty()) {
-        Wtxid wtxid = *work_set.begin();
-        work_set.erase(work_set.begin());
-
-        const auto orphan_it = m_orphans.find(wtxid);
-        if (orphan_it != m_orphans.end()) {
-            return orphan_it->second.tx;
-        }
-    }
-    return nullptr;
+    if (work_set.empty()) return nullptr;
+    auto& orphan = m_orphans.at(*work_set.begin());
+    work_set.erase(work_set.begin());
+    orphan.m_reconsider = false;
+    return orphan.tx;
 }
 
 bool TxOrphanage::HaveTxToReconsider(NodeId peer)
@@ -339,10 +351,13 @@ void TxOrphanage::SanityCheck() const
         counted_total_usage += orphan.GetUsage();
 
         Assume(!orphan.announcers.empty());
+        size_t work_count{0};
         for (const auto& peer : orphan.announcers) {
             auto& count_peer_entry = counted_size_per_peer.try_emplace(peer).first->second;
             count_peer_entry += orphan.GetUsage();
+            work_count += m_peer_orphanage_info.at(peer).m_work_set.count(wtxid);
         }
+        Assume(work_count == (orphan.m_reconsider ? 1U : 0U));
     }
 
     Assume(m_total_announcements >= m_orphans.size());
@@ -355,6 +370,9 @@ void TxOrphanage::SanityCheck() const
     Assume(counted_size_per_peer.size() <= m_peer_orphanage_info.size());
 
     for (const auto& [peerid, info] : m_peer_orphanage_info) {
+        for (const auto& wtxid : info.m_work_set) {
+            Assume(HaveTxFromPeer(wtxid, peerid));
+        }
         auto it_counted = counted_size_per_peer.find(peerid);
         if (it_counted == counted_size_per_peer.end()) {
             Assume(info.m_total_usage == 0);

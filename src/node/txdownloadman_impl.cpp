@@ -105,6 +105,9 @@ void TxDownloadManagerImpl::BlockConnected(const std::shared_ptr<const CBlock>& 
     m_orphanage.EraseForBlock(*pblock);
 
     for (const auto& ptx : pblock->vtx) {
+        // A retained child may now pay for itself even if its parent never entered
+        // our mempool. EraseForBlock already removed mined and conflicting orphans.
+        if (m_orphanage.Size() > 0) m_orphanage.AddChildrenToWorkSet(*ptx, m_opts.m_rng);
         RecentConfirmedTransactionsFilter().insert(ptx->GetHash().ToUint256());
         if (ptx->HasWitness()) {
             RecentConfirmedTransactionsFilter().insert(ptx->GetWitnessHash().ToUint256());
@@ -282,6 +285,15 @@ std::vector<GenTxid> TxDownloadManagerImpl::GetRequestsToSend(NodeId nodeid, std
             entry.second.GetHash().ToString(), entry.first);
     }
     for (const GenTxid& gtxid : requestable) {
+        // After a witnessless rejection, only retry by txid with a peer that can
+        // provide a package. Other peers may have announced the tx before rejection.
+        if (!gtxid.IsWtxid() && RecentRejectsReconsiderableFilter().contains(gtxid.GetHash()) &&
+            !m_orphanage.HaveChildFromPeer(Txid::FromUint256(gtxid.GetHash()), nodeid)) {
+            // A later child from this peer may still need the parent. Do not
+            // leave a COMPLETED announcement that would suppress that request.
+            m_txrequest.ForgetAnnouncement(nodeid, gtxid.GetHash());
+            continue;
+        }
         if (!AlreadyHaveTx(gtxid, /*include_reconsiderable=*/false)) {
             LogDebug(BCLog::NET, "Requesting %s %s peer=%d\n", gtxid.IsWtxid() ? "wtx" : "tx",
                 gtxid.GetHash().ToString(), nodeid);
@@ -488,10 +500,22 @@ node::RejectedTxTodo TxDownloadManagerImpl::MempoolRejectedTx(const CTransaction
                          ptx->GetHash().ToString(), ptx->GetWitnessHash().ToString());
                 package_to_validate = Find1P1CPackage(ptx, nodeid);
             }
-        } else {
+        } else if (state.GetResult() != TxValidationResult::TX_CONFLICT) {
+            // TX_CONFLICT means the transaction is already known (in the mempool, in the mempool with a
+            // different witness, or confirmed), not that it is invalid: don't add it to the reject
+            // filter. For a transaction without witness data the wtxid is also the txid, and if the
+            // known transaction later leaves the mempool, a txid in the filter marks every orphan
+            // spending it as having a rejected parent.
             RecentRejectsFilter().insert(ptx->GetWitnessHash().ToUint256());
         }
-        m_txrequest.ForgetTxHash(ptx->GetWitnessHash());
+        // A txid request for an orphan's parent accepts any witness, even when this
+        // copy has no witness and its wtxid equals its txid. With no orphans there
+        // are no parent requests to preserve.
+        if (m_orphanage.Size() == 0) {
+            m_txrequest.ForgetTxHash(ptx->GetWitnessHash());
+        } else {
+            m_txrequest.ForgetTxHashOfType(GenTxid::Wtxid(ptx->GetWitnessHash()));
+        }
         // If the transaction failed for TX_INPUTS_NOT_STANDARD,
         // then we know that the witness was irrelevant to the policy
         // failure, since this check depends only on the txid
