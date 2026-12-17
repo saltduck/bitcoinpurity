@@ -1,5 +1,14 @@
 # Embedded DATUM Solo Mining
 
+## Native tests for cross-compiled CI binaries
+
+Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
+x86_64 binaries on Linux and run the archived executables on their target
+systems in the same workflow run. Cover Qt, the core unit suite, kernel
+chainstate, secp256k1, UniValue and functional tests. Exercise macOS
+multiprocess IPC and previous-release compatibility. Track acceptance in
+TASK-20261217-1150-01.
+
 ## Default RPC binding without IPv6 (2026-11-16)
 
 Since the embedded SV2 change (#44) resolves numeric RPC bind addresses without

@@ -1,5 +1,20 @@
 # Embedded DATUM Migration Report
 
+## Native tests for cross-compiled CI binaries
+
+Backport [Core #35774](https://github.com/bitcoin/bitcoin/pull/35774) and
+[Core #37178](https://github.com/bitcoin/bitcoin/pull/37178) to Purity's older
+CI layout. The existing Windows cross build uses MinGW and Wine wrappers;
+the existing macOS cross matrix entry targets x86_64. Keep the x86_64 entry
+and add an arm64 build with IPC enabled. Move the Windows cross build to a
+dedicated artifact-producing job and retain its MinGW toolchain.
+
+Purity's kernel predates Core's `test_kernel` target. Exercise the existing
+`bitcoin-chainstate` executable with a fresh data directory, alongside
+`test_bitcoin`'s unit coverage. Purity's IPC tests use Python sockets and
+JSON-RPC and run against `bitcoin-node` and `bitcoin-gui`. The existing
+previous-release downloader supports macOS and Linux targets.
+
 ## DATUM Gateway upstream fix backports
 
 Six DATUM Gateway fixes merged after the `dbc3b14` baseline (up to
