@@ -1487,7 +1487,7 @@ RPCHelpMan sendall()
                         {"minconf", RPCArg::Type::NUM, RPCArg::Default{0}, "Require inputs with at least this many confirmations."},
                         {"maxconf", RPCArg::Type::NUM, RPCArg::Optional::OMITTED, "Require inputs with at most this many confirmations."},
                     },
-                    FundTxDoc()
+                    FundTxDoc(/*solving_data=*/false)
                 ),
                 RPCArgOptions{.oneline_description="options"}
             },
@@ -1537,7 +1537,6 @@ RPCHelpMan sendall()
                     {"conf_target", UniValueType(UniValue::VNUM)},
                     {"estimate_mode", UniValueType(UniValue::VSTR)},
                     {"replaceable", UniValueType(UniValue::VBOOL)},
-                    {"solving_data", UniValueType(UniValue::VOBJ)},
                 },
                 /*fAllowNull=*/true, /*fStrict=*/true);
             InterpretFeeEstimationInstructions(/*conf_target=*/request.params[1], /*estimate_mode=*/request.params[2], /*fee_rate=*/request.params[3], options);
