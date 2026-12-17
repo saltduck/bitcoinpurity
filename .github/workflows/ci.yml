@@ -495,7 +495,7 @@ jobs:
   macos-cross-arm64-native:
     name: 'macOS arm64, test cross-built binaries'
     needs: macos-cross-arm64
-    runs-on: macos-15
+    runs-on: macos-14  # Buildkite routes this label to the project's Apple Silicon runners.
     timeout-minutes: 120
     env:
       CROSS_ARTIFACT: macos-arm64-binaries
@@ -521,9 +521,9 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: 1
         run: |
-          brew install --quiet uv
+          command -v uv >/dev/null || brew install --quiet uv
           if ! arch -x86_64 /usr/bin/true; then
-            sudo softwareupdate --install-rosetta --agree-to-license
+            softwareupdate --install-rosetta --agree-to-license
           fi
 
       - name: Restore previous releases cache
