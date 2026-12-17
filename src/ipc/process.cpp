@@ -20,6 +20,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <tuple>
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -33,12 +34,14 @@ class ProcessImpl : public Process
 public:
     int spawn(const std::string& new_exe_name, const fs::path& argv0_path, int& pid) override
     {
-        return mp::SpawnProcess(pid, [&](int fd) {
+        int fd;
+        std::tie(pid, fd) = mp::SpawnProcess([&](const mp::SpawnConnectInfo& connect_info) {
             fs::path path = argv0_path;
             path.remove_filename();
             path /= fs::PathFromString(new_exe_name);
-            return std::vector<std::string>{fs::PathToString(path), "-ipcfd", strprintf("%i", fd)};
+            return std::vector<std::string>{fs::PathToString(path), "-ipcfd", connect_info};
         });
+        return fd;
     }
     int waitSpawned(int pid) override { return mp::WaitProcess(pid); }
     bool checkSpawned(int argc, char* argv[], int& fd) override

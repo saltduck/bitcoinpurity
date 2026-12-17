@@ -9,9 +9,9 @@ additional socket or a version negotiated through Stratum V2.
 
 Regenerate bindings from the current `src/ipc/capnp/` schemas and use the matching
 libmultiprocess context/thread-map protocol. The same schema ID does not make old
-method numbers or parameter layouts compatible. The build dependency is the
-unmodified libmultiprocess snapshot shipped in the fixed Core v32.1 archive;
-`contrib/devtools/build-ipc-deps.sh` checks its archive checksum.
+method numbers or parameter layouts compatible. The [libmultiprocess build dependency](multiprocess.md)
+is pinned separately to Bitcoin Core #37168. This update leaves the v32.1 wire
+schemas unchanged.
 
 | Interface | Current contract |
 | --- | --- |
