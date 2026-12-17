@@ -2609,8 +2609,10 @@ void CWallet::ClearInMemoryTxStateForTest()
 {
     AssertLockHeld(cs_wallet);
     mapWallet.clear();
+    mapWallet.rehash(0);
     wtxOrdered.clear();
     mapTxSpends.clear();
+    mapTxSpends.rehash(0);
     setLockedCoins.clear();
     nOrderPosNext = 0;
 }
