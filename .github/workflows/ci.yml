@@ -466,7 +466,6 @@ jobs:
           name: ${{ env.CROSS_ARTIFACT }}
           path: cross-binaries.tar
           if-no-files-found: error
-          overwrite: true
 
       - name: Save caches
         if: ${{ env.CI_PERSISTENT_CACHE != 'true' }}
