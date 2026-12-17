@@ -1,5 +1,16 @@
 # Embedded DATUM Solo Mining
 
+## Manual wallet transaction rebroadcast
+
+Backport Bitcoin Core [#36481](https://github.com/bitcoin/bitcoin/pull/36481).
+Add the wallet RPC `rebroadcastwallettx` and a Qt transaction context-menu
+action for a single wallet transaction. Allow both incoming and outgoing
+unconfirmed transactions. Respect `-walletbroadcast=0` and reject transactions
+outside the wallet, coinbase transactions, abandoned transactions and those
+confirmed or conflicted on chain. Report mempool rejection and document the
+privacy implications of reannouncement. Verify reannouncement to a regtest
+peer and resubmission after mempool eviction. Track in TASK-20261217-0043-01.
+
 ## Default RPC binding without IPv6 (2026-11-16)
 
 Since the embedded SV2 change (#44) resolves numeric RPC bind addresses without
