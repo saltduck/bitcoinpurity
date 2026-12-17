@@ -313,7 +313,7 @@ class TestBitcoinCli(BitcoinTestFramework):
             assert 'Balances' in cli_get_info_string
             for k, v in zip(wallets[1:], amounts[1:]):
                 assert_equal(Decimal(cli_get_info['Balances'][k]), v)
-            assert wallets[0] not in cli_get_info
+            assert wallets[0] not in cli_get_info['Balances']
             assert_equal(Decimal(cli_get_info['Total balance']), sum(amounts[1:]))
             assert_scale(cli_get_info['Total balance'])
 
