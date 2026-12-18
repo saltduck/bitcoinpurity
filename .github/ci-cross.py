@@ -59,7 +59,8 @@ def run_unit_tests():
         "QT_STYLE_OVERRIDE": "fusion",
         "QT_ASSUME_STDERR_HAS_CONSOLE": "1",
     }
-    run([build / f"bin/bitcoind{suffix}", "-version"])
+    with TemporaryDirectory(prefix="cross-version-") as datadir:
+        run([build / f"bin/bitcoind{suffix}", f"-datadir={datadir}", "-version"])
     run([build / f"bin/test_bitcoin-qt{suffix}"], env=unit_env)
     # Run all Boost suites in one process to catch global state left by earlier tests.
     run([build / f"bin/test_bitcoin{suffix}", "-l", "test_suite"], env=unit_env)
