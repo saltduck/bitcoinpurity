@@ -5,6 +5,8 @@ $(package)_suffix=everywhere-opensource-src-$($(package)_version).tar.xz
 $(package)_file_name=qtbase-$($(package)_suffix)
 $(package)_sha256_hash=51e91c73abacab81e64efd01bf95794e79c0e605ad80947a024769f0dd620a32
 $(package)_linux_dependencies=freetype fontconfig libxcb libxkbcommon libxcb_util libxcb_util_render libxcb_util_keysyms libxcb_util_image libxcb_util_wm
+$(package)_x86_64_linux_dependencies=openssl
+$(package)_aarch64_linux_dependencies=openssl
 $(package)_qt_libs=corelib network widgets gui plugins testlib
 $(package)_linguist_tools = lrelease lupdate lconvert
 $(package)_patches = qt.pro
@@ -60,12 +62,16 @@ $(package)_config_opts += -no-libproxy
 $(package)_config_opts += -no-libudev
 $(package)_config_opts += -no-mimetype-database
 $(package)_config_opts += -no-mtdev
+ifneq ($(filter x86_64-linux aarch64-linux,$(host_arch)-$(host_os)),)
+$(package)_config_env += OPENSSL_LIBS="-L$(host_prefix)/lib -lssl -lcrypto -lpthread"
+$(package)_config_opts += -openssl-linked
+else
 $(package)_config_opts += -no-openssl
+endif
 $(package)_config_opts += -no-openvg
 $(package)_config_opts += -no-pkg-config
 $(package)_config_opts += -no-reduce-relocations
 $(package)_config_opts += -no-sctp
-$(package)_config_opts += -no-securetransport
 $(package)_config_opts += -no-sql-db2
 $(package)_config_opts += -no-sql-ibase
 $(package)_config_opts += -no-sql-oci
@@ -127,6 +133,7 @@ $(package)_config_opts += -no-feature-vnc
 $(package)_config_opts += -no-feature-xml
 
 $(package)_config_opts_darwin = -no-dbus
+$(package)_config_opts_darwin += -securetransport
 $(package)_config_opts_darwin += -no-opengl
 $(package)_config_opts_darwin += -pch
 $(package)_config_opts_darwin += -no-feature-corewlan

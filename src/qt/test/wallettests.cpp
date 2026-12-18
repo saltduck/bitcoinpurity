@@ -27,6 +27,7 @@
 #include <qt/walletmodel.h>
 #include <qt/walletview.h>
 #include <script/solver.h>
+#include <test/util/logging.h>
 #include <test/util/setup_common.h>
 #include <validation.h>
 #include <wallet/test/util.h>
@@ -349,6 +350,21 @@ void TestGUI(interfaces::Node& node, const std::shared_ptr<CWallet>& wallet)
     QCOMPARE(transactionTableModel->rowCount({}), 107);
     QVERIFY(FindTx(*transactionTableModel, txid1).isValid());
     QVERIFY(FindTx(*transactionTableModel, txid2).isValid());
+
+    auto* transaction_table = transactionView.findChild<QTableView*>("transactionView");
+    auto* rebroadcast_action = transactionView.findChild<QAction*>("rebroadcastAction");
+    QVERIFY(transaction_table && rebroadcast_action);
+    auto* selection = transaction_table->selectionModel();
+    selection->select(FindTx(*selection->model(), txid1), QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    transaction_table->customContextMenuRequested({});
+    QVERIFY(rebroadcast_action->isEnabled());
+    {
+        ASSERT_DEBUG_LOG("Submitting wtx " + txid1.ToString() + " to mempool for relay");
+        rebroadcast_action->trigger();
+    }
+    selection->select(FindTx(*selection->model(), txid2), QItemSelectionModel::Select | QItemSelectionModel::Rows);
+    transaction_table->customContextMenuRequested({});
+    QVERIFY(!rebroadcast_action->isEnabled());
 
     // Call bumpfee. Test canceled fullrbf bump, canceled bip-125-rbf bump, passing bump, and then failing bump.
     BumpFee(transactionView, txid1, /*expectDisabled=*/false, /*expectError=*/{}, /*cancel=*/true);

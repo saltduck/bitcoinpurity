@@ -79,26 +79,6 @@ static std::vector<std::vector<std::string>> g_rpcauth;
 static std::map<std::string, std::set<std::string>> g_rpc_whitelist;
 static bool g_rpc_whitelist_default = false;
 
-static void JSONErrorReply(HTTPRequest* req, UniValue objError, const JSONRPCRequest& jreq)
-{
-    // Sending HTTP errors is a legacy JSON-RPC behavior.
-    Assume(jreq.m_json_version != JSONRPCVersion::V2);
-
-    // Send error reply from json-rpc error object
-    int nStatus = HTTP_INTERNAL_SERVER_ERROR;
-    int code = objError.find_value("code").getInt<int>();
-
-    if (code == RPC_INVALID_REQUEST)
-        nStatus = HTTP_BAD_REQUEST;
-    else if (code == RPC_METHOD_NOT_FOUND)
-        nStatus = HTTP_NOT_FOUND;
-
-    std::string strReply = JSONRPCReplyObj(NullUniValue, std::move(objError), jreq.id, jreq.m_json_version).write() + "\n";
-
-    req->WriteHeader("Content-Type", "application/json");
-    req->WriteReply(nStatus, strReply);
-}
-
 //This function checks username and password against -rpcauth
 //entries from config file.
 static bool multiUserAuthorized(std::string strUserPass, std::string& out_wallet_restriction)
@@ -149,23 +129,27 @@ static bool RPCAuthorized(const std::string& strAuth, std::string& strAuthUserna
     return multiUserAuthorized(strUserPass, out_wallet_restriction);
 }
 
-static UniValue IPCJSONErrorReply(UniValue objError, const JSONRPCRequest& jreq, HTTPStatusCode& nStatus)
+static UniValue JSONErrorReply(UniValue error, const JSONRPCRequest& jreq, HTTPStatusCode& status)
 {
-    // HTTP errors should never be returned if JSON-RPC v2 was requested. This
-    // function should only be called when a v1 request fails or when a request
-    // cannot be parsed, so the version is unknown.
-    Assume(jreq.m_json_version != JSONRPCVersion::V2);
+    // Once the request is known to be JSON-RPC 2.0, report errors in the reply body.
+    if (jreq.m_json_version == JSONRPCVersion::V2) {
+        if (jreq.IsNotification()) {
+            status = HTTP_NO_CONTENT;
+            return {};
+        }
+        status = HTTP_OK;
+    } else {
+        // Preserve legacy HTTP error statuses for 1.x and unknown versions.
+        const int code = error.find_value("code").getInt<int>();
+        status = HTTP_INTERNAL_SERVER_ERROR;
+        if (code == RPC_INVALID_REQUEST) {
+            status = HTTP_BAD_REQUEST;
+        } else if (code == RPC_METHOD_NOT_FOUND) {
+            status = HTTP_NOT_FOUND;
+        }
+    }
 
-    // Send error reply from json-rpc error object
-    nStatus = HTTP_INTERNAL_SERVER_ERROR;
-    int code = objError.find_value("code").getInt<int>();
-
-    if (code == RPC_INVALID_REQUEST)
-        nStatus = HTTP_BAD_REQUEST;
-    else if (code == RPC_METHOD_NOT_FOUND)
-        nStatus = HTTP_NOT_FOUND;
-
-    return JSONRPCReplyObj(NullUniValue, std::move(objError), jreq.id, jreq.m_json_version);
+    return JSONRPCReplyObj(NullUniValue, std::move(error), jreq.id, jreq.m_json_version);
 }
 
 UniValue ExecuteHTTPRPC(const UniValue& valRequest, JSONRPCRequest& jreq, HTTPStatusCode& status)
@@ -259,9 +243,9 @@ UniValue ExecuteHTTPRPC(const UniValue& valRequest, JSONRPCRequest& jreq, HTTPSt
         else
             throw JSONRPCError(RPC_PARSE_ERROR, "Top-level object parse error");
     } catch (UniValue& e) {
-        return IPCJSONErrorReply(std::move(e), jreq, status);
+        return JSONErrorReply(std::move(e), jreq, status);
     } catch (const std::exception& e) {
-        return IPCJSONErrorReply(JSONRPCError(RPC_PARSE_ERROR, e.what()), jreq, status);
+        return JSONErrorReply(JSONRPCError(RPC_PARSE_ERROR, e.what()), jreq, status);
     }
 }
 
@@ -296,6 +280,8 @@ static bool HTTPReq_JSONRPC(const std::any& context, HTTPRequest* req)
         return false;
     }
 
+    HTTPStatusCode status;
+    UniValue reply;
     try {
         // Parse request
         UniValue valRequest;
@@ -305,21 +291,19 @@ static bool HTTPReq_JSONRPC(const std::any& context, HTTPRequest* req)
         // Set the URI
         jreq.URI = req->GetURI();
 
-        HTTPStatusCode status;
-        UniValue reply{ExecuteHTTPRPC(valRequest, jreq, status)};
-        if (reply.isNull()) {
-            req->WriteReply(status);
-            return status == HTTP_NO_CONTENT;
-        }
-        req->WriteHeader("Content-Type", "application/json");
-        req->WriteReply(status, reply.write() + "\n");
+        reply = ExecuteHTTPRPC(valRequest, jreq, status);
     } catch (UniValue& e) {
-        JSONErrorReply(req, std::move(e), jreq);
-        return false;
+        reply = JSONErrorReply(std::move(e), jreq, status);
     } catch (const std::exception& e) {
-        JSONErrorReply(req, JSONRPCError(RPC_PARSE_ERROR, e.what()), jreq);
-        return false;
+        reply = JSONErrorReply(JSONRPCError(RPC_PARSE_ERROR, e.what()), jreq, status);
     }
+
+    if (reply.isNull()) {
+        req->WriteReply(status);
+        return status == HTTP_NO_CONTENT;
+    }
+    req->WriteHeader("Content-Type", "application/json");
+    req->WriteReply(status, reply.write() + "\n");
     return true;
 }
 

@@ -8,6 +8,7 @@ add_library(datum_curl INTERFACE)
 target_link_libraries(datum_curl INTERFACE CURL::libcurl)
 
 if(WIN32)
+  target_compile_definitions(datum_curl INTERFACE CURL_STATICLIB)
   target_link_libraries(datum_curl INTERFACE
     bcrypt
     advapi32
@@ -63,7 +64,6 @@ add_library(datum_solo STATIC EXCLUDE_FROM_ALL
 target_include_directories(datum_solo PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_definitions(datum_solo PRIVATE
   DATUM_EMBEDDED=1
-  $<$<PLATFORM_ID:Windows>:CURL_STATICLIB>
   # The datum sources use POSIX/BSD APIs such as pthread_rwlock_t and usleep.
   # depends builds compile C with a strict -std=c11, under which glibc hides
   # them unless a feature-test macro is defined.

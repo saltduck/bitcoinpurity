@@ -239,36 +239,38 @@ bool ExtractArchive(const fs::path& archive_path, const fs::path& datadir, QStri
         return false;
     }
 
-    std::optional<std::string> prefix;
-    for (const auto& name : *entries) {
-        constexpr std::string_view marker{"chainstate/CURRENT"};
-        if (name == marker || name.ends_with("/chainstate/CURRENT")) {
-            if (prefix) {
-                error = QObject::tr("Archive has multiple chainstate roots.");
-                return false;
-            }
-            prefix = name.substr(0, name.size() - marker.size());
+    constexpr std::string_view marker{"chainstate/CURRENT"};
+    std::optional<std::string_view> prefix;
+    for (const std::string_view name : *entries) {
+        if ((name != marker && !name.ends_with("/chainstate/CURRENT")) || !IsZipArchiveEntryPathSafe(name)) {
+            continue;
         }
+        const auto candidate = name.substr(0, name.size() - marker.size());
+        if (prefix && *prefix != candidate) {
+            error = QObject::tr("Archive has multiple chainstate roots.");
+            return false;
+        }
+        prefix = candidate;
     }
     if (!prefix) {
         error = QObject::tr("Archive is missing chainstate/CURRENT.");
         return false;
     }
-    std::set<std::string> seen;
-    for (const auto& name : *entries) {
-        if (!IsZipArchiveEntryPathSafe(name) || !seen.insert(name).second ||
-            (!(name.ends_with('/') && prefix->starts_with(name)) &&
-             (!name.starts_with(*prefix) || !IsOfficialPackageEntry(std::string_view{name}.substr(prefix->size()))))) {
-            error = QObject::tr("Unexpected or unsafe file in data package.");
-            return false;
+    std::set<std::string_view> remaining;
+    for (const std::string_view name : *entries) {
+        if (name.starts_with(*prefix) && IsZipArchiveEntryPathSafe(name) &&
+            IsOfficialPackageEntry(name.substr(prefix->size()))) {
+            remaining.insert(name);
         }
     }
+    // Consume each allowed name once so a later duplicate cannot overwrite it.
+    const auto skip = [&](std::string_view name) { return remaining.erase(name) == 0; };
     const int strip_components = std::count(prefix->begin(), prefix->end(), '/');
 
     if (pump) pump(-1, QObject::tr("Extracting archive…"));
 
     std::string extract_error;
-    if (!ZipExtractTo(archive_path, datadir, strip_components, {}, extract_error,
+    if (!ZipExtractTo(archive_path, datadir, strip_components, skip, extract_error,
                       [&](uint64_t) {
                           if (pump) pump(-1, QString());
                       })) {

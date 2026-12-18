@@ -28,6 +28,17 @@ rescan or reindex is needed; rebuild and restart.
 Not included: #35665, #36025, #36076, #36113, #36168, #36012, #36329,
 #36261, #36591, #35516 and #36384.
 
+## Manual wallet transaction rebroadcast (TASK-20261217-0043-01)
+
+Core [#36481](https://github.com/bitcoin/bitcoin/pull/36481) adds a single-wallet
+transaction rebroadcast RPC and Qt action. Purity uses its existing boolean
+relay interface and `RPCHelpMan`. RPC help points to `listtransactions`, which
+is available on this branch. Wallet eligibility checks and the local mempool
+submission path are shared with existing wallet broadcasts. Rebuild and restart
+the node to use the feature with existing wallets. No wallet data conversion is
+required. See the [architecture](architecture/wallet-transaction-rebroadcast.md)
+and [RPC contract](api/wallet-transaction-rebroadcast.md).
+
 ## DATUM Gateway upstream fix backports
 
 Six DATUM Gateway fixes merged after the `dbc3b14` baseline (up to

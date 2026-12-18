@@ -18,6 +18,7 @@ private Q_SLOTS:
     void nonEmptyDirectory();
     void invalidPath();
     void officialPackageWarning();
+    void officialPackageHttps();
     void installLocalPackage();
 };
 

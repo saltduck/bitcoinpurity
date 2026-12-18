@@ -34,7 +34,9 @@
 #include <test/util/setup_common.h>
 
 #include <future>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <vector>
 
 #include <boost/test/unit_test.hpp>
@@ -118,6 +120,44 @@ BOOST_FIXTURE_TEST_CASE(core_template_wait_fee_threshold, TestChain100Setup)
     BOOST_CHECK(updated->getBlock().vtx[1]->GetHash() == tx.GetHash());
     mining->interrupt();
     BOOST_CHECK(!mining->createNewBlock({}, true));
+}
+
+BOOST_FIXTURE_TEST_CASE(mining_wait_timeout_validation, TestChain100Setup)
+{
+    auto mining = interfaces::MakeMining(m_node);
+    auto block_template = mining->createNewBlock({}, false);
+    BOOST_REQUIRE(block_template);
+
+    constexpr double infinity{std::numeric_limits<double>::infinity()};
+    for (const double timeout : {-1.0, -infinity, std::numeric_limits<double>::quiet_NaN()}) {
+        const MillisecondsDouble duration{timeout};
+        const node::BlockWaitOptions options{.timeout = duration, .fee_threshold = 0};
+        BOOST_CHECK_THROW(mining->waitTipChanged(uint256::ZERO, duration), std::runtime_error);
+        BOOST_CHECK_THROW(block_template->waitNext(options), std::runtime_error);
+    }
+
+    for (const double timeout : {0.0, infinity}) {
+        const MillisecondsDouble duration{timeout};
+        BOOST_CHECK(mining->waitTipChanged(uint256::ZERO, duration));
+        const node::BlockWaitOptions options{.timeout = duration, .fee_threshold = 0};
+        BOOST_CHECK(block_template->waitNext(options));
+    }
+}
+
+BOOST_FIXTURE_TEST_CASE(check_block_without_chain_tip, ChainTestingSetup)
+{
+    auto& chainman{*m_node.chainman};
+    {
+        LOCK(cs_main);
+        chainman.InitializeChainstate(m_node.mempool.get());
+        BOOST_REQUIRE(!chainman.ActiveTip());
+    }
+
+    auto mining = interfaces::MakeMining(m_node);
+    std::string reason{"old reason"}, debug{"old debug"};
+    BOOST_CHECK(!mining->checkBlock(CBlock{}, {}, reason, debug));
+    BOOST_CHECK_EQUAL(reason, "inconclusive-no-chain-tip");
+    BOOST_CHECK(debug.empty());
 }
 
 BOOST_FIXTURE_TEST_CASE(structured_coinbase_fields, TestChain100Setup)

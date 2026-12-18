@@ -39,6 +39,7 @@ if headers are missing.
 | ImageMagick (non-macOS gui) | [link](https://imagemagick.org/) | N/A | 6.4.2 | No |
 | [MiniUPnPc](../depends/packages/miniupnpc.mk) (networking) | [link](https://miniupnp.tuxfamily.org/) | 2.3.4_pre20260407 | 2.1 | No |
 | [qrencode](../depends/packages/qrencode.mk) (gui) | [link](https://fukuchi.org/works/qrencode/) | [4.1.1](https://github.com/bitcoin/bitcoin/pull/27312) | N/A | No |
+| [OpenSSL](../depends/packages/openssl.mk) (Linux x86_64 and ARM64 release GUI) | [link](https://github.com/openssl/openssl/releases) | 3.5.10 | N/A | No |
 | [Qt](../depends/packages/qt.mk) (gui) | [link](https://download.qt.io/archive/qt/) | 5.15.19 | [5.11.3](https://github.com/bitcoin/bitcoin/pull/24132) | No |
 | libicns (macOS deploy) | [link](https://icns.sourceforge.io/) | N/A | 0.8.1 | No |
 | librsvg (gui) | [link](https://gitlab.gnome.org/GNOME/librsvg) | N/A | 2.40.21 | No |
@@ -47,10 +48,8 @@ if headers are missing.
 | [SQLite](../depends/packages/sqlite.mk) (wallet) | [link](https://sqlite.org) | [3.38.5](https://github.com/bitcoin/bitcoin/pull/25378) | [3.7.17](https://github.com/bitcoin/bitcoin/pull/19077) | No |
 | Python (scripts, tests) | [link](https://www.python.org) | N/A | [3.10](https://github.com/bitcoin/bitcoin/pull/30527) | No |
 | [systemtap](../depends/packages/systemtap.mk) ([tracing](tracing.md)) | [link](https://sourceware.org/systemtap/) | [4.8](https://github.com/bitcoin/bitcoin/pull/26945)| N/A | No |
-| [capnproto](../depends/packages/capnp.mk) ([multiprocess](multiprocess.md)) | [link](https://capnproto.org/) | [1.5.0](https://github.com/bitcoin/bitcoin/pull/35708)| [0.7.0](https://github.com/bitcoin-core/libmultiprocess/pull/88) | No |
-| [libmultiprocess](../depends/packages/libmultiprocess.mk) ([multiprocess](multiprocess.md)) | [link](https://github.com/bitcoin-core/libmultiprocess) | [Core v32.1 snapshot](https://github.com/bitcoin/bitcoin/tree/v32.1/src/ipc/libmultiprocess) | Same pinned snapshot | No |
+| [capnproto](../depends/packages/capnp.mk) ([multiprocess](multiprocess.md)) | [link](https://capnproto.org/) | [1.5.0](https://github.com/bitcoin/bitcoin/pull/35708) | [1.0.0 with Clang 16+ and C++20, 0.9.2 or 0.10.3 with GCC](https://github.com/bitcoin/bitcoin/blob/3b2a701d54e49c72fa555558f7ef0c176a3dc5a7/src/ipc/libmultiprocess/CMakeLists.txt#L16-L67) | No |
+| [libmultiprocess](../depends/packages/libmultiprocess.mk) ([multiprocess](multiprocess.md)) | [link](https://github.com/bitcoin-core/libmultiprocess) | [Core #37168 snapshot](https://github.com/bitcoin/bitcoin/tree/3b2a701d54e49c72fa555558f7ef0c176a3dc5a7/src/ipc/libmultiprocess) | Same pinned snapshot | No |
 | [curl](../depends/packages/curl.mk) (embedded DATUM) | [link](https://curl.se/download.html) | 8.11.1 | N/A | No |
 | [jansson](../depends/packages/jansson.mk) (embedded DATUM) | [link](https://github.com/akheron/jansson/releases) | 2.14.1 | N/A | No |
 | [libsodium](../depends/packages/libsodium.mk) (embedded DATUM) | [link](https://download.libsodium.org/libsodium/releases/) | 1.0.20 | N/A | No |
-
-\* Libmultiprocess 5.x versions should be compatible, but 6.0 and later are not due to bitcoin-core/libmultiprocess#160.

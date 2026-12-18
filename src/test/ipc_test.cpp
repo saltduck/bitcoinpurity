@@ -14,6 +14,7 @@
 #include <mp/proxy-types.h>
 #include <node/types.h>
 #include <pow.h>
+#include <rpc/protocol.h>
 #include <rpc/server.h>
 #include <rpc/request.h>
 #include <consensus/consensus.h>
@@ -308,6 +309,39 @@ void IpcSocketPairTest(node::NodeContext* node)
         const auto response = rpc->executeRpc(request, "/", "ipc-test");
         BOOST_CHECK(response["error"].isNull());
         BOOST_CHECK_EQUAL(response["result"].getInt<int>(), local_tip->height + 1);
+
+        const auto check_invalid_request = [](const UniValue& reply) {
+            BOOST_REQUIRE(reply.isObject());
+            BOOST_CHECK_EQUAL(reply["jsonrpc"].get_str(), "2.0");
+            BOOST_CHECK(!reply.exists("result"));
+            BOOST_CHECK(reply.exists("id"));
+            BOOST_CHECK_EQUAL(reply["error"]["code"].getInt<int>(), RPC_INVALID_REQUEST);
+            BOOST_CHECK_EQUAL(reply["error"]["message"].get_str(), "Missing method");
+        };
+        UniValue malformed;
+        BOOST_REQUIRE(malformed.read(R"({"jsonrpc":"2.0","id":"request-id"})"));
+        const auto with_id = rpc->executeRpc(malformed, "/", "ipc-test");
+        check_invalid_request(with_id);
+        BOOST_CHECK_EQUAL(with_id["id"].get_str(), "request-id");
+
+        BOOST_REQUIRE(malformed.read(R"({"jsonrpc":"2.0"})"));
+        const auto without_id = rpc->executeRpc(malformed, "/", "ipc-test");
+        check_invalid_request(without_id);
+        BOOST_CHECK(without_id["id"].isNull());
+
+        UniValue notification;
+        BOOST_REQUIRE(notification.read(R"({"jsonrpc":"2.0","method":"getblockcount"})"));
+        BOOST_CHECK(rpc->executeRpc(notification, "/", "ipc-test").isNull());
+
+        UniValue batch{UniValue::VARR};
+        batch.push_back(notification);
+        batch.push_back(malformed);
+        const auto batch_response = rpc->executeRpc(batch, "/", "ipc-test");
+        BOOST_REQUIRE(batch_response.isArray());
+        BOOST_REQUIRE_EQUAL(batch_response.size(), 1);
+        check_invalid_request(batch_response[0]);
+        BOOST_CHECK(batch_response[0]["id"].isNull());
+
         rpc.reset();
         const auto submitted_tip = local_mining->getTip();
         BOOST_REQUIRE(submitted_tip);

@@ -65,7 +65,7 @@ public:
     std::unique_ptr<interfaces::Init> connect(int fd, const char* exe_name) override
     {
         startLoop(exe_name);
-        return mp::ConnectStream<messages::Init>(*m_loop, fd);
+        return mp::ConnectStream<messages::Init>(*m_loop, mp::MakeStream(*m_loop, fd));
     }
     void listen(int listen_fd, const char* exe_name, interfaces::Init& init) override
     {
@@ -78,11 +78,11 @@ public:
     void serve(int fd, const char* exe_name, interfaces::Init& init, const std::function<void()>& ready_fn = {}) override
     {
         assert(!m_loop);
-        mp::g_thread_context.thread_name = mp::ThreadName(exe_name);
+        mp::CurrentThread().thread_name = mp::ThreadName(exe_name);
         m_loop.emplace(exe_name, IpcLogOptions(), &m_context);
         if (ready_fn) ready_fn();
-        mp::ServeStream<messages::Init>(*m_loop, fd, init);
-        m_parent_connection = &m_loop->m_incoming_connections.back();
+        const auto [server, connection] = mp::ServeStream<messages::Init>(*m_loop, mp::MakeStream(*m_loop, fd), init);
+        m_parent_connection = &*connection;
         m_loop->loop();
         m_loop.reset();
     }

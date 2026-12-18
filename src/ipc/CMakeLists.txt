@@ -15,6 +15,7 @@ target_capnp_sources(bitcoin_ipc ${PROJECT_SOURCE_DIR}
   capnp/init.capnp
   capnp/mining.capnp
   capnp/rpc.capnp
+  IMPORT_PATHS ${mpgen_import_path}
 )
 
 target_link_libraries(bitcoin_ipc

@@ -90,6 +90,7 @@ public:
     {
         throw std::runtime_error("Old submitSolution (@7) not supported. Please update your client!");
     }
+    //! Throws std::runtime_error if the timeout is negative or NaN.
     virtual std::unique_ptr<BlockTemplate> waitNext(node::BlockWaitOptions options = {}) = 0;
     virtual void interruptWait() = 0;
 };
@@ -117,6 +118,7 @@ public:
      * @param[in] current_tip block hash of the current chain tip. Function waits
      *                        for the chain tip to differ from this.
      * @param[in] timeout     how long to wait for a new tip
+     * @throws std::runtime_error if the timeout is negative or NaN.
      * @returns               Hash and height of the current chain tip after this call.
      */
     virtual std::optional<BlockRef> waitTipChanged(uint256 current_tip, MillisecondsDouble timeout = MillisecondsDouble::max()) = 0;
@@ -141,6 +143,9 @@ public:
 
     //! Permanently interrupt this client's waits without stopping other clients.
     virtual void interrupt();
+
+    //! Check a block against the active tip. Returns false with reason
+    //! "inconclusive-no-chain-tip" if the active chain has no tip.
     virtual bool checkBlock(const CBlock& block, const node::BlockCheckOptions& options, std::string& reason, std::string& debug);
 
     //! Get internal node context. Useful for RPC and testing,

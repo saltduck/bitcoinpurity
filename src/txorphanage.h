@@ -42,6 +42,9 @@ public:
     /** Check if a {tx, peer} exists in the orphanage.*/
     bool HaveTxFromPeer(const Wtxid& wtxid, NodeId peer) const;
 
+    /** Does this peer announce an orphan spending an output of parent? */
+    bool HaveChildFromPeer(const Txid& parent, NodeId peer) const;
+
     /** Extract a transaction from a peer's work set
      *  Returns nullptr if there are no transactions to work on.
      *  Otherwise returns the transaction reference, and removes
@@ -52,8 +55,8 @@ public:
     /** Erase an orphan by wtxid */
     int EraseTx(const Wtxid& wtxid);
 
-    /** Maybe erase all orphans announced by a peer (eg, after that peer disconnects). If an orphan
-     * has been announced by another peer, don't erase, just remove this peer from the list of announcers. */
+    /** Remove a peer's announcements. Transfer pending work to another announcer
+     * if one remains, otherwise erase the orphan. */
     void EraseForPeer(NodeId peer);
 
     /** Erase all orphans included in or invalidated by a new block */
@@ -112,6 +115,7 @@ public:
 protected:
     struct OrphanTx : public OrphanTxBase {
         size_t list_pos;
+        bool m_reconsider{false}; //!< In exactly one announcer's work set.
     };
 
     /** Total usage (weight) of all entries in m_orphans. */
@@ -126,10 +130,7 @@ protected:
     std::map<Wtxid, OrphanTx> m_orphans;
 
     struct PeerOrphanInfo {
-        /** List of transactions that should be reconsidered: added to in AddChildrenToWorkSet,
-         * removed from one-by-one with each call to GetTxToReconsider. The wtxids may refer to
-         * transactions that are no longer present in orphanage; these are lazily removed in
-         * GetTxToReconsider. */
+        /** Orphans assigned to this peer for reconsideration. */
         std::set<Wtxid> m_work_set;
 
         /** Total weight of orphans for which this peer is an announcer.

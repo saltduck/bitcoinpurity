@@ -93,6 +93,8 @@ numbers.
 
 - [TASK-20261116-0125-01: Default RPC binding without IPv6](TASK-20261116-0125-01.md)
 
+- [TASK-20261217-0043-01: Manual wallet transaction rebroadcast](TASK-20261217-0043-01.md)
+
 ## Purity Signet
 
 - [TASK-PS-000: Baseline and requirement amendments](TASK-PS-000.md)

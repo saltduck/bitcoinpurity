@@ -267,7 +267,6 @@ static const CRPCConvertParam vRPCConvertParams[] =
     { "sendall", 4, "maxconf"},
     { "sendall", 4, "conf_target"},
     { "sendall", 4, "replaceable"},
-    { "sendall", 4, "solving_data"},
     { "simulaterawtransaction", 0, "rawtxs" },
     { "simulaterawtransaction", 1, "options" },
     { "simulaterawtransaction", 1, "include_watchonly"},

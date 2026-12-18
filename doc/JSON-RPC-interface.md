@@ -87,8 +87,8 @@ protocol in v27.0 and prior releases.
 | Request marker | `"version": "1.1"` (or none) | `"jsonrpc": "2.0"` |
 | Response marker | (none) | `"jsonrpc": "2.0"` |
 | `"error"` and `"result"` fields in response | both present | only one is present |
-| HTTP codes in response | `200` unless there is any kind of RPC error (invalid parameters, method not found, etc) | Always `200` unless there is an actual HTTP server error (request parsing error, endpoint not found, etc) |
-| Notifications: requests that get no reply | (not supported) | Supported for requests that exclude the "id" field. Returns HTTP status `204` "No Content" |
+| HTTP codes in response | `200` unless there is any kind of RPC error (invalid parameters, method not found, etc) | `200` for JSON-RPC replies, including errors in requests marked as 2.0. HTTP errors still apply to invalid JSON, unknown endpoints, or access denied by the server. |
+| Notifications: requests that get no reply | (not supported) | Valid requests that omit the "id" field get HTTP status `204` "No Content". Malformed 2.0 requests without an "id" get a JSON-RPC error with `"id": null`. |
 
 ## Security
 

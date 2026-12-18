@@ -174,6 +174,12 @@ public:
     //! Abandon transaction.
     virtual bool abandonTransaction(const uint256& txid) = 0;
 
+    //! Return whether a wallet transaction is eligible for rebroadcast.
+    virtual bool transactionCanBeBroadcast(const uint256& txid) = 0;
+
+    //! Rebroadcast a single wallet transaction.
+    virtual util::Result<void> rebroadcastTransaction(const uint256& txid) = 0;
+
     //! Return whether transaction can be bumped.
     virtual bool transactionCanBeBumped(const uint256& txid) = 0;
 

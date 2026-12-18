@@ -22,7 +22,9 @@ Test the following RPCs:
 Tests correspond to code in rpc/blockchain.cpp.
 """
 
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
+from threading import Barrier
 import http.client
 import os
 import subprocess
@@ -56,6 +58,7 @@ from test_framework.util import (
     assert_raises_rpc_error,
     assert_is_hex_string,
     assert_is_hash_string,
+    get_rpc_proxy,
 )
 from test_framework.wallet import MiniWallet
 
@@ -100,6 +103,7 @@ class BlockchainTest(BitcoinTestFramework):
         self._test_waitforblockheight()
         self._test_getblock()
         self._test_getdeploymentinfo()
+        self._test_concurrent_tx_counts()
         self._test_y2106()
         assert self.nodes[0].verifychain(4, 0)
 
@@ -280,6 +284,39 @@ class BlockchainTest(BitcoinTestFramework):
 
         # calling with an explicit hash works
         self.check_signalling_deploymentinfo_result(self.nodes[0].getdeploymentinfo(gbci207["bestblockhash"]), gbci207["blocks"], gbci207["bestblockhash"], "started")
+
+    def _test_concurrent_tx_counts(self):
+        self.log.info("Read block index transaction counts while accepting a block body")
+        node = self.nodes[0]
+        previous = node.getchaintxstats(0)
+        block = self.generateblock(node, self.wallet.get_address(), [], submit=False)
+        header = from_hex(CBlockHeader(), block["hex"])
+        node.submitheader(header.serialize().hex())
+        assert_equal(node.getblockheader(block["hash"])["nTx"], 0)
+
+        start = Barrier(2)
+
+        def read_counts():
+            rpc = get_rpc_proxy(node.url, node.index)
+            start.wait(timeout=60)
+            for _ in range(10):
+                assert rpc.getblockheader(block["hash"])["nTx"] in (0, 1)
+                stats = rpc.getchaintxstats(1)
+                if stats["window_final_block_hash"] == block["hash"]:
+                    assert_equal(stats["txcount"], previous["txcount"] + 1)
+                    assert_equal(stats["window_tx_count"], 1)
+                else:
+                    assert_equal(stats["window_final_block_hash"], previous["window_final_block_hash"])
+                    assert_equal(stats["txcount"], previous["txcount"])
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            reader = pool.submit(read_counts)
+            start.wait(timeout=60)
+            assert_equal(node.submitblock(block["hex"]), None)
+            reader.result()
+
+        assert_equal(node.getblockheader(block["hash"])["nTx"], 1)
+        assert_equal(node.getchaintxstats(1, block["hash"])["txcount"], previous["txcount"] + 1)
 
     def _test_y2106(self):
         self.log.info("Check that block timestamps work until year 2106")

@@ -221,6 +221,23 @@ static void datum_security_tests_full_table(void)
     datum_security_reset();
 }
 
+static void datum_stratum_stop_before_first_job(void)
+{
+    // Run only the Stratum worker, so no template can race the stop request.
+    if (!datum_test(curl_global_init(CURL_GLOBAL_ALL) == CURLE_OK)) return;
+    datum_config.stratum_v1_max_threads = 2;
+    datum_config.stratum_v1_max_clients_per_thread = 3;
+    datum_config.stratum_v1_max_clients = 6;
+    datum_embedded_request_stop();
+    datum_test(global_latest_stratum_job_index < 0);
+
+    // LSan checks that the unpublished app and all its buffers are released.
+    datum_stratum_v1_socket_server(NULL);
+    datum_test(global_stratum_app == NULL);
+    datum_embedded_stop(); // Join the submitblock worker started by Stratum.
+    curl_global_cleanup();
+}
+
 int main(void)
 {
     datum_test(datum_rpc_can_append(DATUM_RPC_RESPONSE_LIMIT - 1, 1));
@@ -248,6 +265,7 @@ int main(void)
     datum_dupes_tests_misaligned_extranonce();
     datum_security_tests_full_table();
     datum_stratum_dupes_tests();
+    datum_stratum_stop_before_first_job();
 
     if (datum_test_failed) {
         fprintf(stderr, "%u DATUM test assertion(s) failed\n", datum_test_failed);

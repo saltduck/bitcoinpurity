@@ -1,5 +1,19 @@
 # Bitcoin Purity Product Specification
 
+## Manual wallet transaction rebroadcast
+
+Call `rebroadcastwallettx` with a transaction ID or select one transaction and
+choose **Rebroadcast transaction** in the Qt context menu. Both entry points
+attempt to relay the selected wallet's unconfirmed incoming or outgoing
+transaction. The wallet must have broadcasting enabled and the transaction
+must be eligible for mempool submission. A `null` RPC result means the node
+attempted to relay a transaction it accepted into the mempool or already had
+in the mempool. The relay attempt may queue zero announcements if no
+connected peers can receive them or all such peers already know the transaction.
+Rebroadcast may reveal to peers that the node is involved in the transaction.
+See the [RPC contract](../api/wallet-transaction-rebroadcast.md) and
+[TASK-20261217-0043-01](../tasks/TASK-20261217-0043-01.md).
+
 ## Default RPC binding without IPv6
 
 With default RPC settings (`-rpcbind` and `-rpcallowip` not both given) the
@@ -462,8 +476,9 @@ No native downstream SV2, backup pool or Signet signer integration is included.
 ## Restore optional IPC builds
 
 Restore WITH_MULTIPROCESS as a default-OFF option. Reproduce enabled compiler
-failures and fix only this project's integration. Use the unmodified libmultiprocess snapshot from Core v32.1 and
-Cap'n Proto 1.5.0 with only the patches listed in `depends/packages/capnp.mk`
+failures and fix only this project's integration. Use the unmodified libmultiprocess
+snapshot from Bitcoin Core #37168 and Cap'n Proto 1.5.0 with only the patches
+listed in `depends/packages/capnp.mk`
 (originally 1.2.0, unpatched). Align IPC with Core v32.1 while preserving Purity
 consensus, single-process binaries and embedded SV2 behavior. Reference Core
 v32.1 where useful. Validate enabled daemon/Qt, actual IPC/mining calls, disabled

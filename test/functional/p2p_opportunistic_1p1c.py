@@ -8,6 +8,8 @@ Test opportunistic 1p1c package submission logic.
 
 from decimal import Decimal
 import time
+
+from test_framework.blocktools import MAX_STANDARD_TX_WEIGHT
 from test_framework.mempool_util import (
     DEFAULT_MIN_RELAY_TX_FEE,
     fill_mempool,
@@ -23,12 +25,15 @@ from test_framework.messages import (
     tx_from_hex,
 )
 from test_framework.p2p import (
+    NONPREF_PEER_TX_DELAY,
     P2PInterface,
+    TXID_RELAY_DELAY,
 )
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import (
     assert_equal,
     assert_greater_than,
+    assert_greater_than_or_equal,
 )
 from test_framework.wallet import (
     MiniWallet,
@@ -39,6 +44,7 @@ from test_framework.wallet import (
 FEERATE_1SAT_VB = Decimal("0.00001000")
 # Number of seconds to wait to ensure no getdata is received
 GETDATA_WAIT = 60
+TRUC_MAX_VSIZE = 10000
 
 def cleanup(func):
     def wrapper(self, *args, **kwargs):
@@ -63,6 +69,7 @@ class PackageRelayTest(BitcoinTestFramework):
         self.extra_args = [[
             "-datacarriersize=100000",
             "-maxmempool=5",
+            "-mempooltruc=enforce",
         ]]
         self.supports_cli = False
 
@@ -216,6 +223,62 @@ class PackageRelayTest(BitcoinTestFramework):
         assert med_fee_child["txid"] not in node_mempool
 
     @cleanup
+    def test_trimmed_package(self):
+        self.log.info("Check that a 1p1c package evicted right after submission can be bumped by another child")
+        node = self.nodes[0]
+        node.setmocktime(int(time.time()))
+        mempoolmin_feerate = node.getmempoolinfo()["mempoolminfee"]
+        worst_feerate_btcvb = min(entry["fees"]["descendant"] / entry["descendantsize"] for entry in node.getrawmempool(verbose=True).values())
+        # Large enough to trigger eviction
+        target_vsize_each = 50000
+        assert_greater_than(target_vsize_each * 2, node.getmempoolinfo()["maxmempool"] - node.getmempoolinfo()["usage"])
+        # The parent alone is below mempoolminfee. The pair clears it but has the
+        # lowest descendant feerate once submitted, so both are evicted immediately.
+        low_fee_parent = self.wallet.create_self_transfer(fee_rate=mempoolmin_feerate - Decimal("0.0000001"), target_vsize=target_vsize_each, confirmed_only=True)
+        low_fee_child = self.wallet.create_self_transfer(utxo_to_spend=low_fee_parent["new_utxo"], fee_rate=worst_feerate_btcvb * 1000 - Decimal("0.0000001"), target_vsize=target_vsize_each)
+        package_feerate_btcvb = (low_fee_parent["fee"] + low_fee_child["fee"]) / (low_fee_parent["tx"].get_vsize() + low_fee_child["tx"].get_vsize())
+        assert_greater_than(worst_feerate_btcvb, package_feerate_btcvb)
+        assert_greater_than(package_feerate_btcvb, mempoolmin_feerate / 1000)
+        high_fee_child = self.wallet.create_self_transfer(utxo_to_spend=low_fee_parent["new_utxo"], fee=Decimal("0.01"))
+
+        peer_sender = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=1, connection_type="outbound-full-relay")
+
+        # 1. Send parent, rejected for being low feerate.
+        parent_wtxid_int = int(low_fee_parent["tx"].getwtxid(), 16)
+        peer_sender.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=parent_wtxid_int)]))
+        peer_sender.wait_for_getdata([parent_wtxid_int])
+        peer_sender.send_and_ping(msg_tx(low_fee_parent["tx"]))
+        assert low_fee_parent["txid"] not in node.getrawmempool()
+
+        # 2. Send the (orphan) child.
+        low_child_wtxid_int = int(low_fee_child["tx"].getwtxid(), 16)
+        peer_sender.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=low_child_wtxid_int)]))
+        peer_sender.wait_for_getdata([low_child_wtxid_int])
+        peer_sender.send_and_ping(msg_tx(low_fee_child["tx"]))
+
+        # 3. The parent + child are submitted as a package, accepted, and then evicted.
+        parent_txid_int = int(low_fee_parent["txid"], 16)
+        node.bumpmocktime(TXID_RELAY_DELAY)
+        peer_sender.wait_for_getdata([parent_txid_int])
+        peer_sender.send_and_ping(msg_tx(low_fee_parent["tx"]))
+        assert low_fee_parent["txid"] not in node.getrawmempool()
+        assert low_fee_child["txid"] not in node.getrawmempool()
+        assert_greater_than(node.getmempoolinfo()["mempoolminfee"], package_feerate_btcvb * 1000)
+
+        # 4. Send a high feerate (orphan) child. The parent is requested and reconsidered with it.
+        high_child_wtxid_int = int(high_fee_child["tx"].getwtxid(), 16)
+        peer_sender.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=high_child_wtxid_int)]))
+        peer_sender.wait_for_getdata([high_child_wtxid_int])
+        peer_sender.send_and_ping(msg_tx(high_fee_child["tx"]))
+        node.bumpmocktime(TXID_RELAY_DELAY)
+        peer_sender.wait_for_getdata([parent_txid_int])
+        peer_sender.send_and_ping(msg_tx(low_fee_parent["tx"]))
+
+        node_mempool = node.getrawmempool()
+        assert low_fee_parent["txid"] in node_mempool
+        assert high_fee_child["txid"] in node_mempool
+
+    @cleanup
     def test_orphan_consensus_failure(self):
         self.log.info("Check opportunistic 1p1c logic requires parent and child to be from the same peer")
         node = self.nodes[0]
@@ -307,6 +370,116 @@ class PackageRelayTest(BitcoinTestFramework):
         assert high_fee_child["txid"] in node_mempool
 
     @cleanup
+    def test_parent_fee_failure_from_other_announcer(self, version, num_padding_items):
+        node = self.nodes[0]
+        node.setmocktime(int(time.time()))
+
+        # For v2 the padded parent must still meet the individual relay minimum.
+        mempoolminfee = node.getmempoolinfo()["mempoolminfee"]
+        low_fee_parent = self.wallet.create_self_transfer(fee_rate=mempoolminfee * Decimal("0.9"), confirmed_only=True, version=version)
+        high_fee_child = self.wallet.create_self_transfer(utxo_to_spend=low_fee_parent["new_utxo"], fee_rate=3*mempoolminfee, version=version)
+
+        # Same txid as the parent, but with a witness padded with standard-size stack items that
+        # would fail script execution. Package feerate is checked before scripts.
+        tx_parent_padded = tx_from_hex(low_fee_parent["hex"])
+        padding = [b'\x01' * 80] * num_padding_items
+        tx_parent_padded.wit.vtxinwit[0].scriptWitness.stack = padding + tx_parent_padded.wit.vtxinwit[0].scriptWitness.stack
+        assert_equal(tx_parent_padded.rehash(), low_fee_parent["txid"])
+        assert tx_parent_padded.getwtxid() != low_fee_parent["wtxid"]
+        assert_greater_than(MAX_STANDARD_TX_WEIGHT, tx_parent_padded.get_weight())
+        if version == 3:
+            # Stay within TRUC limits so that the package fails on feerate, not TRUC checks.
+            assert_greater_than_or_equal(TRUC_MAX_VSIZE, tx_parent_padded.get_vsize())
+        # The honest pair is above mempoolminfee, the padded pair is below it.
+        package_fee = low_fee_parent["fee"] + high_fee_child["fee"]
+        if version == 2:
+            assert_greater_than(low_fee_parent["fee"] * 1000 / tx_parent_padded.get_vsize(), node.getnetworkinfo()["relayfee"])
+        honest_vsize = low_fee_parent["tx"].get_vsize() + high_fee_child["tx"].get_vsize()
+        padded_vsize = tx_parent_padded.get_vsize() + high_fee_child["tx"].get_vsize()
+        assert_greater_than(package_fee / honest_vsize * 1000, mempoolminfee)
+        assert_greater_than(mempoolminfee, package_fee / padded_vsize * 1000)
+
+        honest_peer = node.add_p2p_connection(P2PInterface())
+        attacker = node.add_p2p_connection(P2PInterface())
+
+        # 1. Honest peer announces and delivers the child. It is an orphan.
+        child_wtxid_int = int(high_fee_child["tx"].getwtxid(), 16)
+        honest_peer.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=child_wtxid_int)]))
+        node.bumpmocktime(NONPREF_PEER_TX_DELAY)
+        honest_peer.wait_for_getdata([child_wtxid_int])
+        honest_peer.send_and_ping(msg_tx(high_fee_child["tx"]))
+        assert_equal([o["wtxid"] for o in node.getorphantxs(verbosity=1)], [high_fee_child["wtxid"]])
+
+        # 2. Before the honest peer delivers the parent, the attacker announces the child's wtxid
+        # (becoming one of its announcers) and sends the padded parent. Padded parent + child are
+        # evaluated as a package and fail package feerate.
+        attacker.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=child_wtxid_int)]))
+        with node.assert_debug_log(["package rejected"]):
+            attacker.send_and_ping(msg_tx(tx_parent_padded))
+        assert low_fee_parent["txid"] not in node.getrawmempool()
+        assert high_fee_child["txid"] not in node.getrawmempool()
+
+        # 3. The child must not be erased from the orphanage, for either announcer: the failure was
+        # specific to the padded parent, not to the child.
+        orphans = node.getorphantxs(verbosity=1)
+        assert_equal([o["wtxid"] for o in orphans], [high_fee_child["wtxid"]])
+        assert_equal(len(orphans[0]["from"]), 2)
+
+        # 4. Node requests the missing parent by txid from the honest peer, which delivers it.
+        # The honest parent + child are evaluated as a package and accepted.
+        parent_txid_int = int(low_fee_parent["txid"], 16)
+        node.bumpmocktime(NONPREF_PEER_TX_DELAY + TXID_RELAY_DELAY)
+        honest_peer.wait_for_getdata([parent_txid_int])
+        honest_peer.send_and_ping(msg_tx(low_fee_parent["tx"]))
+
+        node_mempool = node.getrawmempool()
+        assert low_fee_parent["txid"] in node_mempool
+        assert high_fee_child["txid"] in node_mempool
+
+    @cleanup
+    def test_parent_without_witness_from_other_peer(self, wallet):
+        node = self.nodes[0]
+        node.setmocktime(int(time.time()))
+
+        low_fee_parent = self.create_tx_below_mempoolminfee(wallet)
+        high_fee_child = wallet.create_self_transfer(utxo_to_spend=low_fee_parent["new_utxo"], fee_rate=20*FEERATE_1SAT_VB)
+
+        # Version of the parent without witness data, so that wtxid == txid. For a nonsegwit parent
+        # this is the parent itself; for a segwit parent it is a witness-stripped copy that fails
+        # script checks, but is rejected for low feerate before getting there.
+        tx_parent_nowit = tx_from_hex(low_fee_parent["hex"])
+        tx_parent_nowit.wit.vtxinwit = []
+        assert_equal(tx_parent_nowit.getwtxid(), low_fee_parent["txid"])
+
+        honest_peer = node.add_p2p_connection(P2PInterface())
+        other_peer = node.add_p2p_connection(P2PInterface())
+
+        # 1. Honest peer announces and delivers the child. It is an orphan.
+        child_wtxid_int = int(high_fee_child["tx"].getwtxid(), 16)
+        honest_peer.send_and_ping(msg_inv([CInv(t=MSG_WTX, h=child_wtxid_int)]))
+        node.bumpmocktime(NONPREF_PEER_TX_DELAY)
+        honest_peer.wait_for_getdata([child_wtxid_int])
+        honest_peer.send_and_ping(msg_tx(high_fee_child["tx"]))
+        assert_equal([o["wtxid"] for o in node.getorphantxs(verbosity=1)], [high_fee_child["wtxid"]])
+
+        # 2. Before the node requests the parent from the honest peer, the other peer sends the
+        # witnessless parent, which is rejected for low feerate.
+        other_peer.send_and_ping(msg_tx(tx_parent_nowit))
+        assert low_fee_parent["txid"] not in node.getrawmempool()
+        assert_equal([o["wtxid"] for o in node.getorphantxs(verbosity=1)], [high_fee_child["wtxid"]])
+
+        # 3. The node must still request the parent by txid from the honest peer, whose version
+        # (with witness, if any) is accepted as a package with the child.
+        parent_txid_int = int(low_fee_parent["txid"], 16)
+        node.bumpmocktime(NONPREF_PEER_TX_DELAY + TXID_RELAY_DELAY)
+        honest_peer.wait_for_getdata([parent_txid_int], timeout=10)
+        honest_peer.send_and_ping(msg_tx(low_fee_parent["tx"]))
+
+        node_mempool = node.getrawmempool()
+        assert low_fee_parent["txid"] in node_mempool
+        assert high_fee_child["txid"] in node_mempool
+
+    @cleanup
     def test_multiple_parents(self):
         self.log.info("Check that node does not request more than 1 previously-rejected low feerate parent")
 
@@ -379,6 +552,31 @@ class PackageRelayTest(BitcoinTestFramework):
         result_missing_parent = node.submitpackage(package_hex_missing_parent)
         assert_equal(result_missing_parent["package_msg"], "package-not-child-with-unconfirmed-parents")
 
+    @cleanup
+    def test_parent_confirmed_after_fee_failure(self):
+        self.log.info("Retry a retained child when its parent is mined without entering the mempool")
+        node = self.nodes[0]
+        parent = self.create_tx_below_mempoolminfee(self.wallet)
+        # The child clears the mempool minimum alone, but cannot pay for both transactions.
+        min_fee = node.getmempoolinfo()["mempoolminfee"]
+        child = self.wallet.create_self_transfer(utxo_to_spend=parent["new_utxo"], fee_rate=min_fee * Decimal("1.2"))
+        package_vsize = parent["tx"].get_vsize() + child["tx"].get_vsize()
+        assert_greater_than(min_fee, (parent["fee"] + child["fee"]) * 1000 / package_vsize)
+
+        peer = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=1)
+        peer.send_and_ping(msg_tx(child["tx"]))
+        peer.wait_for_getdata([int(parent["txid"], 16)])
+        with node.assert_debug_log(["package rejected"]):
+            peer.send_and_ping(msg_tx(parent["tx"]))
+        assert_equal([o["wtxid"] for o in node.getorphantxs(verbosity=1)], [child["wtxid"]])
+        assert parent["txid"] not in node.getrawmempool()
+
+        self.generateblock(node, self.wallet.get_address(), [parent["hex"]])
+        node.syncwithvalidationinterfacequeue()
+        peer.sync_with_ping()
+        assert child["txid"] in node.getrawmempool()
+        assert_equal(node.getorphantxs(), [])
+
     def run_test(self):
         node = self.nodes[0]
         # To avoid creating transactions with the same txid (can happen if we set the same feerate
@@ -392,6 +590,14 @@ class PackageRelayTest(BitcoinTestFramework):
         self.generate(self.wallet, 20)
 
         fill_mempool(self, node)
+
+        self.log.info("Check that a package fee failure with a padded parent preserves the orphan")
+        self.test_parent_fee_failure_from_other_announcer(version=2, num_padding_items=20)
+        self.test_parent_fee_failure_from_other_announcer(version=3, num_padding_items=450)
+        self.log.info("Check that a witness-stripped parent from another peer does not cancel orphan resolution")
+        self.test_parent_without_witness_from_other_peer(self.wallet)
+        self.log.info("Check that a nonsegwit parent from another peer does not cancel orphan resolution")
+        self.test_parent_without_witness_from_other_peer(self.wallet_nonsegwit)
 
         self.log.info("Check opportunistic 1p1c logic when parent (txid != wtxid) is received before child")
         self.test_basic_parent_then_child(self.wallet)
@@ -412,6 +618,8 @@ class PackageRelayTest(BitcoinTestFramework):
         self.test_parent_consensus_failure()
         self.test_multiple_parents()
         self.test_other_parent_in_mempool()
+        self.test_trimmed_package()
+        self.test_parent_confirmed_after_fee_failure()
 
 
 if __name__ == '__main__':
