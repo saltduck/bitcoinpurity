@@ -2,7 +2,7 @@
 # Copyright (c) 2017-2022 The Bitcoin Core developers
 # Distributed under the MIT software license, see the accompanying
 # file COPYING or http://www.opensource.org/licenses/mit-license.php.
-"""Test that the wallet resends transactions periodically."""
+"""Test periodic and manual wallet transaction rebroadcast."""
 import time
 
 from decimal import Decimal
@@ -30,6 +30,48 @@ class ResendWalletTransactionsTest(BitcoinTestFramework):
 
     def skip_test_if_missing_module(self):
         self.skip_if_no_wallet()
+
+    def test_manual_rebroadcast(self):
+        self.log.info("Manually rebroadcast incoming and outgoing wallet transactions")
+        node = self.nodes[0]
+        node.createwallet("manual", descriptors=self.options.descriptors, load_on_startup=True)
+        wallet = node.get_wallet_rpc("manual")
+        default_wallet = node.get_wallet_rpc(self.default_wallet_name)
+
+        confirmed = default_wallet.sendtoaddress(wallet.getnewaddress(), 1)
+        block = self.generatetoaddress(node, 1, wallet.getnewaddress())[0]
+        coinbase = node.getblock(block)["tx"][0]
+        assert_raises_rpc_error(-8, "txid must be of length 64", wallet.rebroadcastwallettx, "00")
+        assert_raises_rpc_error(-8, "tx is confirmed", wallet.rebroadcastwallettx, confirmed)
+        assert_raises_rpc_error(-8, "tx is a coinbase", wallet.rebroadcastwallettx, coinbase)
+
+        incoming = default_wallet.sendtoaddress(wallet.getnewaddress(), 1, replaceable=True)
+        outgoing = wallet.sendtoaddress(default_wallet.getnewaddress(), 0.5)
+        node.syncwithvalidationinterfacequeue()
+        assert_raises_rpc_error(-8, "not in wallet", default_wallet.rebroadcastwallettx, coinbase)
+
+        peer = node.add_p2p_connection(P2PTxInvStore())
+        assert_equal(wallet.rebroadcastwallettx(txid=incoming), None)
+        node.bumpmocktime(600)  # Advance the peer's inventory trickle timer.
+        peer.wait_for_broadcast([wallet.gettransaction(incoming)["wtxid"]])
+        assert_equal(wallet.rebroadcastwallettx(outgoing), None)
+        node.bumpmocktime(600)
+        peer.wait_for_broadcast([wallet.gettransaction(txid)["wtxid"] for txid in (incoming, outgoing)])
+
+        default_wallet.bumpfee(incoming)
+        self.generate(node, 1)
+        assert_raises_rpc_error(-8, "tx is conflicted", wallet.rebroadcastwallettx, incoming)
+
+        mocktime_arg = f"-mocktime={node.getblockheader(node.getbestblockhash())['time']}"
+        self.restart_node(0, extra_args=[mocktime_arg, "-walletbroadcast=0"])
+        wallet = node.get_wallet_rpc("manual")
+        offline = wallet.sendtoaddress(wallet.getnewaddress(), 0.1)
+        assert_raises_rpc_error(-1, "Wallet broadcast is disabled", wallet.rebroadcastwallettx, offline)
+        wallet.abandontransaction(offline)
+
+        self.restart_node(0, extra_args=[mocktime_arg])
+        wallet = node.get_wallet_rpc("manual")
+        assert_raises_rpc_error(-8, "tx is abandoned", wallet.rebroadcastwallettx, offline)
 
     def run_test(self):
         node = self.nodes[0]  # alias
@@ -141,11 +183,26 @@ class ResendWalletTransactionsTest(BitcoinTestFramework):
         assert_raises_rpc_error(-5, "Transaction not in mempool", node.getmempoolentry, child_txid)
 
         # Rebroadcast and check that parent and child are both in the mempool
+        resend_time = evict_time + 36 * 60 * 60  # 36 hrs is the upper limit of the resend timer
         with node.assert_debug_log(['resubmit 2 unconfirmed transactions']):
-            node.setmocktime(evict_time + 36 * 60 * 60) # 36 hrs is the upper limit of the resend timer
+            node.setmocktime(resend_time)
             node.mockscheduler(60)
         node.getmempoolentry(txid)
         node.getmempoolentry(child_txid)
+
+        self.log.info("Manually resubmit an evicted wallet transaction")
+        # Evict before the newly restarted wallet's automatic rebroadcast timer can fire.
+        self.restart_node(0, extra_args=[f"-mocktime={resend_time}", "-mempoolexpiry=1"])
+        node.getmempoolentry(txid)
+        node.setmocktime(resend_time + 60 * 60 + 5)
+        node.send(outputs=[{node.getnewaddress(): 1}], inputs=[node.listunspent(minconf=1)[0]])
+        assert_raises_rpc_error(-5, "Transaction not in mempool", node.getmempoolentry, txid)
+        assert_raises_rpc_error(-1, "bad-txns-inputs-missingorspent", node.rebroadcastwallettx, child_txid)
+        assert_equal(node.rebroadcastwallettx(txid), None)
+        node.getmempoolentry(txid)
+        assert_raises_rpc_error(-5, "Transaction not in mempool", node.getmempoolentry, child_txid)
+
+        self.test_manual_rebroadcast()
 
 
 if __name__ == '__main__':

@@ -1124,6 +1124,7 @@ RPCHelpMan gettransaction();
 RPCHelpMan abandontransaction();
 RPCHelpMan rescanblockchain();
 RPCHelpMan abortrescan();
+RPCHelpMan rebroadcastwallettx();
 
 Span<const CRPCCommand> GetWalletRPCCommands()
 {
@@ -1177,6 +1178,7 @@ Span<const CRPCCommand> GetWalletRPCCommands()
         {"wallet", &lockunspent},
         {"wallet", &migratewallet},
         {"wallet", &newkeypool},
+        {"wallet", &rebroadcastwallettx},
         {"wallet", &removeprunedfunds},
         {"wallet", &rescanblockchain},
         {"wallet", &send},
