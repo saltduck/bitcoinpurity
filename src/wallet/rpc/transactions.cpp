@@ -977,4 +977,32 @@ RPCHelpMan abortrescan()
 },
     };
 }
+
+RPCHelpMan rebroadcastwallettx()
+{
+    return RPCHelpMan{"rebroadcastwallettx",
+        "Rebroadcast the specified wallet transaction.\n"
+        "Rebroadcasting may reveal to peers that your node is involved as a sender or receiver.\n"
+        "Use listtransactions to find wallet transaction IDs.\n",
+        {
+            {"txid", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The transaction id"},
+        },
+        RPCResult{RPCResult::Type::NONE, "", "If rebroadcast is successfully initiated"},
+        RPCExamples{
+            HelpExampleCli("rebroadcastwallettx", "\"txid\"") +
+            HelpExampleRpc("rebroadcastwallettx", "\"txid\"")
+        },
+        [](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue {
+            const auto wallet = GetWalletForJSONRPCRequest(request);
+            if (!wallet) return UniValue::VNULL;
+
+            const uint256 txid = ParseHashV(request.params[0], "txid");
+            wallet->BlockUntilSyncedToCurrentChain();
+            if (auto error = wallet->RebroadcastSingleTransaction(txid)) {
+                throw JSONRPCError(error->invalid_parameter ? RPC_INVALID_PARAMETER : RPC_MISC_ERROR, error->message.original);
+            }
+            return UniValue::VNULL;
+        },
+    };
+}
 } // namespace wallet

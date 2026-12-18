@@ -32,6 +32,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
+#include <QMessageBox>
 #include <QPoint>
 #include <QScrollBar>
 #include <QSettings>
@@ -161,6 +162,8 @@ TransactionView::TransactionView(const PlatformStyle *platformStyle, QWidget *pa
     GUIUtil::ExceptionSafeConnect(bumpFeeAction, &QAction::triggered, this, &TransactionView::bumpFee);
     bumpFeeAction->setObjectName("bumpFeeAction");
     abandonAction = contextMenu->addAction(tr("A&bandon transaction"), this, &TransactionView::abandonTx);
+    m_rebroadcast_action = contextMenu->addAction(tr("Re&broadcast transaction"), this, &TransactionView::rebroadcastTx);
+    m_rebroadcast_action->setObjectName("rebroadcastAction");
     contextMenu->addAction(tr("&Edit address label"), this, &TransactionView::editLabel);
 
     connect(dateWidget, qOverload<int>(&QComboBox::activated), this, &TransactionView::chooseDate);
@@ -403,6 +406,7 @@ void TransactionView::contextualMenu(const QPoint &point)
     bumpFeeAction->setEnabled(model->wallet().transactionCanBeBumped(hash));
     copyAddressAction->setEnabled(GUIUtil::hasEntryData(transactionView, 0, TransactionTableModel::AddressRole));
     copyLabelAction->setEnabled(GUIUtil::hasEntryData(transactionView, 0, TransactionTableModel::LabelRole));
+    m_rebroadcast_action->setEnabled(selection.size() == 1 && model->wallet().transactionCanBeBroadcast(hash));
 
     if (index.isValid()) {
         GUIUtil::PopupMenu(contextMenu, transactionView->viewport()->mapToGlobal(point));
@@ -422,6 +426,19 @@ void TransactionView::abandonTx()
 
     // Abandon the wallet transaction over the walletModel
     model->wallet().abandonTransaction(hash);
+}
+
+void TransactionView::rebroadcastTx()
+{
+    const auto selection = transactionView->selectionModel()->selectedRows(0);
+    if (selection.size() != 1) return;
+
+    const auto txid = uint256::FromHex(selection.front().data(TransactionTableModel::TxHashRole).toString().toStdString());
+    if (!txid) return;
+    const auto result = model->wallet().rebroadcastTransaction(*txid);
+    if (!result) {
+        QMessageBox::critical(this, tr("Rebroadcast Failed"), QString::fromStdString(util::ErrorString(result).translated));
+    }
 }
 
 void TransactionView::bumpFee([[maybe_unused]] bool checked)

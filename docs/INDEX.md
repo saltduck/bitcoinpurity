@@ -12,6 +12,8 @@
 - [Purity Signet deployment guide](purity-signet-deployment.md)
 - [Wallet transaction-removal architecture](architecture/wallet-transaction-removal.md)
 - [Wallet transaction-removal RPC contract](api/wallet-transaction-removal.md)
+- [Wallet transaction rebroadcast architecture](architecture/wallet-transaction-rebroadcast.md)
+- [Wallet transaction rebroadcast RPC contract](api/wallet-transaction-rebroadcast.md)
 
 
 - [Purity peer discovery architecture](architecture/purity-peer-discovery.md)

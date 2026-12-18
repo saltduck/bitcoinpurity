@@ -8,6 +8,20 @@ suite, kernel chainstate, secp256k1, UniValue and functional tests. macOS also
 exercises multiprocess IPC and previous-release compatibility. See
 [TASK-20261217-1150-01](../tasks/TASK-20261217-1150-01.md).
 
+## Manual wallet transaction rebroadcast
+
+Call `rebroadcastwallettx` with a transaction ID or select one transaction and
+choose **Rebroadcast transaction** in the Qt context menu. Both entry points
+attempt to relay the selected wallet's unconfirmed incoming or outgoing
+transaction. The wallet must have broadcasting enabled and the transaction
+must be eligible for mempool submission. A `null` RPC result means the node
+attempted to relay a transaction it accepted into the mempool or already had
+in the mempool. The relay attempt may queue zero announcements if no
+connected peers can receive them or all such peers already know the transaction.
+Rebroadcast may reveal to peers that the node is involved in the transaction.
+See the [RPC contract](../api/wallet-transaction-rebroadcast.md) and
+[TASK-20261217-0043-01](../tasks/TASK-20261217-0043-01.md).
+
 ## Default RPC binding without IPv6
 
 With default RPC settings (`-rpcbind` and `-rpcallowip` not both given) the

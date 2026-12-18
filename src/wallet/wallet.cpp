@@ -2167,19 +2167,50 @@ CWallet::ScanResult CWallet::ScanForWalletTransactions(const uint256& start_bloc
     return result;
 }
 
-bool CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, std::string& err_string, bool relay) const
+bool CWallet::TransactionCanBeBroadcast(const uint256& txid) const
+{
+    LOCK(cs_wallet);
+    const CWalletTx* wtx = GetWalletTx(txid);
+    return wtx && !CheckTxBroadcast(*wtx);
+}
+
+std::optional<WalletTxBroadcastError> CWallet::RebroadcastSingleTransaction(const uint256& txid)
+{
+    LOCK(cs_wallet);
+    auto it = mapWallet.find(txid);
+    if (it == mapWallet.end()) {
+        return WalletTxBroadcastError{strprintf(_("%s not in wallet"), txid.ToString()), /*invalid_parameter=*/true};
+    }
+    return SubmitTxMemoryPoolAndRelay(it->second, /*relay=*/true);
+}
+
+std::optional<WalletTxBroadcastError> CWallet::CheckTxBroadcast(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
 
-    // Can't relay if wallet is not broadcasting
-    if (!GetBroadcastTransactions()) return false;
-    // Don't relay abandoned transactions
-    if (wtx.isAbandoned()) return false;
-    // Don't try to submit coinbase transactions. These would fail anyway but would
-    // cause log spam.
-    if (wtx.IsCoinBase()) return false;
-    // Don't try to submit conflicted or confirmed transactions.
-    if (GetTxDepthInMainChain(wtx) != 0) return false;
+    if (!GetBroadcastTransactions()) {
+        return WalletTxBroadcastError{_("Wallet broadcast is disabled"), /*invalid_parameter=*/false};
+    }
+    if (wtx.isAbandoned()) {
+        return WalletTxBroadcastError{strprintf(_("%s is not eligible to be rebroadcast, tx is abandoned"), wtx.GetHash().ToString()), /*invalid_parameter=*/true};
+    }
+    if (wtx.IsCoinBase()) {
+        return WalletTxBroadcastError{strprintf(_("%s is not eligible to be rebroadcast, tx is a coinbase"), wtx.GetHash().ToString()), /*invalid_parameter=*/true};
+    }
+    const int depth = GetTxDepthInMainChain(wtx);
+    if (depth > 0) {
+        return WalletTxBroadcastError{strprintf(_("%s is not eligible to be rebroadcast, tx is confirmed"), wtx.GetHash().ToString()), /*invalid_parameter=*/true};
+    }
+    if (depth < 0) {
+        return WalletTxBroadcastError{strprintf(_("%s is not eligible to be rebroadcast, tx is conflicted"), wtx.GetHash().ToString()), /*invalid_parameter=*/true};
+    }
+    return std::nullopt;
+}
+
+std::optional<WalletTxBroadcastError> CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, bool relay) const
+{
+    AssertLockHeld(cs_wallet);
+    if (auto error = CheckTxBroadcast(wtx)) return error;
 
     // Submit transaction to mempool for relay
     WalletLogPrintf("Submitting wtx %s to mempool for relay\n", wtx.GetHash().ToString());
@@ -2192,9 +2223,12 @@ bool CWallet::SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, std::string& err_string
     // If broadcast fails for any reason, trying to set wtx.m_state here would be incorrect.
     // If transaction was previously in the mempool, it should be updated when
     // TransactionRemovedFromMempool fires.
-    bool ret = chain().broadcastTransaction(wtx.tx, m_default_max_tx_fee, relay, err_string);
-    if (ret) wtx.m_state = TxStateInMempool{};
-    return ret;
+    std::string err_string;
+    if (!chain().broadcastTransaction(wtx.tx, m_default_max_tx_fee, relay, err_string)) {
+        return WalletTxBroadcastError{Untranslated(std::move(err_string)), /*invalid_parameter=*/false};
+    }
+    wtx.m_state = TxStateInMempool{};
+    return std::nullopt;
 }
 
 std::set<uint256> CWallet::GetTxConflicts(const CWalletTx& wtx) const
@@ -2275,8 +2309,7 @@ void CWallet::ResubmitWalletTransactions(bool relay, bool force)
         }
         // Now try submitting the transactions to the memory pool and (optionally) relay them.
         for (auto wtx : to_submit) {
-            std::string unused_err_string;
-            if (SubmitTxMemoryPoolAndRelay(*wtx, unused_err_string, relay)) ++submitted_tx_count;
+            if (!SubmitTxMemoryPoolAndRelay(*wtx, relay)) ++submitted_tx_count;
         }
     } // cs_wallet
 
@@ -2508,9 +2541,8 @@ void CWallet::CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::ve
         return;
     }
 
-    std::string err_string;
-    if (!SubmitTxMemoryPoolAndRelay(*wtx, err_string, true)) {
-        WalletLogPrintf("CommitTransaction(): Transaction cannot be broadcast immediately, %s\n", err_string);
+    if (auto error = SubmitTxMemoryPoolAndRelay(*wtx, /*relay=*/true)) {
+        WalletLogPrintf("CommitTransaction(): Transaction cannot be broadcast immediately, %s\n", error->message.original);
         // TODO: if we expect the failure to be long term or permanent, instead delete wtx from the wallet and return failure.
     }
 }
