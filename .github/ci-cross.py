@@ -6,6 +6,7 @@
 import argparse
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -41,7 +42,11 @@ def prepare_tests():
         key = line.partition("=")[0]
         if key in replacements:
             lines[index] = f"{key}={replacements[key]}"
-    (workspace / "test/config.ini").write_text("\n".join(lines) + "\n", encoding="utf8")
+    config = "\n".join(lines) + "\n"
+    (workspace / "test/config.ini").write_text(config, encoding="utf8")
+    (build / "test/config.ini").write_text(config, encoding="utf8")
+    # test_runner.py starts child scripts from BUILDDIR even when invoked from SRCDIR.
+    shutil.copytree(workspace / "test/functional", build / "test/functional")
 
     assets = build / "unit_test_data"
     assets.mkdir()
