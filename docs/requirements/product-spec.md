@@ -1,5 +1,13 @@
 # Bitcoin Purity Product Specification
 
+## Native tests for cross-compiled CI binaries
+
+The CI workflow runs Linux-built macOS arm64 and Windows x86_64 binaries on
+their target operating systems. Native test results cover Qt, the core unit
+suite, kernel chainstate, secp256k1, UniValue and functional tests. macOS also
+exercises multiprocess IPC and previous-release compatibility. See
+[TASK-20261217-1150-01](../tasks/TASK-20261217-1150-01.md).
+
 ## Manual wallet transaction rebroadcast
 
 Call `rebroadcastwallettx` with a transaction ID or select one transaction and

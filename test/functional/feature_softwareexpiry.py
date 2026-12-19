@@ -72,7 +72,7 @@ class SoftwareExpiryTest(BitcoinTestFramework):
         self.restart_node(0, extra_args=[
             f'-mocktime={self.mocktime}',
             f'-softwareexpiry={expirytime}',
-            f"-alertnotify=echo %s >> {alerts_path}",
+            f'-alertnotify=echo %s >> "{alerts_path}"',
         ])
         self.restart_node(1, extra_args=[f'-mocktime={self.mocktime}',])
         self.connect_nodes(1, 0)
@@ -135,7 +135,7 @@ class SoftwareExpiryTest(BitcoinTestFramework):
         self.restart_node(0, extra_args=[
             f'-mocktime={self.mocktime}',
             f'-softwareexpiry={expirytime}',
-            f"-alertnotify=echo %s >> {alerts_path}",
+            f'-alertnotify=echo %s >> "{alerts_path}"',
         ])
         self.connect_nodes(1, 0)
         nodes[0].mockscheduler(5)
