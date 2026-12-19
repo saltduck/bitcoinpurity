@@ -460,7 +460,7 @@ static bool CheckInputsFromMempoolAndCache(const CTransaction& tx, TxValidationS
         if (coin.IsSpent()) return false;
 
         // If the Coin is available, there are 2 possibilities:
-        // it is available in our current ChainstateActive UTXO set,
+        // it is available in the active chainstate UTXO set,
         // or it's a UTXO provided by a transaction in our mempool.
         // Ensure the scriptPubKeys in Coins from CoinsView are correct.
         const CTransactionRef& txFrom = pool.get(txin.prevout.hash);
@@ -2062,7 +2062,7 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
             // policy differences to pin or delay propagation of transactions. As such, it's possible for
             // some package transaction(s) to already be in the mempool, and we don't want to reject the
             // entire package in that case (as that could be a censorship vector). De-duplicate the
-            // transactions that are already in the mempool, and only call AcceptMultipleTransactions() with
+            // transactions that are already in the mempool, and only call AcceptSubPackage() with
             // the new transactions. This ensures we don't double-count transaction counts and sizes when
             // checking ancestor/descendant limits, or double-count transaction fees for fee-related policy.
             const auto& entry{*Assert(m_pool.GetEntry(txid))};
