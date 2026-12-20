@@ -2642,8 +2642,10 @@ void CWallet::ClearInMemoryTxStateForTest()
 {
     AssertLockHeld(cs_wallet);
     mapWallet.clear();
+    mapWallet.rehash(0);
     wtxOrdered.clear();
     mapTxSpends.clear();
+    mapTxSpends.rehash(0);
     setLockedCoins.clear();
     nOrderPosNext = 0;
 }
@@ -3692,7 +3694,7 @@ bool CWallet::IsTxImmatureCoinBase(const CWalletTx& wtx) const
 {
     AssertLockHeld(cs_wallet);
 
-    // note GetBlocksToMaturity is 0 for non-coinbase tx
+    // note GetTxBlocksToMaturity is 0 for non-coinbase tx
     return GetTxBlocksToMaturity(wtx) > 0;
 }
 

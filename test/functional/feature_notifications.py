@@ -46,12 +46,12 @@ class NotificationsTest(BitcoinTestFramework):
 
         # -alertnotify and -blocknotify on node0, walletnotify on node1
         self.extra_args = [[
-            f"-alertnotify=echo > {os.path.join(self.alertnotify_dir, '%s')}",
-            f"-blocknotify=echo > {os.path.join(self.blocknotify_dir, '%s')}",
-            f"-shutdownnotify=echo > {self.shutdownnotify_file}",
+            f'-alertnotify=echo > "{self.alertnotify_dir}"{os.sep}%s',
+            f'-blocknotify=echo > "{os.path.join(self.blocknotify_dir, "%s")}"',
+            f'-shutdownnotify=echo > "{self.shutdownnotify_file}"',
         ], [
             "-blockversion=211",
-            f"-walletnotify=echo %h_%b > {os.path.join(self.walletnotify_dir, notify_outputname('%w', '%s'))}",
+            f'-walletnotify=echo %h_%b > "{self.walletnotify_dir}"{os.sep}{notify_outputname("%w", "%s")}',
         ]]
         self.wallet_names = [self.default_wallet_name, self.wallet]
         super().setup_network()
