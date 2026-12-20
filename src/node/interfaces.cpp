@@ -742,7 +742,7 @@ public:
             err_string = common::TransactionErrorString(err).original;
         }
         // Chain clients only care about failures to accept the tx to the mempool. Disregard non-mempool related failures.
-        // Note: this will need to be updated if BroadcastTransactions() is updated to return other non-mempool failures
+        // Note: this will need to be updated if BroadcastTransaction() is updated to return other non-mempool failures
         // that Chain clients do not need to know about.
         return TransactionError::OK == err;
     }
