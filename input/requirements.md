@@ -1,5 +1,14 @@
 # Embedded DATUM Solo Mining
 
+## Native tests for cross-compiled CI binaries
+
+Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
+x86_64 binaries on Linux and run the archived executables on their target
+systems in the same workflow run. Cover Qt, the core unit suite, kernel
+chainstate, secp256k1, UniValue and functional tests. Exercise macOS
+multiprocess IPC and previous-release compatibility. Track acceptance in
+TASK-20261217-1150-01.
+
 ## Manual wallet transaction rebroadcast
 
 Backport Bitcoin Core [#36481](https://github.com/bitcoin/bitcoin/pull/36481).

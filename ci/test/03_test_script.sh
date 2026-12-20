@@ -147,7 +147,7 @@ fi
 du -sh "${DEPENDS_DIR}"/*/
 du -sh "${PREVIOUS_RELEASES_DIR}"
 
-if [[ $HOST = *-mingw32 ]]; then
+if [[ $HOST = *-mingw32 ]] && [[ "$RUN_UNIT_TESTS" == "true" || "$RUN_UNIT_TESTS_SEQUENTIAL" == "true" || "$RUN_FUNCTIONAL_TESTS" == "true" ]]; then
   "${BASE_ROOT_DIR}/ci/test/wrap-wine.sh"
 fi
 
