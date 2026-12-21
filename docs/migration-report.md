@@ -1,5 +1,16 @@
 # Embedded DATUM Migration Report
 
+## IPC message contents in debug.log (TASK-20261221-2329-01)
+
+Backport Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036). Core
+changes `GetRequestedIPCLogLevel()`; the equivalent here is `IpcLogOptions()`.
+Core's functional test needs `bitcoin-cli -ipcconnect`, which Purity does not
+have, so the regression test calls `Rpc.executeRpc` in `ipc_tests` instead.
+Rebuild and restart `bitcoin-node` and `bitcoin-gui` to adopt the fix. Existing
+`debug.log` files written with IPC trace logging are not cleaned and may still
+contain secrets. See the
+[architecture](architecture/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
+
 ## Native tests for cross-compiled CI binaries
 
 Backport [Core #35774](https://github.com/bitcoin/bitcoin/pull/35774) and

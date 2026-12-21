@@ -1,5 +1,13 @@
 # Bitcoin Purity Product Specification
 
+## IPC message contents in debug.log
+
+With `-debug=ipc`, `debug.log` names the type of each IPC call. No log level
+writes the contents of IPC requests or responses, which can include wallet
+passphrases and private keys passed to `Rpc.executeRpc`. See
+[TASK-20261221-2329-01](../tasks/TASK-20261221-2329-01.md) and the
+[compatibility contract](../api/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
+
 ## Native tests for cross-compiled CI binaries
 
 The CI workflow runs Linux-built macOS arm64 and Windows x86_64 binaries on

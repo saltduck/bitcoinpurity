@@ -8,7 +8,7 @@ On Unix systems, the `-DWITH_MULTIPROCESS=ON` build option can be passed to buil
 
 ## Debugging
 
-The `-debug=ipc` command line option can be used to see requests and responses between processes.
+The `-debug=ipc` command line option can be used to see the types of requests and responses between processes. Their contents are never logged, because they can include wallet passphrases and private keys.
 
 ## Installation
 

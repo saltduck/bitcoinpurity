@@ -23,3 +23,11 @@ As in the upstream fix, non-Windows 32-bit file-positioning limits and FAT32's
 Rebuild and restart the node to activate these fixes. Existing corruption is
 not detected or repaired by this backport. No release, upload or deployment
 is part of TASK-029.
+
+## IPC message contents in debug.log (Core #37036)
+
+`-loglevel=trace` and `-loglevel=ipc:trace` no longer add the contents of IPC
+requests and responses to `debug.log`; for IPC messages they act like debug
+level. The IPC schemas, RPCs and options are unchanged. A `debug.log` written by
+an earlier version with IPC trace logging may contain wallet passphrases and
+private keys; the node does not remove them.

@@ -1,5 +1,14 @@
 # Embedded DATUM Solo Mining
 
+## IPC message contents in debug.log
+
+Backport Bitcoin Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036).
+Never write the contents of IPC requests and responses to `debug.log`,
+including with `-debug=1 -loglevel=trace`: `Rpc.executeRpc` calls can contain
+wallet passphrases and private keys. Keep logging the type of each call at debug
+level. Add a regression test before the implementation. Do not modify
+libmultiprocess. Track in TASK-20261221-2329-01.
+
 ## Native tests for cross-compiled CI binaries
 
 Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
