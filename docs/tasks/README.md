@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261217-1150-01: Test cross-compiled CI binaries on target systems](TASK-20261217-1150-01.md)
+
 - [TASK-001: Baseline provenance, minimal C source, and conditional build](TASK-001.md)
 - [TASK-002: Purity bridge, configuration, lifecycle, and refresh](TASK-002.md)
 - [TASK-003: Stratum authorization and bounded public-port security](TASK-003.md)
@@ -92,6 +94,8 @@ numbers.
 - [TASK-20261130-0404-05: GitHub Actions workflow conventions](TASK-20261130-0404-05.md)
 
 - [TASK-20261116-0125-01: Default RPC binding without IPv6](TASK-20261116-0125-01.md)
+
+- [TASK-20261217-0043-01: Manual wallet transaction rebroadcast](TASK-20261217-0043-01.md)
 
 ## Purity Signet
 

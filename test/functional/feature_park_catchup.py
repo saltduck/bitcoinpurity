@@ -15,6 +15,7 @@ the settle interval, and not while a connected qualifying peer is still silent.
 
 import time
 
+from test_framework.authproxy import JSONRPCException
 from test_framework.messages import CBlockHeader, from_hex, msg_headers
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
@@ -48,7 +49,12 @@ class ParkCatchupTest(BitcoinTestFramework):
 
     def isolate(self, idx):
         for peer in self.nodes[idx].getpeerinfo():
-            self.nodes[idx].disconnectnode(nodeid=peer["id"])
+            try:
+                self.nodes[idx].disconnectnode(nodeid=peer["id"])
+            except JSONRPCException as e:
+                # The peer may have disconnected since getpeerinfo().
+                if e.error["code"] != -29:  # RPC_CLIENT_NODE_NOT_CONNECTED
+                    raise
         self.wait_until(lambda: not self.nodes[idx].getpeerinfo())
 
     def reported_tip(self, node):

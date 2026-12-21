@@ -460,7 +460,7 @@ static bool CheckInputsFromMempoolAndCache(const CTransaction& tx, TxValidationS
         if (coin.IsSpent()) return false;
 
         // If the Coin is available, there are 2 possibilities:
-        // it is available in our current ChainstateActive UTXO set,
+        // it is available in the active chainstate UTXO set,
         // or it's a UTXO provided by a transaction in our mempool.
         // Ensure the scriptPubKeys in Coins from CoinsView are correct.
         const CTransactionRef& txFrom = pool.get(txin.prevout.hash);
@@ -2062,7 +2062,7 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
             // policy differences to pin or delay propagation of transactions. As such, it's possible for
             // some package transaction(s) to already be in the mempool, and we don't want to reject the
             // entire package in that case (as that could be a censorship vector). De-duplicate the
-            // transactions that are already in the mempool, and only call AcceptMultipleTransactions() with
+            // transactions that are already in the mempool, and only call AcceptSubPackage() with
             // the new transactions. This ensures we don't double-count transaction counts and sizes when
             // checking ancestor/descendant limits, or double-count transaction fees for fee-related policy.
             const auto& entry{*Assert(m_pool.GetEntry(txid))};
@@ -2133,9 +2133,12 @@ PackageMempoolAcceptResult MemPoolAccept::AcceptPackage(const Package& package, 
             const auto& txresult = multi_submission_result.m_tx_results.at(wtxid);
             if (txresult.m_result_type == MempoolAcceptResult::ResultType::VALID && !m_pool.exists(GenTxid::Wtxid(wtxid))) {
                 package_state_final.Invalid(PackageValidationResult::PCKG_TX, "transaction failed");
+                // The tx no longer meets our (new) mempool minimum feerate but could be reconsidered in a package.
                 TxValidationState mempool_full_state;
-                mempool_full_state.Invalid(TxValidationResult::TX_MEMPOOL_POLICY, "mempool full");
-                results_final.emplace(wtxid, MempoolAcceptResult::Failure(mempool_full_state));
+                mempool_full_state.Invalid(TxValidationResult::TX_RECONSIDERABLE, "mempool full");
+                results_final.emplace(wtxid, MempoolAcceptResult::FeeFailure(mempool_full_state,
+                                                                             txresult.m_effective_feerate.value(),
+                                                                             txresult.m_wtxids_fee_calculations.value()));
             } else {
                 results_final.emplace(wtxid, txresult);
             }
@@ -4642,7 +4645,7 @@ bool CheckBlock(const CBlock& block, BlockValidationState& state, const Consensu
         if (!CheckTransaction(*tx, tx_state)) {
             // CheckBlock() does context-free validation checks. The only
             // possible failures are consensus failures.
-            assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS);
+            assert(tx_state.GetResult() == TxValidationResult::TX_CONSENSUS_PERMANENT);
             return state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, tx_state.GetRejectReason(),
                                  strprintf("Transaction check failed (tx hash %s) %s", tx->GetHash().ToString(), tx_state.GetDebugMessage()));
         }

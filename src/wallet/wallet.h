@@ -84,6 +84,11 @@ struct bilingual_str;
 namespace wallet {
 struct WalletContext;
 
+struct WalletTxBroadcastError {
+    bilingual_str message;
+    bool invalid_parameter;
+};
+
 //! Explicitly delete the wallet.
 //! Blocks the current thread until the wallet is destructed.
 void WaitForDeleteWallet(std::shared_ptr<CWallet>&& wallet);
@@ -210,7 +215,7 @@ public:
     ReserveDestination(const ReserveDestination&) = delete;
     ReserveDestination& operator=(const ReserveDestination&) = delete;
 
-    //! Destructor. If a key has been reserved and not KeepKey'ed, it will be returned to the keypool
+    //! Destructor. If a key has been reserved and not kept (see KeepDestination()), it will be returned to the keypool
     ~ReserveDestination()
     {
         ReturnDestination();
@@ -324,7 +329,7 @@ private:
     /** The next scheduled rebroadcast of wallet transactions. */
     NodeClock::time_point m_next_resend{GetDefaultNextResend()};
     /** Whether this wallet will submit newly created transactions to the node's mempool and
-     * prompt rebroadcasts (see ResendWalletTransactions()). */
+     * prompt rebroadcasts (see ResubmitWalletTransactions()). */
     bool fBroadcastTransactions = false;
     // Local time that the tip block was received. Used to schedule wallet rebroadcasts.
     std::atomic<int64_t> m_best_block_time {0};
@@ -456,6 +461,9 @@ private:
 
     // Update last block processed in memory only
     void SetLastBlockProcessedInMem(int block_height, uint256 block_hash) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+
+    std::optional<WalletTxBroadcastError> CheckTxBroadcast(const CWalletTx& wtx) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
+    std::optional<WalletTxBroadcastError> SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, bool relay) const EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
 public:
     /**
@@ -660,6 +668,8 @@ public:
     /** Return true if all conditions for periodically resending transactions are met. */
     bool ShouldResend() const;
     void ResubmitWalletTransactions(bool relay, bool force);
+    bool TransactionCanBeBroadcast(const uint256& txid) const;
+    std::optional<WalletTxBroadcastError> RebroadcastSingleTransaction(const uint256& txid) EXCLUSIVE_LOCKS_REQUIRED(!cs_wallet);
 
     CAmount GetLegacyBalance(const isminefilter& filter, int minDepth) const;
 
@@ -704,10 +714,6 @@ public:
      * @param[in] orderForm BIP 70 / BIP 21 order form details to be set on the transaction.
      */
     void CommitTransaction(CTransactionRef tx, mapValue_t mapValue, std::vector<std::pair<std::string, std::string>> orderForm);
-
-    /** Pass this transaction to node for mempool insertion and relay to peers if flag set to true */
-    bool SubmitTxMemoryPoolAndRelay(CWalletTx& wtx, std::string& err_string, bool relay) const
-        EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
 
     bool ImportScripts(const std::set<CScript> scripts, int64_t timestamp) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);
     bool ImportPrivKeys(const std::map<CKeyID, CKey>& privkey_map, const int64_t timestamp) EXCLUSIVE_LOCKS_REQUIRED(cs_wallet);

@@ -115,6 +115,11 @@ if(BUILD_DATUM)
   add_subdirectory(datum)
 endif()
 if(WITH_MULTIPROCESS)
+  # mpgen needs the native directory for mp/proxy.capnp. Pass it only as
+  # an import path so target_capnp_sources does not also add native headers
+  # to the C++ include path ahead of the target's Cap'n Proto headers.
+  get_property(mpgen_import_path GLOBAL PROPERTY MP_INCLUDE_DIR)
+  set_property(GLOBAL PROPERTY MP_INCLUDE_DIR "")
   add_subdirectory(ipc)
 endif()
 
@@ -405,6 +410,7 @@ if(WITH_MULTIPROCESS AND BUILD_TESTS)
     )
     target_capnp_sources(bitcoin_ipc_test ${PROJECT_SOURCE_DIR}
       test/ipc_test.capnp
+      IMPORT_PATHS ${mpgen_import_path}
     )
     add_dependencies(bitcoin_ipc_test bitcoin_ipc_headers)
 endif()

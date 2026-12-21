@@ -336,8 +336,7 @@ void *datum_stratum_v1_socket_server(void *arg) {
 	app->max_threads = datum_config.stratum_v1_max_threads;
 	app->max_clients = datum_config.stratum_v1_max_clients;
 	
-	// Our memory rationale here is to do as few dynamic allocations as possible.
-	// We'll also never give up this memory, so no heap fragmentation risk.
+	// Allocate the buffers once and keep them for the lifetime of the server.
 	
 	// allocate memory for DATUM socket thread data
 	app->datum_threads = (T_DATUM_THREAD_DATA *) calloc(app->max_threads + 1, sizeof(T_DATUM_THREAD_DATA));
@@ -430,8 +429,8 @@ void *datum_stratum_v1_socket_server(void *arg) {
 				DLOG_ERROR("Did not see an initial stratum job after ~%d seconds. Is your node properly setup?", j / 20);
 			}
 		}
-		if (datum_embedded_should_stop()) goto cleanup;
 	}
+	if (datum_embedded_should_stop()) goto free_app;
 	
 	// start the DATUM socket server
 	DLOG_DEBUG("Starting listener thread %p",app);
@@ -439,7 +438,7 @@ void *datum_stratum_v1_socket_server(void *arg) {
 	if (ret != 0) {
 		DLOG_FATAL("Could not pthread_create for DATUM socket listener!: %s", strerror(ret));
 		panic_from_thread(__LINE__);
-		return NULL;
+		goto free_app;
 	}
 	
 	DLOG_INFO("Stratum V1 Server Init complete.");
@@ -484,9 +483,12 @@ void *datum_stratum_v1_socket_server(void *arg) {
 		// The listener thread was joined above, so pthread_started is stable here.
 		if (app->datum_threads[i].pthread_started) pthread_join(app->datum_threads[i].pthread, NULL);
 	}
-cleanup:
 	pthread_mutex_lock(&stratum_app_lock);
 	global_stratum_app = NULL;
+	pthread_mutex_unlock(&stratum_app_lock);
+
+free_app:
+	// The app was never published or has been detached from all readers.
 	for (i = 0; i < app->max_threads; ++i) {
 		// Each pool thread allocates its duplicate-share table in its init function.
 		T_DATUM_STRATUM_THREADPOOL_DATA *sdata = app->datum_threads[i].app_thread_data;
@@ -500,13 +502,15 @@ cleanup:
 	free(app->datum_threads[0].client_data[0].app_client_data);
 	free(app->datum_threads[0].app_thread_data);
 	for (i = 0; i < app->max_threads; ++i) {
+#ifndef _WIN32
+		pthread_mutex_destroy(&app->datum_threads[i].thread_data_lock);
+#endif
 		free(app->datum_threads[i].poll_client_ids);
 		free(app->datum_threads[i].pollfds);
 		free(app->datum_threads[i].client_data);
 	}
 	free(app->datum_threads);
 	free(app);
-	pthread_mutex_unlock(&stratum_app_lock);
 	
 	return NULL;
 }

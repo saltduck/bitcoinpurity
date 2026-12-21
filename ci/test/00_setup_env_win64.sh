@@ -14,10 +14,9 @@ export DPKG_ADD_ARCH="i386"
 export PACKAGES="nsis g++-mingw-w64-x86-64-posix wine-binfmt wine64 wine32 file"
 # MinGW compilation can exhaust memory when it uses every available CPU.
 export MAKEJOBS="${MAKEJOBS:--j4}"
-# Install wine, but do not run unit tests, as they surface frequent
-# false-positives.
+# The workflow runs these binaries on Windows. Wine remains available for local runs.
 export RUN_UNIT_TESTS=${RUN_UNIT_TESTS:-false}
 export RUN_FUNCTIONAL_TESTS=false
 export GOAL="deploy"
-export BITCOIN_CONFIG="-DREDUCE_EXPORTS=ON -DBUILD_GUI_TESTS=OFF \
+export BITCOIN_CONFIG="-DREDUCE_EXPORTS=ON -DBUILD_GUI=ON -DBUILD_GUI_TESTS=ON -DBUILD_UTIL_CHAINSTATE=ON -DBUILD_SHARED_LIBS=OFF \
 -DCMAKE_CXX_FLAGS='-Wno-error=maybe-uninitialized -Wno-error=array-bounds'"

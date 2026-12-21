@@ -148,7 +148,7 @@ fi
 du -sh "${DEPENDS_DIR}"/*/
 du -sh "${PREVIOUS_RELEASES_DIR}"
 
-if [[ $HOST = *-mingw32 ]]; then
+if [[ $HOST = *-mingw32 ]] && [[ "$RUN_UNIT_TESTS" == "true" || "$RUN_UNIT_TESTS_SEQUENTIAL" == "true" || "$RUN_FUNCTIONAL_TESTS" == "true" ]]; then
   "${BASE_ROOT_DIR}/ci/test/wrap-wine.sh"
 fi
 
@@ -169,6 +169,13 @@ if [ "$RUN_UNIT_TESTS_SEQUENTIAL" = "true" ]; then
 fi
 
 if [ "$RUN_FUNCTIONAL_TESTS" = "true" ]; then
+  # CentOS Debug builds can leave too little space for the unpruned Signet tests.
+  # The build and unit tests are finished; functional tests only need the linked binaries.
+  if [ "$CONTAINER_NAME" = "ci_native_centos" ]; then
+    df -h "$BASE_SCRATCH_DIR"
+    find "$BASE_BUILD_DIR" -type f \( -name '*.o' -o -name '*.a' \) -delete
+    df -h "$BASE_SCRATCH_DIR"
+  fi
   # parses TEST_RUNNER_EXTRA as an array which allows for multiple arguments such as TEST_RUNNER_EXTRA='--exclude "rpc_bind.py --ipv6"'
   eval "TEST_RUNNER_EXTRA=($TEST_RUNNER_EXTRA)"
   LD_LIBRARY_PATH="${DEPENDS_DIR}/${HOST}/lib" test/functional/test_runner.py --ci "${MAKEJOBS}" --tmpdirprefix "${BASE_SCRATCH_DIR}"/test_runner/ --ansi --combinedlogslen=99999999 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" "${TEST_RUNNER_EXTRA[@]}" --quiet --failfast

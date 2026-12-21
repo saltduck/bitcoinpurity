@@ -475,6 +475,158 @@ jobs:
             job-name: 'Win64 native fuzz, VS 2022'
     steps: *win64-native-steps
 
+  macos-cross-arm64:
+    name: 'macOS arm64 cross build'
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      DANGER_CI_ON_HOST_FOLDERS: 1
+      FILE_ENV: './ci/test/00_setup_env_mac_cross_arm64.sh'
+      CROSS_ARTIFACT: macos-arm64-binaries
+    steps: &cross-build-steps
+      - &cross-checkout
+        name: Checkout CI revision
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Configure environment
+        uses: ./.github/actions/configure-environment
+
+      - name: Restore caches
+        if: ${{ env.CI_PERSISTENT_CACHE != 'true' }}
+        uses: ./.github/actions/restore-caches
+
+      - name: Configure Docker
+        uses: ./.github/actions/configure-docker
+        with:
+          use-warp: 'false'
+
+      - name: CI script
+        run: ./ci/test_run_all.sh
+
+      - name: Archive cross-built binaries
+        run: |
+          tar -cf cross-binaries.tar -C "$BASE_BUILD_DIR" \
+            --exclude='bin/fuzz*' --exclude='bin/bench_bitcoin*' \
+            bin src/secp256k1/bin "src/univalue/object${CROSS_EXEEXT:-}" \
+            "src/univalue/unitester${CROSS_EXEEXT:-}" test/config.ini
+
+      - name: Upload cross-built binaries
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ env.CROSS_ARTIFACT }}
+          path: cross-binaries.tar
+          if-no-files-found: error
+
+      - name: Save caches
+        if: ${{ env.CI_PERSISTENT_CACHE != 'true' }}
+        uses: ./.github/actions/save-caches
+
+      - name: Remove CI container and build directory
+        if: ${{ always() && env.CI_PERSISTENT_CACHE == 'true' }}
+        run: |
+          docker container rm --force "$CONTAINER_NAME" > /dev/null 2>&1 || true
+          ./.github/actions/configure-environment/remove-dirs.sh "$BASE_BUILD_DIR"
+          ./.github/actions/configure-environment/clean-persistent-root.sh "$BASE_ROOT_DIR"
+          ./.github/actions/configure-environment/config-lock.sh release "$CI_CONFIG_LOCK_STATE"
+          df -h "$RUNNER_TEMP"
+
+  windows-cross-x86_64:
+    name: 'win64 Cross'
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      DANGER_CI_ON_HOST_FOLDERS: 1
+      FILE_ENV: './ci/test/00_setup_env_win64.sh'
+      CROSS_ARTIFACT: windows-x86_64-binaries
+      CROSS_EXEEXT: .exe
+    steps: *cross-build-steps
+
+  macos-cross-arm64-native:
+    name: 'macOS arm64, test cross-built binaries'
+    needs: macos-cross-arm64
+    runs-on: macos-14  # Buildkite routes this label to the project's Apple Silicon runners.
+    timeout-minutes: 120
+    env:
+      CROSS_ARTIFACT: macos-arm64-binaries
+      PREVIOUS_RELEASES_DIR: ${{ github.workspace }}/cross-previous-releases
+      TEST_RUNNER_TIMEOUT_FACTOR: 40
+      TEST_RUNNER_EXTRA: ${{ github.event_name != 'pull_request' && '--extended' || '' }}
+    steps:
+      - *cross-checkout
+
+      - &download-cross
+        name: Download cross-built binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: ${{ env.CROSS_ARTIFACT }}
+
+      - name: Prepare cross-built binaries
+        run: python3 .github/ci-cross.py prepare_tests
+
+      - name: Run unit tests
+        run: python3 .github/ci-cross.py run_unit_tests
+
+      - name: Set up functional test dependencies
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+        run: |
+          command -v uv >/dev/null || brew install --quiet uv
+          if ! arch -x86_64 /usr/bin/true; then
+            softwareupdate --install-rosetta --agree-to-license
+          fi
+
+      - name: Restore previous releases cache
+        if: runner.environment != 'self-hosted'
+        id: cross-previous-releases
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.PREVIOUS_RELEASES_DIR }}
+          key: ${{ github.job }}-previous-releases-${{ hashFiles('test/get_previous_releases.py') }}
+
+      - name: Download previous releases
+        run: python3 test/get_previous_releases.py -b -t "$PREVIOUS_RELEASES_DIR"
+
+      - name: Save previous releases cache
+        if: github.event_name == 'push' && github.ref_name == github.event.repository.default_branch && runner.environment != 'self-hosted' && steps.cross-previous-releases.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
+        with:
+          path: ${{ env.PREVIOUS_RELEASES_DIR }}
+          key: ${{ github.job }}-previous-releases-${{ hashFiles('test/get_previous_releases.py') }}
+
+      - name: Run functional tests
+        run: uv run --with pyzmq python .github/ci-cross.py run_functional_tests
+
+  windows-cross-x86_64-native:
+    name: 'Windows x86_64, test cross-built binaries'
+    needs: windows-cross-x86_64
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      CROSS_ARTIFACT: windows-x86_64-binaries
+      PYTHONUTF8: 1
+      TEST_RUNNER_TIMEOUT_FACTOR: 40
+      TEST_RUNNER_EXTRA: ${{ github.event_name != 'pull_request' && '--extended' || '' }}
+    steps:
+      - *cross-checkout
+      - *download-cross
+
+      - name: Prepare cross-built binaries
+        run: py -3 .github/ci-cross.py prepare_tests
+
+      - name: Run unit tests
+        run: py -3 .github/ci-cross.py run_unit_tests
+
+      - name: Run functional tests
+        run: |
+          py -3 -m pip install pyzmq
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          py -3 .github/ci-cross.py run_functional_tests
+
   ci-matrix:
     if: ${{ !github.event.pull_request.draft }}
     name: ${{ matrix.name }}
@@ -494,12 +646,6 @@ jobs:
             fallback-runner: 'ubuntu-24.04-arm'
             timeout-minutes: 120
             file-env: './ci/test/00_setup_env_arm.sh'
-
-          - name: 'win64 Cross'
-            warp-runner: 'warp-ubuntu-latest-x64-4x'
-            fallback-runner: 'ubuntu-latest'
-            timeout-minutes: 120
-            file-env: './ci/test/00_setup_env_win64.sh'
 
           - name: 'macOS-cross, gui, no tests'
             warp-runner: 'warp-ubuntu-latest-x64-4x'

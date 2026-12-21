@@ -347,6 +347,17 @@ public:
         LOCK(m_wallet->cs_wallet);
         return m_wallet->AbandonTransaction(txid);
     }
+    bool transactionCanBeBroadcast(const uint256& txid) override
+    {
+        return m_wallet->TransactionCanBeBroadcast(txid);
+    }
+    util::Result<void> rebroadcastTransaction(const uint256& txid) override
+    {
+        if (auto error = m_wallet->RebroadcastSingleTransaction(txid)) {
+            return util::Error{std::move(error->message)};
+        }
+        return {};
+    }
     bool transactionCanBeBumped(const uint256& txid) override
     {
         return feebumper::TransactionCanBeBumped(*m_wallet.get(), txid);

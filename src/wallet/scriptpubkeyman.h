@@ -651,7 +651,8 @@ public:
     bool Encrypt(const CKeyingMaterial& master_key, WalletBatch* batch) override;
 
     util::Result<CTxDestination> GetReservedDestination(const OutputType type, bool internal, int64_t& index, CKeyPool& keypool) override;
-    void ReturnDestination(int64_t index, bool internal, const CTxDestination& addr) override;
+    void ReturnDestination(int64_t index, bool, const CTxDestination&) override { ReturnDestination(index); }
+    void ReturnDestination(int64_t index);
 
     // Tops up the descriptor cache and m_map_script_pub_keys. The cache is stored in the wallet file
     // and is used to expand the descriptor in GetNewDestination. DescriptorScriptPubKeyMan relies

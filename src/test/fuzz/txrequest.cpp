@@ -62,7 +62,7 @@ struct Initializer
  * as well.
  *
  * Check() calls the TxRequestTracker's sanity check, plus compares the
- * output of the constant accessors (Size(), CountLoad(), CountTracked())
+ * output of the constant accessors (Size(), Count(), CountInFlight(), CountCandidates())
  * with expected values.
  */
 class Tester
@@ -186,6 +186,29 @@ public:
         m_tracker.ForgetTxHash(TXHASHES[txhash]);
     }
 
+    void ForgetAnnouncement(int peer, int txhash)
+    {
+        m_announcements[txhash][peer].m_state = State::NOTHING;
+        Cleanup(txhash);
+        m_tracker.ForgetAnnouncement(peer, TXHASHES[txhash]);
+    }
+
+    void ForgetTxHashOfType(int txhash, bool is_wtxid)
+    {
+        // Apply to naive structure: the announcements for that txhash of the given type are wiped.
+        for (int peer = 0; peer < MAX_PEERS; ++peer) {
+            Announcement& ann = m_announcements[txhash][peer];
+            if (ann.m_state != State::NOTHING && ann.m_is_wtxid == is_wtxid) {
+                ann.m_state = State::NOTHING;
+            }
+        }
+        Cleanup(txhash);
+
+        // Call TxRequestTracker's implementation.
+        auto gtxid = is_wtxid ? GenTxid::Wtxid(TXHASHES[txhash]) : GenTxid::Txid(TXHASHES[txhash]);
+        m_tracker.ForgetTxHashOfType(gtxid);
+    }
+
     void ReceivedInv(int peer, int txhash, bool is_wtxid, bool preferred, std::chrono::microseconds reqtime)
     {
         // Apply to naive structure: if no announcement for txidnum/peer combination
@@ -285,7 +308,7 @@ public:
 
     void Check()
     {
-        // Compare CountTracked and CountLoad with naive structure.
+        // Compare Count, CountInFlight and CountCandidates with naive structure.
         size_t total = 0;
         for (int peer = 0; peer < MAX_PEERS; ++peer) {
             size_t tracked = 0;
@@ -331,7 +354,7 @@ FUZZ_TARGET(txrequest)
     // Decode the input as a sequence of instructions with parameters
     auto it = buffer.begin();
     while (it != buffer.end()) {
-        int cmd = *(it++) % 11;
+        int cmd = *(it++) % 13;
         int peer, txidnum, delaynum;
         switch (cmd) {
         case 0: // Make time jump to the next event (m_time of CANDIDATE or REQUESTED)
@@ -378,6 +401,15 @@ FUZZ_TARGET(txrequest)
             peer = it == buffer.end() ? 0 : *(it++) % MAX_PEERS;
             txidnum = it == buffer.end() ? 0 : *(it++);
             tester.ReceivedResponse(peer, txidnum % MAX_TXHASHES);
+            break;
+        case 11: // No longer need tx by one type of identifier
+            txidnum = it == buffer.end() ? 0 : *(it++);
+            tester.ForgetTxHashOfType(txidnum % MAX_TXHASHES, (txidnum / MAX_TXHASHES) & 1);
+            break;
+        case 12: // Forget one peer's announcement
+            peer = it == buffer.end() ? 0 : *(it++) % MAX_PEERS;
+            txidnum = it == buffer.end() ? 0 : *(it++);
+            tester.ForgetAnnouncement(peer, txidnum % MAX_TXHASHES);
             break;
         default:
             assert(false);

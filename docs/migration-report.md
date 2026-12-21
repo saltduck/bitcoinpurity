@@ -1,5 +1,31 @@
 # Embedded DATUM Migration Report
 
+## Native tests for cross-compiled CI binaries
+
+Backport [Core #35774](https://github.com/bitcoin/bitcoin/pull/35774) and
+[Core #37178](https://github.com/bitcoin/bitcoin/pull/37178) to Purity's older
+CI layout. The existing Windows cross build uses MinGW and Wine wrappers;
+the existing macOS cross matrix entry targets x86_64. Keep the x86_64 entry
+and add an arm64 build with IPC enabled. Move the Windows cross build to a
+dedicated artifact-producing job and retain its MinGW toolchain.
+
+Purity's kernel predates Core's `test_kernel` target. Exercise the existing
+`bitcoin-chainstate` executable with a fresh data directory, alongside
+`test_bitcoin`'s unit coverage. Purity's IPC tests use Python sockets and
+JSON-RPC and run against `bitcoin-node` and `bitcoin-gui`. The existing
+previous-release downloader supports macOS and Linux targets.
+
+## Manual wallet transaction rebroadcast (TASK-20261217-0043-01)
+
+Core [#36481](https://github.com/bitcoin/bitcoin/pull/36481) adds a single-wallet
+transaction rebroadcast RPC and Qt action. Purity uses its existing boolean
+relay interface and `RPCHelpMan`. RPC help points to `listtransactions`, which
+is available on this branch. Wallet eligibility checks and the local mempool
+submission path are shared with existing wallet broadcasts. Rebuild and restart
+the node to use the feature with existing wallets. No wallet data conversion is
+required. See the [architecture](architecture/wallet-transaction-rebroadcast.md)
+and [RPC contract](api/wallet-transaction-rebroadcast.md).
+
 ## DATUM Gateway upstream fix backports
 
 Six DATUM Gateway fixes merged after the `dbc3b14` baseline (up to

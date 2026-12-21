@@ -52,13 +52,17 @@ Include the Qt prefix in CMAKE_PREFIX_PATH when needed. The helper reads existin
 versions/checksums from depends/packages and verifies downloaded archives.
 
 The IPC wire contract follows Bitcoin Core v32.1, pinned to commit
-`f0de87f040621468b956f01f526a43a010310501`. The dependency helper builds the
-unmodified libmultiprocess snapshot from that Core archive and Cap'n Proto 1.5.0.
-It does not patch libmultiprocess. Cap'n Proto carries the patches listed in
-`depends/packages/capnp.mk`, currently only the upstream 1.x backport that keeps
-IPC listeners on macOS alive when `accept()` returns an already-closed
-connection (Bitcoin Core #35796). Older Purity/Knots IPC bindings are
-incompatible and must be regenerated; there is no parallel legacy endpoint.
+`f0de87f040621468b956f01f526a43a010310501`.
+
+The dependency helper builds both `mpgen` and the runtime library from the
+unmodified libmultiprocess snapshot in [Bitcoin Core #37168](https://github.com/bitcoin/bitcoin/pull/37168).
+Rebuild both together to pick up fixes for object destruction, disconnect races
+and socket descriptor leaks. The exact commit and archive checksum are pinned in
+[`native_libmultiprocess.mk`](../depends/packages/native_libmultiprocess.mk).
+Cap'n Proto remains at 1.5.0 with the patches listed in `depends/packages/capnp.mk`.
+
+Older Purity/Knots IPC bindings are incompatible and must be regenerated. There
+is no parallel legacy endpoint.
 The embedded SV2 gateway remains in-process in these executables.
 
 See [Core v32.1 IPC migration](ipc-core32-migration.md) for method changes and

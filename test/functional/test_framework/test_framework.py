@@ -362,7 +362,16 @@ class BitcoinTestFramework(metaclass=BitcoinTestMetaClass):
             h.flush()
             rpc_logger.removeHandler(h)
         if cleanup_tree_on_exit:
-            shutil.rmtree(self.options.tmpdir)
+            # Windows can report a sharing violation even after the node exits.
+            deadline = time.monotonic() + 10 * self.options.timeout_factor
+            while True:
+                try:
+                    shutil.rmtree(self.options.tmpdir)
+                    break
+                except PermissionError as e:
+                    if getattr(e, "winerror", None) != 32 or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
 
         self.nodes.clear()
         return exit_code
