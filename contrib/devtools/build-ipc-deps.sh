@@ -30,18 +30,7 @@ printf '%s  %s\n' "$capnp_sha" capnp.tar.gz "$mp_sha" "multiprocess-$mp_version.
 # removes files older than three days every day at 03:35, and cmake --install
 # gives the installed headers the times of their sources, so the prefix would
 # lose headers while later builds still include them.
-# Apply the same Cap'n Proto patches as depends/packages/capnp.mk. The marker
-# file keeps a tree that was extracted but not fully patched from being reused.
-capnp_source="capnproto-c++-$capnp_version"
-if [ ! -f "$capnp_source/.ipc-deps-patched" ]; then
-    rm -rf "$capnp_source"
-    tar xmf capnp.tar.gz
-    awk -F= '/^[^ ]*_patches[ +]*=/ {n = split($2, p, " "); for (i = 1; i <= n; i++) print p[i]}' \
-        "$ipc_root/depends/packages/capnp.mk" | while read -r capnp_patch; do
-        patch -d "$capnp_source" -p2 < "$ipc_root/depends/patches/capnp/$capnp_patch"
-    done
-    touch "$capnp_source/.ipc-deps-patched"
-fi
+if [ ! -d "capnproto-c++-$capnp_version" ]; then tar xmf capnp.tar.gz; fi
 if [ ! -d "$mp_source" ]; then tar xmf "multiprocess-$mp_version.tar.gz"; fi
 cmake -S "capnproto-c++-$capnp_version" -B capnp-build -G Ninja \
     -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$ipc_prefix" \

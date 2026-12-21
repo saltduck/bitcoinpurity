@@ -21,6 +21,7 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261221-2344-01: Upgrade Cap'n Proto to 1.6.1](TASK-20261221-2344-01.md)
 - [TASK-20261217-1150-01: Test cross-compiled CI binaries on target systems](TASK-20261217-1150-01.md)
 
 - [TASK-001: Baseline provenance, minimal C source, and conditional build](TASK-001.md)
