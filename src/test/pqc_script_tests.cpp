@@ -5,21 +5,25 @@
 // Script rules for ML-DSA-65 signature checks, doc/purity-pqc-consensus.md.
 
 #include <addresstype.h>
+#include <coins.h>
 #include <crypto/mldsa65.h>
 #include <crypto/sha256.h>
 #include <hash.h>
 #include <key.h>
 #include <policy/policy.h>
+#include <policy/settings.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
 #include <script/script.h>
 #include <script/script_error.h>
 #include <script/sigcache.h>
 #include <script/signingprovider.h>
+#include <serialize.h>
 #include <test/util/setup_common.h>
 
 #include <boost/test/unit_test.hpp>
 
+#include <string>
 #include <vector>
 
 namespace {
@@ -381,6 +385,69 @@ BOOST_AUTO_TEST_CASE(signature_cache)
     BOOST_CHECK(cached(twice, sig_twice));
     BOOST_CHECK_EQUAL(verify(twice, sig_twice, /*store=*/true), SCRIPT_ERR_PQC_COUNT);
     BOOST_CHECK_EQUAL(verify(once, SignPQC(pq, once, mtx), /*store=*/true), SCRIPT_ERR_OK);
+}
+
+BOOST_AUTO_TEST_CASE(witness_standardness)
+{
+    const PQCKey pq{13};
+    const CKey ec{GenerateRandomKey()};
+    const auto mtx{SpendTx()};
+    CCoinsView dummy;
+    CCoinsViewCache coins{&dummy};
+    std::string reason;
+    const auto standard{[&](const CScript& script_pubkey, const CScript& script_sig, const std::vector<valtype>& stack, bool pqc_active) {
+        CMutableTransaction tx{mtx};
+        tx.vin[0].scriptSig = script_sig;
+        tx.vin[0].scriptWitness.stack = stack;
+        coins.AddCoin(tx.vin[0].prevout, Coin{CTxOut{AMOUNT, script_pubkey}, 1, false}, /*possible_overwrite=*/true);
+        reason.clear();
+        return IsWitnessStandard(CTransaction{tx}, coins, "bad-witness-", reason, empty_ignore_rejects, pqc_active);
+    }};
+    const valtype sig(MLDSA65_SIGNATURE_SIZE + 1);
+    constexpr size_t PAIR_SIZE{5268};
+
+    const CScript pure{PQCScript(pq)};
+    const std::vector<valtype> pure_stack{sig, pq.pubkey, ToByteVector(pure)};
+    BOOST_CHECK_EQUAL(GetSerializeSize(pure_stack) - PAIR_SIZE, 39U);
+    BOOST_CHECK(standard(P2WSH(pure), {}, pure_stack, /*pqc_active=*/true));
+    BOOST_CHECK(!standard(P2WSH(pure), {}, pure_stack, /*pqc_active=*/false));
+    BOOST_CHECK_EQUAL(reason, "bad-witness-witness-size");
+
+    const CScript dual{DualPathScript(ec.GetPubKey(), pq)};
+    const std::vector<valtype> dual_stack{sig, pq.pubkey, {}, ToByteVector(dual)};
+    BOOST_CHECK_EQUAL(GetSerializeSize(dual_stack) - PAIR_SIZE, 68U);
+    BOOST_CHECK(standard(P2WSH(dual), {}, dual_stack, /*pqc_active=*/true));
+    // The EC branch is an ordinary witness either way.
+    for (const bool pqc_active : {false, true}) {
+        BOOST_CHECK(standard(P2WSH(dual), {}, {valtype(72), valtype(33), {1}, ToByteVector(dual)}, pqc_active));
+    }
+
+    // -maxscriptsize limits what is left after deducting the pair.
+    const auto limit{g_script_size_policy_limit};
+    g_script_size_policy_limit = 67;
+    BOOST_CHECK(!standard(P2WSH(dual), {}, dual_stack, /*pqc_active=*/true));
+    BOOST_CHECK_EQUAL(reason, "bad-witness-witness-size");
+    BOOST_CHECK(standard(P2WSH(pure), {}, pure_stack, /*pqc_active=*/true));
+    g_script_size_policy_limit = 68;
+    BOOST_CHECK(standard(P2WSH(dual), {}, dual_stack, /*pqc_active=*/true));
+    g_script_size_policy_limit = limit;
+
+    // Everything next to the pair keeps the ordinary limits.
+    BOOST_CHECK(standard(P2WSH(pure), {}, {valtype(80), sig, pq.pubkey, ToByteVector(pure)}, /*pqc_active=*/true));
+    BOOST_CHECK(!standard(P2WSH(pure), {}, {valtype(81), sig, pq.pubkey, ToByteVector(pure)}, /*pqc_active=*/true));
+    BOOST_CHECK_EQUAL(reason, "bad-witness-stackitem-size");
+    std::vector<valtype> bulky(21, valtype(80));
+    bulky.insert(bulky.end(), pure_stack.begin(), pure_stack.end());
+    BOOST_CHECK(!standard(P2WSH(pure), {}, bulky, /*pqc_active=*/true));
+    BOOST_CHECK_EQUAL(reason, "bad-witness-witness-size");
+
+    // Only exactly one key and one signature are exempt.
+    BOOST_CHECK(!standard(P2WSH(pure), {}, {sig, pq.pubkey, pq.pubkey, ToByteVector(pure)}, /*pqc_active=*/true));
+    BOOST_CHECK(!standard(P2WSH(pure), {}, {pq.pubkey, ToByteVector(pure)}, /*pqc_active=*/true));
+    BOOST_CHECK(!standard(P2WSH(pure), {}, {sig, ToByteVector(pure)}, /*pqc_active=*/true));
+    // And only for native P2WSH.
+    const CScript redeem{P2WSH(pure)};
+    BOOST_CHECK(!standard(GetScriptForDestination(ScriptHash(redeem)), CScript() << ToByteVector(redeem), pure_stack, /*pqc_active=*/true));
 }
 
 BOOST_AUTO_TEST_SUITE_END()
