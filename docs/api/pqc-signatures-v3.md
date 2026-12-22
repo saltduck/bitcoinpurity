@@ -1,0 +1,66 @@
+# Post-quantum signature policy and test contract, version 3 (design)
+
+**Not implemented.** Normative consensus rules:
+[doc/purity-pqc-consensus-v3.md](../../doc/purity-pqc-consensus-v3.md). The
+implemented version 2 contract is [pqc-signatures.md](pqc-signatures.md).
+
+## Configuration
+
+Unchanged from version 2: `-testactivationheight=pqc@<height>` on regtest
+only, no activation height on any public network, and no option to refuse
+relay of post-quantum transactions.
+
+## Script errors
+
+| Error | Rule |
+|---|---|
+| `SCRIPT_ERR_PUSH_SIZE` (existing) | W1, an oversized element of another length; a large push in the script |
+| `SCRIPT_ERR_PQC_OBJECTS` | W1, unequal numbers of keys and signatures |
+| `SCRIPT_ERR_PQC_COUNT` | W2, more or fewer checks than pairs |
+| `SCRIPT_ERR_PQC_DUPLICATE` (new) | W3 |
+| `SCRIPT_ERR_MINIMALIF` (existing) | W4 |
+| `SCRIPT_ERR_PQC_PUBKEY` (new) | K1, wrong key length or hash mismatch |
+| `SCRIPT_ERR_PQC_COMMITMENT` (new) | K2, hash not pushed by the preceding `0x20` push |
+| `SCRIPT_ERR_PQC_SIG` | S1, S2, S3 |
+| `SCRIPT_ERR_INVALID_STACK_OPERATION` (existing) | C2 |
+
+## Mempool
+
+Unchanged from version 2. A spend with an ML-DSA check is accepted once the
+next block is at or above the activation height. After a reorganization that
+leaves the next block below it, transactions with a native P2WSH input whose
+witness holds a 1952-byte or 3310-byte element other than the witnessScript
+are removed with reason `reorg`.
+
+## Standardness
+
+For an input spending a native P2WSH output whose witness stack, excluding the
+witnessScript, contains k elements of 1952 bytes and k of 3310 bytes, k ≥ 1:
+
+- `-maxscriptsize` (default 1650) is compared with the serialized witness
+  stack size minus 5268k bytes, the serialized size of the pairs including
+  their length prefixes.
+- The 80-byte witness element limit does not apply to those 2k elements.
+
+All other limits are unchanged: witnessScript 3600 bytes, 100 witness
+elements, transaction weight 400,000, and the minimal `OP_IF` argument, which
+is already relay policy for every witness version 0 script.
+
+What is left after the deduction, for the wallet scripts:
+
+| Script | Bytes counted against `-maxscriptsize` |
+|---|---:|
+| T1 single | 36 |
+| T2, ML-DSA branch | 65 |
+| T3 2-of-3 | 129 |
+| T3 3-of-5 | 210 |
+| T3 20-of-20 | 830 |
+
+A standard transaction of 400,000 weight units holds at most 73 T1 inputs, 36
+T3 2-of-3 inputs, or 3 T3 20-of-20 inputs.
+
+## Wallet scripts
+
+Exact bytes, sizes and witness layouts of T1, T2 and T3 are in sections 11 to
+13 of the consensus document. They are wallet standards and are not recognized
+by consensus or by relay policy.

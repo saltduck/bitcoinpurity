@@ -1,5 +1,33 @@
 # Bitcoin Purity Product Specification
 
+## Post-quantum signatures, version 3 (design, not implemented)
+
+Draft rules: [doc/purity-pqc-consensus-v3.md](../../doc/purity-pqc-consensus-v3.md),
+with the planned [architecture](../architecture/pqc-signatures-v3.md) and
+[policy contract](../api/pqc-signatures-v3.md). The implemented behaviour is
+version 2, described in the next section.
+
+Version 3 keeps ML-DSA-65 in native P2WSH and changes how a check is written
+and how many an input may have. `OP_CHECKSIG` and `OP_CHECKSIGVERIFY` verify
+ML-DSA-65 when the top operand is a 32-byte SHA-256 hash pushed immediately
+before the opcode in the witnessScript; the public key and the signature
+element come from the witness, and the key must hash to that value. An input
+may carry k public keys and k signatures beyond the normal element limit. It
+must then execute exactly k such checks, with distinct hashes and distinct
+signatures, and its `OP_IF` arguments must be minimal. Every oversized element
+is therefore used by one successful verification and bound to a hash the
+output committed to.
+
+On top of these rules wallets use three scripts: a 34-byte single-signature
+script, a 62-byte dual-path migration script, and an M-of-N script that counts
+signers on the altstack and reveals only the keys that sign. A 2-of-3 input is
+about 2707 vB and a 3-of-5 input about 4045 vB; the opcode limit allows up to
+33 keys and wallets use at most 20.
+
+Activation, scope, the signature hash, relay policy, mempool handling and the
+absence of replay protection are as in version 2, with the relay deduction
+applied per pair.
+
 ## Post-quantum signatures (regtest prototype)
 
 Consensus rules are specified in

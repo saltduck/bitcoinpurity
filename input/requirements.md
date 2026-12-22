@@ -1,5 +1,35 @@
 # Embedded DATUM Solo Mining
 
+## Post-quantum signatures, version 3 design (2026-12-22)
+
+Revise the post-quantum design from version 2 to version 3 as documents only:
+no production code change, no activation. The normative draft is
+[doc/purity-pqc-consensus-v3.md](../doc/purity-pqc-consensus-v3.md); version 2
+and its code stay as they are until version 3 is reviewed.
+
+Owner decisions for version 3:
+
+- Keep ML-DSA-65. ML-DSA-87 from the task brief is not adopted; it may be
+  revisited before a mainnet activation.
+- An ML-DSA-65 check takes a 32-byte SHA-256 public key hash as its top
+  operand, with the public key and signature below it. The hash must be the
+  literal pushed immediately before the check opcode in the witnessScript, so
+  consensus enforces the commitment.
+- Allow M-of-N multisignature in script: the oversized witness elements are k
+  public keys and k signatures, exactly k checks run, and the checks have
+  distinct hashes and distinct signatures. This replaces the limit of one
+  check per input.
+- In an input carrying such elements the `OP_IF` argument must be minimal by
+  consensus.
+- The single-signature, dual-path and multisignature scripts are wallet
+  standards, not consensus templates; general script stays available.
+- Everything else of version 2 stays: native P2WSH only, fixed-height hard
+  fork with no public activation, no new opcode, witness version, output
+  type, address format or transaction version, unchanged BIP143 and no replay
+  protection, existing witness discount and block weight.
+- Documents are in English and follow the existing document flow. Tracked in
+  TASK-20261222-0557-09.
+
 ## Post-quantum signatures: consensus and policy prototype (2026-12-22)
 
 Implement the reviewed post-quantum signature design as a regtest prototype.
