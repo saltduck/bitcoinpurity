@@ -1,5 +1,19 @@
 # Bitcoin Purity Product Specification
 
+## HTTP request completion deadline
+
+A client of the RPC and REST server has `-rpcservertimeout` seconds (default
+30) to send a complete request, counted from the first bytes of that request.
+The node closes the connection of a client that is still sending the request
+when that time has passed, however regularly its bytes arrive. Once a request
+is complete, the time the node takes to answer it is not limited, and the next
+request on the same connection gets a new deadline. Idle connections are closed
+after the same time, as before. With `-rpcservertimeout=0` neither limit
+applies. This is the behavior of Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204). See the
+[architecture](../architecture/http-request-deadline.md), the
+[compatibility contract](../api/http-request-deadline.md) and
+[TASK-20261222-0010-01](../tasks/TASK-20261222-0010-01.md).
+
 ## Native tests for cross-compiled CI binaries
 
 The CI workflow runs Linux-built macOS arm64 and Windows x86_64 binaries on

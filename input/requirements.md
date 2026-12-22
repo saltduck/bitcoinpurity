@@ -1,5 +1,24 @@
 # Embedded DATUM Solo Mining
 
+## HTTP request completion deadline (Core #36204)
+
+Bring the behavior of Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204)
+(merge `90895b370b047d7419a57ff192d76c65520173f3`) to the HTTP server that
+serves RPC and REST. A client that keeps sending bytes without ever completing
+a request must be disconnected once `-rpcservertimeout` has passed since the
+first bytes of that request arrived. Later reads must not extend this deadline.
+The deadline ends when the request is complete, so a slow RPC keeps its
+connection, and every request on a persistent connection gets its own deadline.
+`-rpcservertimeout=0` keeps meaning no timeout.
+
+The upstream commits cannot be cherry-picked. They change the socket-based HTTP
+server that Core wrote to replace libevent, while this branch serves HTTP with
+libevent's evhttp. Before implementing, verify with a test whether the libevent
+versions in use already limit such clients. Use public libevent interfaces and
+do not modify libevent sources. Add no option, RPC or log category, and keep
+the idle timeout, response handling and request size limits. Add the regression
+test before the fix. Track in TASK-20261222-0010-01.
+
 ## Native tests for cross-compiled CI binaries
 
 Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
