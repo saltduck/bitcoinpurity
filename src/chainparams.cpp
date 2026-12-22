@@ -173,6 +173,8 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
             options.purity_activation_height = height;
         } else if (deployment_name == "rdtsgrandfatherfix") {
             options.reduced_data_grandfather_fix_height = height;
+        } else if (deployment_name == "pqc") {
+            options.pqc_activation_height = height;
         } else if (const auto buried_deployment = GetBuriedDeployment(deployment_name)) {
             options.activation_heights[*buried_deployment] = height;
         } else {

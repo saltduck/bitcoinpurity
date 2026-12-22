@@ -145,6 +145,12 @@ struct Params {
     /** Correction activation; unset preserves historical validation pending a consensus decision. */
     int nReducedDataGrandfatherFixHeight{std::numeric_limits<int>::max()};
     /**
+     * Height from which ML-DSA-65 signature checks are available in native
+     * P2WSH scripts (doc/purity-pqc-consensus.md). Unset on all public chains;
+     * only regtest can set it.
+     */
+    int nPQCActivationHeight{std::numeric_limits<int>::max()};
+    /**
      * Hash of the Purity activation block (the block at nPurityActivationHeight).
      * When non-null, any block at that height with a different hash is invalid
      * by consensus. Unlike checkpoints, this cannot be disabled at runtime.
