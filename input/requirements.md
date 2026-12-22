@@ -24,9 +24,10 @@ The normative rules are in [doc/purity-pqc-consensus.md](../doc/purity-pqc-conse
   pair. Standardness deducts the serialized pair (5268 bytes) from the
   `-maxscriptsize` witness limit and exempts the pair from the 80-byte witness
   element limit; other limits are unchanged. No separate relay switch.
-- Verify with an unmodified, pinned mldsa-native (v2.1.0) subtree using the
-  portable C backend. Add a pure-Python ML-DSA-65 to the functional test
-  framework as an independent implementation.
+- Verify with an unmodified copy of the `mldsa` directory of mldsa-native
+  v2.1.0, built without native backends so all platforms run the portable C
+  code. Add a pure-Python ML-DSA-65 to the functional test framework as an
+  independent implementation.
 - Use TDD and reviewable commits under TASK-20261222-0557-01 through -08.
   Wallet support, signet or mainnet activation, threshold signing, an ECDSA
   sunset and optimized backends are out of scope.

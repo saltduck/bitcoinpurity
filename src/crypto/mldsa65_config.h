@@ -19,4 +19,4 @@
 /* The library is one compilation unit; keep its internals out of the symbol table. */
 #define MLD_CONFIG_INTERNAL_API_QUALIFIER static
 
-#endif /* BITCOIN_CRYPTO_MLDSA65_CONFIG_H */
+#endif // BITCOIN_CRYPTO_MLDSA65_CONFIG_H

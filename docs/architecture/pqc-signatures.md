@@ -5,11 +5,15 @@ Normative rules: [doc/purity-pqc-consensus.md](../../doc/purity-pqc-consensus.md
 ## Verifier library
 
 ML-DSA-65 verification uses [mldsa-native](https://github.com/pq-code-package/mldsa-native)
-v2.1.0 as an unmodified git subtree in `src/mldsa-native`. `cmake/mldsa.cmake`
-builds its single compilation unit `mldsa/mldsa_native.c` for parameter set 65
-with the portable C backend only (`MLD_CONFIG_NO_ASM`, no native backends), so
-every platform runs the same code. The project configuration header lives in
-this repository, outside the subtree.
+v2.1.0. `src/mldsa-native/mldsa` is an unmodified copy of the upstream `mldsa`
+directory; the rest of the upstream repository (proofs, tests, tooling, 23 MB)
+is not vendored. `src/mldsa-native/README.md` records the commit and the git
+tree hash that proves the copy is unmodified. `cmake/mldsa.cmake` builds the
+single compilation unit `mldsa/mldsa_native.c` for parameter set 65. The
+native arithmetic and Keccak backends are not enabled, so every platform runs
+the same portable C code; the library keeps its small inline-assembly value
+barrier and zeroization. The configuration header `src/crypto/mldsa65_config.h`
+lives outside the vendored directory.
 
 `src/crypto/mldsa65.{h,cpp}` is the only code that includes the library. It
 defines the sizes (`MLDSA65_PUBKEY_SIZE` 1952, `MLDSA65_SIGNATURE_SIZE` 3309)
@@ -78,4 +82,14 @@ stack is checked as before.
   ML-DSA-65 used to sign in functional tests, checked against the same
   vectors.
 - `test/functional/feature_pqc.py`: activation boundary for blocks and the
-  mempool, migration scripts, RDTS grandfathering, reorganization and restart.
+  mempool, migration scripts, RDTS grandfathering, relay policy,
+  reorganization and restart. It starts the node with `-corepolicy=0`, because
+  the test framework's default `-corepolicy` lifts `-maxscriptsize`.
+- `src/bench/mldsa65.cpp` and the `mldsa65` fuzz target.
+
+## Resource bounds
+
+A valid block holds at most 735 ML-DSA-65 checks (see the consensus document).
+A script cannot multiply the oversized pair without bound: the limit of 201
+executed opcodes allows at most about 600 copies (2 MB) before a script fails,
+and about 230 copies (0.7 MB) in a script that still ends with a clean stack.
