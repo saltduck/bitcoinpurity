@@ -347,14 +347,20 @@ static bool PQCActiveForNextBlock(const CBlockIndex* tip, const Consensus::Param
     return (tip ? tip->nHeight : -1) + 1 >= params.nPQCActivationHeight;
 }
 
-/** Whether a witness carries an element with the size of an ML-DSA-65 public
- *  key or signature. Without ML-DSA-65 checks such an element is always too large. */
-static bool HasPQCWitnessElement(const CTransaction& tx)
+/** Whether an input spends a native P2WSH output with a witness element, other
+ *  than the witnessScript, of the size of an ML-DSA-65 public key or signature.
+ *  Without ML-DSA-65 checks such an element is always too large. */
+static bool HasPQCWitness(const CTransaction& tx, const CCoinsView& view)
 {
     for (const CTxIn& txin : tx.vin) {
-        for (const auto& elem : txin.scriptWitness.stack) {
-            if (elem.size() == MLDSA65_PUBKEY_SIZE || elem.size() == MLDSA65_SIGNATURE_SIZE + 1) return true;
+        const auto& stack{txin.scriptWitness.stack};
+        bool pqc_sized{false};
+        for (size_t i{0}; i + 1 < stack.size(); ++i) {
+            pqc_sized |= stack[i].size() == MLDSA65_PUBKEY_SIZE || stack[i].size() == MLDSA65_SIGNATURE_SIZE + 1;
         }
+        if (!pqc_sized) continue;
+        const auto coin{view.GetCoin(txin.prevout)};
+        if (coin && coin->out.scriptPubKey.IsPayToWitnessScriptHash()) return true;
     }
     return false;
 }
@@ -400,16 +406,17 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     m_mempool->UpdateTransactionsFromBlock(vHashUpdate);
 
     // Predicate to use for filtering transactions in removeForReorg.
+    // ML-DSA-65 spends have to leave the mempool when the next block is below the activation height.
+    const Consensus::Params& consensus{m_chainman.GetConsensus()};
+    const bool remove_pqc{consensus.nPQCActivationHeight != std::numeric_limits<int>::max() &&
+                          !PQCActiveForNextBlock(m_chain.Tip(), consensus)};
+
     // Checks whether the transaction is still final and, if it spends a coinbase output, mature.
     // Also updates valid entries' cached LockPoints if needed.
     // If false, the tx is still valid and its lockpoints are updated.
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
     // Note that TRUC rules are not applied here, so reorgs may cause violations of TRUC inheritance or
     // topology restrictions.
-    const Consensus::Params& consensus{m_chainman.GetConsensus()};
-    const bool remove_pqc{consensus.nPQCActivationHeight != std::numeric_limits<int>::max() &&
-                          !PQCActiveForNextBlock(m_chain.Tip(), consensus)};
-
     const auto filter_final_and_mature = [&](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
@@ -419,8 +426,7 @@ void Chainstate::MaybeUpdateMempoolForReorg(
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
 
-        // An ML-DSA-65 spend cannot be mined below the activation height.
-        if (remove_pqc && HasPQCWitnessElement(tx)) return true;
+        if (remove_pqc && HasPQCWitness(tx, CCoinsViewMemPool{&CoinsTip(), *m_mempool})) return true;
 
         const LockPoints& lp = it->GetLockPoints();
         // CheckSequenceLocksAtTip checks if the transaction will be final in the next block to be

@@ -60,9 +60,10 @@ set it.
   (tip height + 1) has reached it, so a transaction is accepted as soon as it
   can be mined and block templates stay valid.
 - Reorganization: when the next block is below the activation height,
-  `MaybeUpdateMempoolForReorg` removes transactions whose witnesses carry a
-  1952-byte or 3310-byte element. Such elements exceed every pre-activation
-  limit, so nothing valid is removed.
+  `MaybeUpdateMempoolForReorg` removes transactions with an input that spends a
+  native P2WSH output and has a 1952-byte or 3310-byte witness element other
+  than the witnessScript. Such an element exceeds every pre-activation limit,
+  so nothing valid is removed.
 
 ## Relay policy
 

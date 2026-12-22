@@ -25,8 +25,9 @@ An oversized element of any other length keeps the existing
 
 A transaction with an ML-DSA-65 check is accepted once the next block is at
 or above the activation height. After a reorganization that leaves the next
-block below it, transactions whose witnesses contain a 1952-byte or 3310-byte
-element are removed with reason `reorg`.
+block below it, transactions with a native P2WSH input whose witness holds a
+1952-byte or 3310-byte element other than the witnessScript are removed with
+reason `reorg`.
 
 ## Standardness
 
