@@ -22,6 +22,8 @@ endif()  # WITH_SYSTEM_LEVELDB
 
 add_subdirectory(univalue)
 
+include(../cmake/mldsa.cmake)
+
 if(NOT WITH_SYSTEM_LIBSECP256K1)
 #=============================
 # secp256k1 subtree
