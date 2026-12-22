@@ -21,23 +21,56 @@ and `MLDSA65Verify(pubkey, message, signature)` with an empty context.
 `MLDSA65KeyGen` and `MLDSA65Sign` take explicit seeds and exist for tests and
 benchmarks; the node never signs.
 
+## Interpreter approach
+
+Three ways to enforce the oversized element rules were compared.
+
+| | A. Template recognition, then the existing interpreter | B. Template recognition, then a dedicated verifier | C. Local rules in the existing interpreter |
+|---|---|---|---|
+| What consensus must parse | Every permitted template | Every permitted template | Nothing beyond the script as today |
+| Scripts that can use ML-DSA-65 | Only the templates | Only the templates | Any script |
+| Meaning of a template | One implementation, the interpreter | Two: the verifier and the script it stands for | One, the interpreter |
+| Change to the interpreter | Pre-check plus a size exemption | None, but a second code path for consensus | The check opcode, the element size loop and the `OP_IF` argument check |
+| Adding a script form later | A hard fork per template | A hard fork per template | No consensus change |
+| Independent implementation | Template grammar plus interpreter | Template grammar plus verifier | A handful of rules |
+
+**C is implemented.** It gives the same guarantee for oversized elements as
+strict templates (section 8.3 of the consensus document) and keeps the
+migration script, time locks and hash locks usable without naming them in
+consensus. A and B would make every new script form a hard fork, and B would
+add a second implementation of script semantics that has to agree with the
+interpreter forever. If strict templates were wanted later, A can be added on
+top of C as relay policy without touching consensus.
+
 ## Script interpreter
 
 `SCRIPT_VERIFY_PQC` enables the rules. It is not part of the mandatory,
-standard or reduced-data flag sets; validation adds it by height.
+standard or reduced-data flag sets; validation adds it by height. Because the
+flag relaxes validation, the usual test assumption that removing a flag keeps
+a valid spend valid does not hold for it.
 
-`ScriptExecutionData` carries the per-input state:
+`ScriptExecutionData` carries the per-input state, so parallel script checks
+do not share it:
 
 - `m_pqc_scope`: set by `VerifyWitnessProgram` for a witness v0 32-byte
   program that is not P2SH-wrapped, when the flag is set. `SigVersion` cannot
   express this because it is the same for native and wrapped programs.
-- `m_pqc_objects`: the initial witness stack held the oversized pair.
-- `m_pqc_checks`: number of ML-DSA-65 checks executed.
+- `m_pqc_pairs`: the number k of oversized pairs, set by
+  `ExecuteWitnessScript` while it checks element sizes (W1).
+- `m_pqc_checks`: number of ML-DSA checks executed. `ExecuteWitnessScript`
+  compares it with k after `EvalScript` returns (W2).
+- `m_pqc_hashes`, `m_pqc_sigs`: the hash and signature operands of the checks
+  so far, for W3.
 
-`ExecuteWitnessScript` applies G3 while it checks element sizes and G4 after
-`EvalScript` returns. `EvalChecksigPreTapscript` dispatches on the public key
-length before any ECDSA encoding check and calls
-`BaseSignatureChecker::CheckPQCSignature`. `OP_CHECKMULTISIG` is untouched.
+`EvalScript` remembers whether the previous opcode was the direct push of 32
+bytes (K2). In the `OP_CHECKSIG` and `OP_CHECKSIGVERIFY` cases, an input with
+k > 0 and a 32-byte top element takes the three-operand path through
+`EvalChecksigPQC`, which checks the count, the key against the hash (K1),
+distinctness (W3) and then the signature through
+`BaseSignatureChecker::CheckPQCSignature`. Everything else falls through to
+the existing two-operand code, which is unchanged. The `OP_IF` and `OP_NOTIF`
+argument check that `SCRIPT_VERIFY_MINIMALIF` enables is also applied when
+k > 0 (W4). `OP_CHECKMULTISIG` is untouched.
 
 `GenericTransactionSignatureChecker::CheckPQCSignature` validates the hash
 type byte, computes the BIP143 hash with the existing `SignatureHash` and
@@ -45,9 +78,6 @@ calls the virtual `VerifyPQCSignature`. `CachingTransactionSignatureChecker`
 overrides it with a signature cache entry salted separately from ECDSA and
 Schnorr entries. The check count is taken in the interpreter, so a cache hit
 and a real verification are indistinguishable to the rules.
-
-Because the flag relaxes validation, the usual test assumption that removing a
-flag keeps a valid spend valid does not hold for it.
 
 ## Activation
 
@@ -69,28 +99,58 @@ set it.
 
 `IsWitnessStandard` receives whether the rules are active for the next block.
 For a native P2WSH input whose witness stack, excluding the witnessScript,
-holds exactly one 1952-byte and one 3310-byte element, it deducts their
-serialized size (1955 + 3313 = 5268 bytes) from the `-maxscriptsize` witness
-check and skips them in the 80-byte element check. Everything else on the
-stack is checked as before.
+holds k elements of 1952 bytes and k of 3310 bytes, it deducts their
+serialized size (5268k bytes) from the `-maxscriptsize` witness check and skips
+them in the 80-byte element check. Everything else on the stack is checked as
+before.
 
 ## Tests
 
-- `src/test/mldsa65_tests.cpp`: NIST ACVP signature verification vectors.
-- `src/test/pqc_script_tests.cpp`: rules G1 to G5, scope, hash types, caches
-  and policy.
+- `src/test/mldsa65_tests.cpp`: NIST ACVP signature verification vectors,
+  random and mutated inputs.
+- `src/test/pqc_script_tests.cpp`: the rules, the wallet scripts including
+  twelve M-of-N combinations, the scope, caches and policy.
 - `test/functional/test_framework/crypto/mldsa.py`: independent pure-Python
   ML-DSA-65 used to sign in functional tests, checked against the same
   vectors.
 - `test/functional/feature_pqc.py`: activation boundary for blocks and the
-  mempool, migration scripts, RDTS grandfathering, relay policy,
+  mempool, the wallet scripts, RDTS grandfathering, relay policy,
   reorganization and restart. It starts the node with `-corepolicy=0`, because
   the test framework's default `-corepolicy` lifts `-maxscriptsize`.
 - `src/bench/mldsa65.cpp` and the `mldsa65` fuzz target.
 
-## Resource bounds
+## Resources
 
-A valid block holds at most 735 ML-DSA-65 checks (see the consensus document).
-A script cannot multiply the oversized pair without bound: the limit of 201
-executed opcodes allows at most about 600 copies (2 MB) before a script fails,
-and about 230 copies (0.7 MB) in a script that still ends with a clean stack.
+- At most 754 ML-DSA checks fit in a block. The opcode limit allows 201 in one
+  input; the multisignature script T3 reaches 33.
+- Distinctness (W3) compares the 32-byte hashes and the signature elements of
+  at most 201 checks per input.
+- A script cannot multiply oversized elements without bound: the opcode limit
+  allows at most about 600 copies (2 MB) before a script fails.
+- Signature operations are counted statically as today, N for an N-key script
+  whatever M is. Whether ML-DSA needs its own weight is decided after
+  benchmarks on Apple Silicon, Linux x86_64, Linux ARM64 including a Raspberry
+  Pi 5, and Windows x86_64.
+
+## Wallets and other software
+
+None of this is consensus work, and none of it exists yet.
+
+| Component | Effect |
+|---|---|
+| Senders, any wallet | None. T1, T2 and T3 outputs are P2WSH addresses |
+| Bitcoin Purity wallet, descriptor wallets | Need a key type for ML-DSA-65, hardened-only derivation from the seed, and descriptor fragments for T1, T2 and T3. Miniscript cannot express them |
+| Legacy wallet | No support planned |
+| PSBT v0 and v2 | No fields for ML-DSA keys or signatures. Partial signatures have to be keyed by the public key hash and carry the public key; proprietary fields until a standard exists |
+| Multisignature coordination | The script fixes the key order (sorted hashes). Combining partial signatures means placing each signer's signature, key and `01` at its position and an empty element for the others |
+| Fee estimation | From the size table: about 1367 vB for T1; in T3 about 1317 vB per additional signer and 10 vB per additional key that does not sign |
+| Watch-only wallets | Need only the hashes to build scripts and addresses. Without public derivation they import batches of hashes |
+| Hardware wallets | Need ML-DSA-65 signing and the BIP143 message; signing memory is larger than for ECDSA |
+| Electrum and Fulcrum servers | Index by scriptPubKey hash; unaffected |
+| Block explorers | Should decode the witness of a PQ input and label keys and signatures |
+| Recovery | The seed is not enough to find T2 or T3 outputs on its own: the wallet must rebuild the scripts from derived keys, or keep the descriptors |
+
+Wallet rules for avoiding unspendable coins on a chain without these rules:
+move to a T2 output first; create an output without an EC branch only from a
+transaction that cannot be replayed; classify each output by chain attribution
+and authorization type, with unknown scripts in a class of their own.

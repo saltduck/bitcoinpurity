@@ -2,10 +2,10 @@
 
 ## Post-quantum signatures, version 3 design (2026-12-22)
 
-Revise the post-quantum design from version 2 to version 3 as documents only:
-no production code change, no activation. The normative draft is
-[doc/purity-pqc-consensus-v3.md](../doc/purity-pqc-consensus-v3.md); version 2
-and its code stay as they are until version 3 is reviewed.
+Revise the post-quantum design from version 2 to version 3, first as documents
+only and, after the owner's review on 2026-12-22, in code. The rules are in
+[doc/purity-pqc-consensus.md](../doc/purity-pqc-consensus.md), which now
+describes version 3. No activation on any public network.
 
 Owner decisions for version 3:
 
@@ -28,7 +28,7 @@ Owner decisions for version 3:
   type, address format or transaction version, unchanged BIP143 and no replay
   protection, existing witness discount and block weight.
 - Documents are in English and follow the existing document flow. Tracked in
-  TASK-20261222-0557-09.
+  TASK-20261222-0557-09 (design) and TASK-20261222-0557-10 (implementation).
 
 ## Post-quantum signatures: consensus and policy prototype (2026-12-22)
 

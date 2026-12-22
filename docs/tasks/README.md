@@ -30,6 +30,7 @@ numbers.
 - [TASK-20261222-0557-07: Standardness of post-quantum witnesses](TASK-20261222-0557-07.md)
 - [TASK-20261222-0557-08: Benchmarks and fuzz target](TASK-20261222-0557-08.md)
 - [TASK-20261222-0557-09: Post-quantum signatures, version 3 design](TASK-20261222-0557-09.md)
+- [TASK-20261222-0557-10: Implement version 3 of the post-quantum signature rules](TASK-20261222-0557-10.md)
 
 - [TASK-20261217-1150-01: Test cross-compiled CI binaries on target systems](TASK-20261217-1150-01.md)
 
