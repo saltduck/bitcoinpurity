@@ -98,4 +98,33 @@ BOOST_AUTO_TEST_CASE(wrong_sizes)
     BOOST_CHECK(!MLDSA65Sign(std::vector<unsigned char>(seckey.begin(), seckey.end() - 1), message, out));
 }
 
+// The verifier handles arbitrary bytes of the right sizes, and a valid
+// signature stops verifying when any single byte of it, of the key or of the
+// message changes.
+BOOST_AUTO_TEST_CASE(arbitrary_and_mutated_inputs)
+{
+    const std::vector<unsigned char> message{m_rng.randbytes<unsigned char>(32)};
+    for (int i{0}; i < 100; ++i) {
+        const auto pubkey{m_rng.randbytes<unsigned char>(MLDSA65_PUBKEY_SIZE)};
+        const auto signature{m_rng.randbytes<unsigned char>(MLDSA65_SIGNATURE_SIZE)};
+        BOOST_CHECK(!MLDSA65Verify(pubkey, message, signature));
+    }
+
+    std::vector<unsigned char> pubkey, seckey, signature;
+    BOOST_REQUIRE(MLDSA65KeyGen(m_rng.randbytes<unsigned char>(MLDSA65_SEED_SIZE), pubkey, seckey));
+    BOOST_REQUIRE(MLDSA65Sign(seckey, message, signature));
+    BOOST_REQUIRE(MLDSA65Verify(pubkey, message, signature));
+    for (int i{0}; i < 100; ++i) {
+        auto mutated_signature{signature};
+        mutated_signature[m_rng.randrange(mutated_signature.size())] ^= 1 << m_rng.randrange(8);
+        BOOST_CHECK(!MLDSA65Verify(pubkey, message, mutated_signature));
+        auto mutated_pubkey{pubkey};
+        mutated_pubkey[m_rng.randrange(mutated_pubkey.size())] ^= 1 << m_rng.randrange(8);
+        BOOST_CHECK(!MLDSA65Verify(mutated_pubkey, message, signature));
+        auto mutated_message{message};
+        mutated_message[m_rng.randrange(mutated_message.size())] ^= 1 << m_rng.randrange(8);
+        BOOST_CHECK(!MLDSA65Verify(pubkey, mutated_message, signature));
+    }
+}
+
 BOOST_AUTO_TEST_SUITE_END()
