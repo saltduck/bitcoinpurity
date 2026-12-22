@@ -13,6 +13,9 @@
 #include <script/script.h>
 #include <uint256.h>
 
+#include <algorithm>
+#include <utility>
+
 typedef std::vector<unsigned char> valtype;
 
 namespace {
@@ -318,20 +321,39 @@ public:
 };
 }
 
-static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPubKey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, ScriptExecutionData& execdata, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& fSuccess)
+/** An ML-DSA-65 check (doc/purity-pqc-consensus.md): the public key has to hash
+ *  to `hash`, neither may have been used by an earlier check of this input, and
+ *  the signature has to verify. Sets an error and returns false otherwise. */
+static bool EvalChecksigPQC(const valtype& sig, const valtype& pubkey, const valtype& hash, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, ScriptExecutionData& execdata, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    // No more checks than pairs
+    if (++execdata.m_pqc_checks > execdata.m_pqc_pairs) return set_error(serror, SCRIPT_ERR_PQC_COUNT);
+
+    if (pubkey.size() != MLDSA65_PUBKEY_SIZE) return set_error(serror, SCRIPT_ERR_PQC_PUBKEY);
+    valtype pubkey_hash(CSHA256::OUTPUT_SIZE);
+    CSHA256().Write(pubkey.data(), pubkey.size()).Finalize(pubkey_hash.data());
+    if (pubkey_hash != hash) return set_error(serror, SCRIPT_ERR_PQC_PUBKEY);
+
+    if (std::ranges::find(execdata.m_pqc_hashes, hash) != execdata.m_pqc_hashes.end() ||
+        std::ranges::find(execdata.m_pqc_sigs, sig) != execdata.m_pqc_sigs.end()) {
+        return set_error(serror, SCRIPT_ERR_PQC_DUPLICATE);
+    }
+
+    // Subset of script starting at the most recent codeseparator
+    const CScript scriptCode(pbegincodehash, pend);
+    if (!checker.CheckPQCSignature(sig, pubkey, scriptCode)) return set_error(serror, SCRIPT_ERR_PQC_SIG);
+
+    execdata.m_pqc_hashes.push_back(hash);
+    execdata.m_pqc_sigs.push_back(sig);
+    return true;
+}
+
+static bool EvalChecksigPreTapscript(const valtype& vchSig, const valtype& vchPubKey, CScript::const_iterator pbegincodehash, CScript::const_iterator pend, unsigned int flags, const BaseSignatureChecker& checker, SigVersion sigversion, ScriptError* serror, bool& fSuccess)
 {
     assert(sigversion == SigVersion::BASE || sigversion == SigVersion::WITNESS_V0);
 
     // Subset of script starting at the most recent codeseparator
     CScript scriptCode(pbegincodehash, pend);
-
-    if (execdata.m_pqc_scope && vchPubKey.size() == MLDSA65_PUBKEY_SIZE) {
-        // ML-DSA-65 check: at most one per input, and it has to succeed.
-        if (++execdata.m_pqc_checks > 1) return set_error(serror, SCRIPT_ERR_PQC_COUNT);
-        if (!checker.CheckPQCSignature(vchSig, vchPubKey, scriptCode)) return set_error(serror, SCRIPT_ERR_PQC_SIG);
-        fSuccess = true;
-        return true;
-    }
 
     // Drop the signature in pre-segwit scripts but not segwit scripts
     if (sigversion == SigVersion::BASE) {
@@ -402,7 +424,7 @@ static bool EvalChecksig(const valtype& sig, const valtype& pubkey, CScript::con
     switch (sigversion) {
     case SigVersion::BASE:
     case SigVersion::WITNESS_V0:
-        return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, execdata, flags, checker, sigversion, serror, success);
+        return EvalChecksigPreTapscript(sig, pubkey, pbegincodehash, pend, flags, checker, sigversion, serror, success);
     case SigVersion::TAPSCRIPT:
         return EvalChecksigTapscript(sig, pubkey, execdata, flags, checker, sigversion, serror, success);
     case SigVersion::TAPROOT:
@@ -439,6 +461,7 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
     int nOpCount = 0;
     bool fRequireMinimal = (flags & SCRIPT_VERIFY_MINIMALDATA) != 0;
     uint32_t opcode_pos = 0;
+    bool last_push32{false};
     execdata.m_codeseparator_pos = 0xFFFFFFFFUL;
     execdata.m_codeseparator_pos_init = true;
 
@@ -454,6 +477,8 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
             //
             if (!script.GetOp(pc, opcode, vchPushValue))
                 return set_error(serror, SCRIPT_ERR_BAD_OPCODE);
+            // Whether the previous opcode was the direct push of 32 bytes
+            const bool prev_push32{std::exchange(last_push32, opcode == 0x20)};
             if (vchPushValue.size() > max_element_size)
                 return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
 
@@ -633,8 +658,9 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                                 return set_error(serror, SCRIPT_ERR_TAPSCRIPT_MINIMALIF);
                             }
                         }
-                        // Under witness v0 rules it is only a policy rule, enabled through SCRIPT_VERIFY_MINIMALIF.
-                        if (sigversion == SigVersion::WITNESS_V0 && (flags & SCRIPT_VERIFY_MINIMALIF)) {
+                        // Under witness v0 rules it is only a policy rule, enabled through SCRIPT_VERIFY_MINIMALIF,
+                        // except in an input that carries ML-DSA-65 public keys and signatures.
+                        if (sigversion == SigVersion::WITNESS_V0 && ((flags & SCRIPT_VERIFY_MINIMALIF) || execdata.m_pqc_pairs > 0)) {
                             if (vch.size() > 1)
                                 return set_error(serror, SCRIPT_ERR_MINIMALIF);
                             if (vch.size() == 1 && vch[0] != 1)
@@ -1074,6 +1100,19 @@ bool EvalScript(std::vector<std::vector<unsigned char> >& stack, const CScript& 
                 case OP_CHECKSIG:
                 case OP_CHECKSIGVERIFY:
                 {
+                    if (execdata.m_pqc_pairs > 0 && !stack.empty() && stacktop(-1).size() == CSHA256::OUTPUT_SIZE) {
+                        // ML-DSA-65 check: (sig pubkey hash -- true), which either succeeds or fails the script.
+                        // The hash has to be the literal pushed right before this opcode.
+                        if (!prev_push32) return set_error(serror, SCRIPT_ERR_PQC_COMMITMENT);
+                        if (stack.size() < 3) return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
+                        if (!EvalChecksigPQC(stacktop(-3), stacktop(-2), stacktop(-1), pbegincodehash, pend, execdata, checker, serror)) return false;
+                        popstack(stack);
+                        popstack(stack);
+                        popstack(stack);
+                        if (opcode == OP_CHECKSIG) stack.push_back(vchTrue);
+                        break;
+                    }
+
                     // (sig pubkey -- bool)
                     if (stack.size() < 2)
                         return set_error(serror, SCRIPT_ERR_INVALID_STACK_OPERATION);
@@ -1910,17 +1949,15 @@ static bool ExecuteWitnessScript(const Span<const valtype>& stack_span, const CS
             return set_error(serror, SCRIPT_ERR_PUSH_SIZE);
         }
     }
-    // The only oversized elements allowed are one ML-DSA-65 public key together with one signature.
-    if (pqc_pubkeys + pqc_sigs > 0) {
-        if (pqc_pubkeys != 1 || pqc_sigs != 1) return set_error(serror, SCRIPT_ERR_PQC_OBJECTS);
-        execdata.m_pqc_objects = true;
-    }
+    // The only oversized elements allowed are ML-DSA-65 public keys together with as many signatures.
+    if (pqc_pubkeys != pqc_sigs) return set_error(serror, SCRIPT_ERR_PQC_OBJECTS);
+    execdata.m_pqc_pairs = pqc_pubkeys;
 
     // Run the script interpreter.
     if (!EvalScript(stack, exec_script, flags, checker, sigversion, execdata, serror)) return false;
 
-    // The oversized pair must have been used by exactly one ML-DSA-65 check.
-    if (execdata.m_pqc_objects && execdata.m_pqc_checks != 1) return set_error(serror, SCRIPT_ERR_PQC_COUNT);
+    // Every pair must have been used by one ML-DSA-65 check.
+    if (execdata.m_pqc_checks != execdata.m_pqc_pairs) return set_error(serror, SCRIPT_ERR_PQC_COUNT);
 
     // Scripts inside witness implicitly require cleanstack behaviour
     if (stack.size() != 1) return set_error(serror, SCRIPT_ERR_CLEANSTACK);

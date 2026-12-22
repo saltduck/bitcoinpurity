@@ -28,7 +28,9 @@ from test_framework.messages import (
 )
 from test_framework.script import (
     CScript,
+    OP_0,
     OP_1,
+    OP_1ADD,
     OP_2DROP,
     OP_2DUP,
     OP_CHECKMULTISIG,
@@ -39,10 +41,12 @@ from test_framework.script import (
     OP_ELSE,
     OP_ENDIF,
     OP_EQUALVERIFY,
+    OP_FROMALTSTACK,
     OP_HASH160,
     OP_IF,
-    OP_SHA256,
+    OP_NUMEQUAL,
     OP_SWAP,
+    OP_TOALTSTACK,
     OP_TRUE,
     SIGHASH_ALL,
     SIGHASH_ANYONECANPAY,
@@ -66,24 +70,33 @@ FEE = 20_000
 ERR_PUSH_SIZE = "mandatory-script-verify-flag-failed (Push value size limit exceeded)"
 ERR_SIG = "mandatory-script-verify-flag-failed (Invalid ML-DSA signature)"
 ERR_COUNT = "mandatory-script-verify-flag-failed (Invalid number of ML-DSA signature checks)"
-ERR_OBJECTS = "mandatory-script-verify-flag-failed (Oversized witness elements must be one ML-DSA public key and one signature)"
+ERR_OBJECTS = "mandatory-script-verify-flag-failed (Oversized witness elements must be ML-DSA public keys and as many signatures)"
+ERR_PUBKEY = "mandatory-script-verify-flag-failed (ML-DSA public key does not match its hash)"
+ERR_COMMITMENT = "mandatory-script-verify-flag-failed (ML-DSA public key hash is not a literal of the script)"
+ERR_DUPLICATE = "mandatory-script-verify-flag-failed (ML-DSA public key or signature used twice)"
+ERR_MINIMALIF = "mandatory-script-verify-flag-failed (OP_IF/NOTIF argument must be minimal)"
+ERR_FALSE = "mandatory-script-verify-flag-failed (Script evaluated without error but finished with a false/empty top stack element)"
 ERR_DER = "mandatory-script-verify-flag-failed (Non-canonical DER signature)"
 
 PQKey = namedtuple("PQKey", "pk sk")
 Coin = namedtuple("Coin", "outpoint value script")
 
 
-def pq_check(pq_pk):
-    return [OP_DUP, OP_SHA256, sha256(pq_pk), OP_EQUALVERIFY, OP_CHECKSIG]
-
-
-def pure_script(pq_pk):
-    return CScript(pq_check(pq_pk))
+def single_script(pq_pk):
+    return CScript([sha256(pq_pk), OP_CHECKSIG])
 
 
 def dual_script(ec_pubkey, pq_pk):
     return CScript([OP_IF, OP_DUP, OP_HASH160, hash160(ec_pubkey), OP_EQUALVERIFY, OP_CHECKSIG,
-                    OP_ELSE, *pq_check(pq_pk), OP_ENDIF])
+                    OP_ELSE, sha256(pq_pk), OP_CHECKSIG, OP_ENDIF])
+
+
+def multisig_script(pq_pks, m):
+    """M of the given keys, counting the signers on the altstack."""
+    ops = [OP_0, OP_TOALTSTACK]
+    for pk in pq_pks:
+        ops += [OP_IF, sha256(pk), OP_CHECKSIGVERIFY, OP_FROMALTSTACK, OP_1ADD, OP_TOALTSTACK, OP_ENDIF]
+    return CScript(ops + [OP_FROMALTSTACK, m, OP_NUMEQUAL])
 
 
 class PQCTest(BitcoinTestFramework):
@@ -163,6 +176,14 @@ class PQCTest(BitcoinTestFramework):
         sighash = SegwitV0SignatureHash(script_code or coin.script, tx, index, SIGHASH_ALL, coin.value)
         return self.ec.sign_ecdsa(sighash) + bytes([SIGHASH_ALL])
 
+    def sign_multisig(self, tx, index, coin, keys, signers, selector=b"\x01"):
+        """Witness for multisig_script: from the last key to the first, a signer gives
+        signature, key and selector, the others an empty element."""
+        stack = []
+        for i in reversed(range(len(keys))):
+            stack += [self.pq_sig(tx, index, coin, keys[i]), keys[i].pk, selector] if i in signers else [b""]
+        tx.wit.vtxinwit[index].scriptWitness.stack = stack + [coin.script]
+
     def sign_pq(self, tx, index, coin, key=None, *, extra=(), hashtype=SIGHASH_ALL):
         """Witness for a script ending in an ML-DSA-65 check: signature, key, extra elements, script."""
         key = key or self.pq
@@ -192,37 +213,45 @@ class PQCTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        self.pq = PQKey(*mldsa.keygen(bytes([1]) * 32))
+        self.keys = [PQKey(*mldsa.keygen(bytes([i + 1]) * 32)) for i in range(20)]
+        self.pq = self.keys[0]
         self.ec = ECKey()
         self.ec.generate()
         self.ec_pubkey = self.ec.get_pubkey().get_bytes()
         self.next_coinbase = 1
         self.output_count = 0
-        pure = pure_script(self.pq.pk)
+        pq_hash = sha256(self.pq.pk)
+        single = single_script(self.pq.pk)
         dual = dual_script(self.ec_pubkey, self.pq.pk)
-        assert_equal((len(pure), len(dual)), (37, 65))
-        drop_pure = CScript([OP_DROP, *pq_check(self.pq.pk)])
+        assert_equal((len(single), len(dual)), (34, 62))
+        drop_single = CScript([OP_DROP, pq_hash, OP_CHECKSIG])
         unused = CScript([OP_2DROP, OP_1])
-        twice = CScript([OP_2DUP, OP_CHECKSIGVERIFY, OP_CHECKSIG])
-        junk_twice = CScript([OP_2DROP, OP_2DUP, OP_CHECKSIGVERIFY, OP_CHECKSIG])
-        multisig = CScript([OP_1, OP_SWAP, OP_1, OP_CHECKMULTISIG])
+        twice = CScript([OP_2DUP, pq_hash, OP_CHECKSIGVERIFY, pq_hash, OP_CHECKSIG])
+        drop_pair = CScript([OP_2DROP, pq_hash, OP_CHECKSIG])
+        from_witness = CScript([OP_CHECKSIG])
+        checkmultisig = CScript([OP_1, OP_SWAP, OP_1, OP_CHECKMULTISIG])
+        two_of_three = multisig_script([key.pk for key in self.keys[:3]], 2)
+        assert_equal(len(two_of_three), 122)
+        twenty = multisig_script([key.pk for key in self.keys], 20)
+        same_twice = multisig_script([self.keys[0].pk, self.keys[0].pk, self.keys[1].pk], 2)
         # Drops 25 witness elements before the check.
-        bulky = CScript([OP_2DROP] * 12 + [OP_DROP] + pq_check(self.pq.pk))
+        bulky = CScript([OP_2DROP] * 12 + [OP_DROP, pq_hash, OP_CHECKSIG])
 
         self.mine_to(PURITY_HEIGHT - 2)
         self.log.info("Create outputs below the Purity activation height, exempt from the reduced-data rules")
-        old = self.fund(pure=pure, pure2=pure, drop=drop_pure)
+        old = self.fund(single=single, single2=single, drop=drop_single)
         assert_equal(node.getblockcount(), PURITY_HEIGHT - 1)
         self.mine_to(PURITY_HEIGHT)
         self.log.info("Create outputs above it")
-        a = self.fund(boundary=pure, ec=(key_to_p2wpkh_script(self.ec_pubkey), None),
-                      pure=pure, dual_pq=dual, dual_ec=dual, mix_pure=pure, mix_dual=dual, single=pure,
-                      minimal=CScript([OP_CHECKSIG]))
-        b = self.fund(bad=pure, unused=unused, twice=twice, junk=junk_twice,
-                      wrapped=(script_to_p2sh_script(script_to_p2wsh_script(pure)), pure),
-                      multisig=multisig, drop=drop_pure)
-        c = self.fund(item80=drop_pure, item81=drop_pure, bulky=bulky, limit_dual=dual, limit_pure=pure,
-                      restart=pure, reorg=pure)
+        a = self.fund(boundary=single, ec=(key_to_p2wpkh_script(self.ec_pubkey), None),
+                      single=single, dual_pq=dual, dual_ec=dual, mix_single=single, mix_dual=dual, hashtype=single,
+                      multisig=two_of_three, twenty=twenty)
+        b = self.fund(bad=single, other_key=single, unused=unused, twice=twice, drop_pair=drop_pair, objects=drop_single,
+                      from_witness=from_witness, wrapped=(script_to_p2sh_script(script_to_p2wsh_script(single)), single),
+                      checkmultisig=checkmultisig, drop=drop_single, few=two_of_three, selector=two_of_three,
+                      duplicate=same_twice)
+        c = self.fund(item80=drop_single, item81=drop_single, bulky=bulky, limit_dual=dual, limit_single=single,
+                      multisig=two_of_three, restart=single, reorg=single)
 
         self.test_before_activation(a)
         self.test_activation_boundary(a)
@@ -263,7 +292,7 @@ class PQCTest(BitcoinTestFramework):
 
     def test_valid_spends(self, a, old):
         self.log.info("Valid ML-DSA-65 spends")
-        self.accept_block([self.spend_pq(a["pure"])])
+        self.accept_block([self.spend_pq(a["single"])])
 
         tx = self.spend([a["dual_pq"]])
         self.sign_pq(tx, 0, a["dual_pq"], extra=[b""])
@@ -273,21 +302,25 @@ class PQCTest(BitcoinTestFramework):
         self.sign_ec_branch(tx, 0, a["dual_ec"])
         self.accept_block([tx])
 
-        tx = self.spend([a["minimal"]])
-        self.sign_pq(tx, 0, a["minimal"])
+        self.log.info("Multisignature: 2-of-3 and 20-of-20")
+        tx = self.spend([a["multisig"]])
+        self.sign_multisig(tx, 0, a["multisig"], self.keys[:3], {0, 2})
+        self.accept_block([tx])
+        tx = self.spend([a["twenty"]])
+        self.sign_multisig(tx, 0, a["twenty"], self.keys, set(range(20)))
         self.accept_block([tx])
 
         self.log.info("Every hash type is available")
-        tx = self.spend([a["single"]])
-        self.sign_pq(tx, 0, a["single"], hashtype=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)
+        tx = self.spend([a["hashtype"]])
+        self.sign_pq(tx, 0, a["hashtype"], hashtype=SIGHASH_SINGLE | SIGHASH_ANYONECANPAY)
         self.accept_block([tx])
 
         self.log.info("An output exempt from the reduced-data rules can use ML-DSA-65 and keeps its 520-byte limit")
-        self.accept_block([self.spend_pq(old["pure"])])
+        self.accept_block([self.spend_pq(old["single"])])
         self.accept_block([self.spend_pq(old["drop"], extra=[bytes(400)])])
 
         self.log.info("Exempt, ML-DSA-65 and ECDSA inputs in one transaction")
-        coins = [old["pure2"], a["mix_pure"], a["mix_dual"]]
+        coins = [old["single2"], a["mix_single"], a["mix_dual"]]
         tx = self.spend(coins)
         self.sign_pq(tx, 0, coins[0])
         self.sign_pq(tx, 1, coins[1])
@@ -305,7 +338,15 @@ class PQCTest(BitcoinTestFramework):
         self.sign_pq(tx, 0, b["bad"], hashtype=0x04)
         self.reject_block([tx], ERR_SIG)
 
-        self.log.info("The oversized pair must be checked exactly once")
+        self.log.info("The key has to match the hash, and the hash has to be a literal of the script")
+        tx = self.spend([b["other_key"]])
+        self.sign_pq(tx, 0, b["other_key"], self.keys[1])
+        self.reject_block([tx], ERR_PUBKEY)
+        tx = self.spend([b["from_witness"]])
+        self.sign_pq(tx, 0, b["from_witness"], extra=[sha256(self.pq.pk)])
+        self.reject_block([tx], ERR_COMMITMENT)
+
+        self.log.info("Every pair must be checked exactly once")
         tx = self.spend([b["unused"]])
         self.sign_pq(tx, 0, b["unused"])
         self.reject_block([tx], ERR_COUNT)
@@ -314,9 +355,23 @@ class PQCTest(BitcoinTestFramework):
         self.reject_block([tx], ERR_COUNT)
 
         self.log.info("Junk of the exempt lengths is rejected")
-        tx = self.spend([b["junk"]])
-        self.sign_pq(tx, 0, b["junk"], extra=[bytes(mldsa.PUBKEY_SIZE), bytes(mldsa.SIGNATURE_SIZE + 1)])
+        tx = self.spend([b["drop_pair"]])
+        self.sign_pq(tx, 0, b["drop_pair"], extra=[bytes(mldsa.SIGNATURE_SIZE + 1), bytes(mldsa.PUBKEY_SIZE)])
+        self.reject_block([tx], ERR_COUNT)
+        tx = self.spend([b["objects"]])
+        self.sign_pq(tx, 0, b["objects"], extra=[bytes(mldsa.PUBKEY_SIZE)])
         self.reject_block([tx], ERR_OBJECTS)
+
+        self.log.info("Multisignature: too few signers, a non-minimal selector, one key counted twice")
+        tx = self.spend([b["few"]])
+        self.sign_multisig(tx, 0, b["few"], self.keys[:3], {1})
+        self.reject_block([tx], ERR_FALSE)
+        tx = self.spend([b["selector"]])
+        self.sign_multisig(tx, 0, b["selector"], self.keys[:3], {0, 2}, selector=b"\x02")
+        self.reject_block([tx], ERR_MINIMALIF)
+        tx = self.spend([b["duplicate"]])
+        self.sign_multisig(tx, 0, b["duplicate"], [self.keys[0], self.keys[0], self.keys[1]], {0, 1})
+        self.reject_block([tx], ERR_DUPLICATE)
 
         self.log.info("Above the Purity height a 400-byte element is too large")
         self.reject_block([self.spend_pq(b["drop"], extra=[bytes(400)])], ERR_PUSH_SIZE)
@@ -326,21 +381,21 @@ class PQCTest(BitcoinTestFramework):
         tx.vin[0].scriptSig = CScript([script_to_p2wsh_script(b["wrapped"].script)])
         tx.rehash()
         self.reject_block([tx], ERR_PUSH_SIZE)
-        tx = self.spend([b["multisig"]])
-        coin = b["multisig"]
+        tx = self.spend([b["checkmultisig"]])
+        coin = b["checkmultisig"]
         tx.wit.vtxinwit[0].scriptWitness.stack = [b"", self.pq_sig(tx, 0, coin, self.pq), self.pq.pk, coin.script]
         self.reject_block([tx], ERR_DER)
 
     def test_migration(self):
         node = self.nodes[0]
         self.log.info("Second migration step: spend the ML-DSA branch of the dual-path output to an ML-DSA-only output")
-        key2 = PQKey(*mldsa.keygen(bytes([2]) * 32))
-        pure2 = pure_script(key2.pk)
-        step2 = self.spend([self.migrating], script_to_p2wsh_script(pure2))
+        key2 = self.keys[1]
+        single2 = single_script(key2.pk)
+        step2 = self.spend([self.migrating], script_to_p2wsh_script(single2))
         self.sign_pq(step2, 0, self.migrating, extra=[b""])
         step2.rehash()
         txid2 = node.sendrawtransaction(step2.serialize().hex())
-        final = Coin(COutPoint(int(step2.hash, 16), 0), step2.vout[0].nValue, pure2)
+        final = Coin(COutPoint(int(step2.hash, 16), 0), step2.vout[0].nValue, single2)
         step3 = self.spend([final])
         self.sign_pq(step3, 0, final, key2)
         txid3 = node.sendrawtransaction(step3.serialize().hex())
@@ -348,6 +403,11 @@ class PQCTest(BitcoinTestFramework):
         assert txid2 in block["tx"] and txid3 in block["tx"]
 
     def test_policy(self, c):
+        self.log.info("A multisignature spend is standard: every pair is deducted")
+        tx = self.spend([c["multisig"]])
+        self.sign_multisig(tx, 0, c["multisig"], self.keys[:3], {1, 2})
+        self.assert_mempool_accepts(tx)
+
         self.log.info("Elements next to the pair keep the ordinary relay limits")
         self.assert_mempool_accepts(self.spend_pq(c["item80"], extra=[bytes(80)]))
         self.assert_mempool_rejects(self.spend_pq(c["item81"], extra=[bytes(81)]), "bad-witness-stackitem-size")
@@ -356,15 +416,15 @@ class PQCTest(BitcoinTestFramework):
         self.log.info("These are relay limits only")
         self.accept_block([bulky])
 
-        self.log.info("-maxscriptsize limits what is left after deducting the pair: 68 bytes dual-path, 39 bytes ML-DSA only")
+        self.log.info("-maxscriptsize limits what is left after deducting the pair: 65 bytes dual-path, 36 bytes single")
         dual_tx = self.spend([c["limit_dual"]])
         self.sign_pq(dual_tx, 0, c["limit_dual"], extra=[b""])
-        pure_tx = self.spend_pq(c["limit_pure"])
+        single_tx = self.spend_pq(c["limit_single"])
         self.assert_mempool_accepts(dual_tx)
-        self.restart_node(0, extra_args=self.extra_args[0] + ["-maxscriptsize=67"])
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-maxscriptsize=64"])
         self.assert_mempool_rejects(dual_tx, "bad-witness-witness-size")
-        self.assert_mempool_accepts(pure_tx)
-        self.restart_node(0, extra_args=self.extra_args[0] + ["-maxscriptsize=68"])
+        self.assert_mempool_accepts(single_tx)
+        self.restart_node(0, extra_args=self.extra_args[0] + ["-maxscriptsize=65"])
         self.assert_mempool_accepts(dual_tx)
         self.restart_node(0)
 

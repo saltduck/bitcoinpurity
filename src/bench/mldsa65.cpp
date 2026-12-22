@@ -31,12 +31,12 @@ struct KeyPair {
     }
 };
 
-//! `prefix` followed by OP_DUP OP_SHA256 <hash> OP_EQUALVERIFY OP_CHECKSIG.
+//! `prefix` followed by <SHA256(public key)> OP_CHECKSIG.
 CScript WitnessScript(const KeyPair& key, CScript prefix = {})
 {
     std::vector<unsigned char> hash(CSHA256::OUTPUT_SIZE);
     CSHA256().Write(key.pubkey.data(), key.pubkey.size()).Finalize(hash.data());
-    return prefix << OP_DUP << OP_SHA256 << hash << OP_EQUALVERIFY << OP_CHECKSIG;
+    return prefix << hash << OP_CHECKSIG;
 }
 
 //! Benchmark the validation of an input spending a native P2WSH output with one ML-DSA-65 check.

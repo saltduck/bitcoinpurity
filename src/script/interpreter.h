@@ -243,10 +243,13 @@ struct ScriptExecutionData
 
     //! Whether ML-DSA-65 checks are available: a native P2WSH input with SCRIPT_VERIFY_PQC.
     bool m_pqc_scope{false};
-    //! Whether the witness stack holds the oversized ML-DSA-65 public key and signature.
-    bool m_pqc_objects{false};
+    //! Number of oversized ML-DSA-65 public key and signature pairs in the witness stack.
+    unsigned int m_pqc_pairs{0};
     //! Number of ML-DSA-65 signature checks executed.
     unsigned int m_pqc_checks{0};
+    //! Public key hashes and signature elements of the ML-DSA-65 checks executed so far.
+    std::vector<std::vector<unsigned char>> m_pqc_hashes;
+    std::vector<std::vector<unsigned char>> m_pqc_sigs;
 };
 
 /** Signature hash sizes */

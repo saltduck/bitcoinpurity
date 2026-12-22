@@ -353,16 +353,17 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
 //! Serialized size of an ML-DSA-65 public key and signature element in a witness stack.
 static constexpr size_t PQC_WITNESS_PAIR_SIZE{3 + MLDSA65_PUBKEY_SIZE + 3 + MLDSA65_SIGNATURE_SIZE + 1};
 
-/** Whether a P2WSH witness stack holds, before its witnessScript, exactly one
- *  element of the ML-DSA-65 public key size and one of the signature element size. */
-static bool HasPQCWitnessPair(const std::vector<std::vector<unsigned char>>& stack)
+/** The number of ML-DSA-65 pairs in a P2WSH witness stack: elements of the
+ *  public key size and as many of the signature element size, before the
+ *  witnessScript. Zero if the two numbers differ. */
+static size_t CountPQCWitnessPairs(const std::vector<std::vector<unsigned char>>& stack)
 {
-    unsigned int pubkeys{0}, sigs{0};
+    size_t pubkeys{0}, sigs{0};
     for (size_t j{0}; j + 1 < stack.size(); ++j) {
         pubkeys += stack[j].size() == MLDSA65_PUBKEY_SIZE;
         sigs += stack[j].size() == MLDSA65_SIGNATURE_SIZE + 1;
     }
-    return pubkeys == 1 && sigs == 1;
+    return pubkeys == sigs ? pubkeys : 0;
 }
 
 bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, const std::string& reason_prefix, std::string& out_reason, const ignore_rejects_type& ignore_rejects, bool pqc_active)
@@ -417,10 +418,10 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
             return false;
         }
 
-        const bool pqc_pair{pqc_active && !p2sh && witnessversion == 0 && witnessprogram.size() == WITNESS_V0_SCRIPTHASH_SIZE &&
-                            HasPQCWitnessPair(tx.vin[i].scriptWitness.stack)};
+        const size_t pqc_pairs{pqc_active && !p2sh && witnessversion == 0 && witnessprogram.size() == WITNESS_V0_SCRIPTHASH_SIZE ?
+                               CountPQCWitnessPairs(tx.vin[i].scriptWitness.stack) : 0};
 
-        if (GetSerializeSize(tx.vin[i].scriptWitness.stack) - (pqc_pair ? PQC_WITNESS_PAIR_SIZE : 0) > g_script_size_policy_limit) {
+        if (GetSerializeSize(tx.vin[i].scriptWitness.stack) - pqc_pairs * PQC_WITNESS_PAIR_SIZE > g_script_size_policy_limit) {
             MaybeReject("witness-size");
         }
 
@@ -433,7 +434,7 @@ bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
                 MaybeReject("stackitem-count");
             for (unsigned int j = 0; j < sizeWitnessStack; j++) {
                 const size_t item_size{tx.vin[i].scriptWitness.stack[j].size()};
-                if (pqc_pair && (item_size == MLDSA65_PUBKEY_SIZE || item_size == MLDSA65_SIGNATURE_SIZE + 1)) continue;
+                if (pqc_pairs > 0 && (item_size == MLDSA65_PUBKEY_SIZE || item_size == MLDSA65_SIGNATURE_SIZE + 1)) continue;
                 if (item_size > MAX_STANDARD_P2WSH_STACK_ITEM_SIZE)
                     MaybeReject("stackitem-size");
             }

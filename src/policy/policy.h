@@ -218,8 +218,8 @@ bool AreInputsStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs,
 * Also enforce a maximum stack item size limit and no annexes for tapscript spends.
 *
 * If pqc_active, an input spending a native P2WSH output may additionally carry
-* exactly one ML-DSA-65 public key and one signature element. They count
-* neither toward -maxscriptsize nor toward the stack item size limit.
+* ML-DSA-65 public keys and as many signature elements. They count neither
+* toward -maxscriptsize nor toward the stack item size limit.
 */
 bool IsWitnessStandard(const CTransaction& tx, const CCoinsViewCache& mapInputs, const std::string& reason_prefix, std::string& out_reason, const ignore_rejects_type& ignore_rejects=empty_ignore_rejects, bool pqc_active=false);
 /**

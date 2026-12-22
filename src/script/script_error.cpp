@@ -116,11 +116,17 @@ std::string ScriptErrorString(const ScriptError serror)
         case SCRIPT_ERR_SIG_FINDANDDELETE:
             return "Signature is found in scriptCode";
         case SCRIPT_ERR_PQC_OBJECTS:
-            return "Oversized witness elements must be one ML-DSA public key and one signature";
+            return "Oversized witness elements must be ML-DSA public keys and as many signatures";
         case SCRIPT_ERR_PQC_SIG:
             return "Invalid ML-DSA signature";
         case SCRIPT_ERR_PQC_COUNT:
             return "Invalid number of ML-DSA signature checks";
+        case SCRIPT_ERR_PQC_PUBKEY:
+            return "ML-DSA public key does not match its hash";
+        case SCRIPT_ERR_PQC_COMMITMENT:
+            return "ML-DSA public key hash is not a literal of the script";
+        case SCRIPT_ERR_PQC_DUPLICATE:
+            return "ML-DSA public key or signature used twice";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;
