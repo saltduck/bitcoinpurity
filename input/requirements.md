@@ -1,5 +1,36 @@
 # Embedded DATUM Solo Mining
 
+## Post-quantum signatures: consensus and policy prototype (2026-12-22)
+
+Implement the reviewed post-quantum signature design as a regtest prototype.
+The normative rules are in [doc/purity-pqc-consensus.md](../doc/purity-pqc-consensus.md).
+
+- Fixed-height hard fork with no activation height on mainnet, testnet or
+  signet; regtest uses `-testactivationheight=pqc@<height>`.
+- No new opcode, witness version, output type, address format or transaction
+  version. Keep the signature hash algorithm and add no replay protection.
+- Only inputs spending native P2WSH outputs. `OP_CHECKSIG` and
+  `OP_CHECKSIGVERIFY` verify ML-DSA-65 (FIPS 204, pure interface, empty
+  context) for a 1952-byte public key and a 3310-byte signature element whose
+  last byte is one of the six existing hash types; the message is the BIP143
+  digest. A failed check fails the script.
+- The witness stack may hold oversized elements only as exactly one such key
+  and one such signature, and at most one ML-DSA-65 check runs per input; with
+  the oversized pair present exactly one must run. `OP_CHECKMULTISIG`, sigop
+  counting, block weight and the witness discount are unchanged. Keep general
+  script functionality; multisignature is by off-chain threshold signing.
+- Mempool rules follow the height of the next block. After a reorganization
+  below the activation height, remove transactions carrying the oversized
+  pair. Standardness deducts the serialized pair (5268 bytes) from the
+  `-maxscriptsize` witness limit and exempts the pair from the 80-byte witness
+  element limit; other limits are unchanged. No separate relay switch.
+- Verify with an unmodified, pinned mldsa-native (v2.1.0) subtree using the
+  portable C backend. Add a pure-Python ML-DSA-65 to the functional test
+  framework as an independent implementation.
+- Use TDD and reviewable commits under TASK-20261222-0557-01 through -08.
+  Wallet support, signet or mainnet activation, threshold signing, an ECDSA
+  sunset and optimized backends are out of scope.
+
 ## Native tests for cross-compiled CI binaries
 
 Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows

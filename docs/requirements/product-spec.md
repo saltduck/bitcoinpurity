@@ -1,5 +1,34 @@
 # Bitcoin Purity Product Specification
 
+## Post-quantum signatures (regtest prototype)
+
+Consensus rules are specified in
+[doc/purity-pqc-consensus.md](../../doc/purity-pqc-consensus.md); see also the
+[architecture](../architecture/pqc-signatures.md) and the
+[policy and test contract](../api/pqc-signatures.md).
+
+From `nPQCActivationHeight`, an input spending a native P2WSH output may
+authorize with ML-DSA-65: `OP_CHECKSIG` and `OP_CHECKSIGVERIFY` verify a
+1952-byte public key against a 3310-byte signature element (3309-byte
+signature plus one of the six existing hash type bytes) over the BIP143
+digest, with the pure FIPS 204 interface and an empty context. A failed check
+fails the script. The witness stack may exceed the normal element limit only
+with exactly one such key and one such signature, and each input executes at
+most one such check, exactly one when the pair is present. All other scripts,
+`OP_CHECKMULTISIG`, sigop counting, block weight, addresses, transaction
+serialization and the signature hash are unchanged. There is no replay
+protection.
+
+The height is unset on mainnet, testnet and signet, so nothing changes there.
+Regtest activates with `-testactivationheight=pqc@<height>`. The mempool
+applies the rules of the next block and drops transactions carrying the
+oversized pair after a reorganization below the activation height. Relay
+policy deducts the serialized pair from the witness size limit and exempts it
+from the witness element limit.
+
+Wallet support, public-network activation, threshold signing and an ECDSA
+sunset are not part of this change.
+
 ## Native tests for cross-compiled CI binaries
 
 The CI workflow runs Linux-built macOS arm64 and Windows x86_64 binaries on

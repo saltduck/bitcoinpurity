@@ -20,8 +20,16 @@ These items are product direction only. They have no activation height and
 must not be treated as incomplete bugs in the current node.
 
 1. SEAL-2 block header.
-2. Remove Taproot, and possibly Segwit.
-3. Post-quantum signatures and 32 MB block size.
+2. Remove Taproot. Segwit is kept.
+3. 32 MB block size.
 
 Work on those requires a new consensus document and an explicit decision to
 implement.
+
+## Post-quantum signatures (regtest prototype)
+
+Specified in [purity-pqc-consensus.md](purity-pqc-consensus.md) and implemented
+as a prototype that only regtest can activate. Mainnet, testnet and signet
+have no activation height. Still open before any public activation: the final
+ML-DSA parameter set, wallet support, an activation height, and whether and
+when to retire ECDSA and Schnorr spending.
