@@ -29,6 +29,9 @@ FUZZ_TARGET(script_flags)
 
         unsigned int fuzzed_flags;
         ds >> fuzzed_flags;
+        // SCRIPT_VERIFY_PQC relaxes validation, so the property checked below
+        // does not apply to it. Keep it as given.
+        fuzzed_flags &= ~SCRIPT_VERIFY_PQC;
 
         std::vector<CTxOut> spent_outputs;
         for (unsigned i = 0; i < tx.vin.size(); ++i) {

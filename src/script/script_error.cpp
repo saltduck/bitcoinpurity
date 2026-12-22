@@ -115,6 +115,12 @@ std::string ScriptErrorString(const ScriptError serror)
             return "Using OP_CODESEPARATOR in non-witness script";
         case SCRIPT_ERR_SIG_FINDANDDELETE:
             return "Signature is found in scriptCode";
+        case SCRIPT_ERR_PQC_OBJECTS:
+            return "Oversized witness elements must be one ML-DSA public key and one signature";
+        case SCRIPT_ERR_PQC_SIG:
+            return "Invalid ML-DSA signature";
+        case SCRIPT_ERR_PQC_COUNT:
+            return "Invalid number of ML-DSA signature checks";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

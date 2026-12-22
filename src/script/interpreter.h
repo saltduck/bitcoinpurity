@@ -150,6 +150,11 @@ enum : uint32_t {
     // OP_IF is also forbidden inside Tapscript
     SCRIPT_VERIFY_REDUCED_DATA = (1U << 21),
 
+    // Allow ML-DSA-65 signature checks in native P2WSH scripts
+    // (doc/purity-pqc-consensus.md). Unlike the flags above, this one relaxes
+    // validation, so it has to match the consensus rules of the block.
+    SCRIPT_VERIFY_PQC = (1U << 22),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -235,6 +240,13 @@ struct ScriptExecutionData
 
     //! The hash of the corresponding output
     std::optional<uint256> m_output_hash;
+
+    //! Whether ML-DSA-65 checks are available: a native P2WSH input with SCRIPT_VERIFY_PQC.
+    bool m_pqc_scope{false};
+    //! Whether the witness stack holds the oversized ML-DSA-65 public key and signature.
+    bool m_pqc_objects{false};
+    //! Number of ML-DSA-65 signature checks executed.
+    unsigned int m_pqc_checks{0};
 };
 
 /** Signature hash sizes */
@@ -290,6 +302,12 @@ public:
         return false;
     }
 
+    //! Check an ML-DSA-65 signature element (signature followed by the hash type byte).
+    virtual bool CheckPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const
+    {
+        return false;
+    }
+
     virtual bool CheckLockTime(const CScriptNum& nLockTime) const
     {
          return false;
@@ -329,12 +347,14 @@ private:
 protected:
     virtual bool VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const;
     virtual bool VerifySchnorrSignature(Span<const unsigned char> sig, const XOnlyPubKey& pubkey, const uint256& sighash) const;
+    virtual bool VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const;
 
 public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, const PrecomputedTransactionData& txdataIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(&txdataIn) {}
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
     bool CheckSchnorrSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
+    bool CheckPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
 
@@ -360,6 +380,11 @@ public:
     bool CheckSchnorrSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override
     {
         return m_checker.CheckSchnorrSignature(sig, pubkey, sigversion, execdata, serror);
+    }
+
+    bool CheckPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override
+    {
+        return m_checker.CheckPQCSignature(sig, pubkey, scriptCode);
     }
 
     bool CheckLockTime(const CScriptNum& nLockTime) const override
