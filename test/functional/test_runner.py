@@ -104,6 +104,7 @@ BASE_SCRIPTS = [
     'feature_bip9_max_activation_height.py',
     'feature_rdts.py',
     'feature_purity_rdts_grandfather.py',
+    'feature_pqc.py',
     'feature_rdts_ignore_rejects.py',
     'feature_park_deep_reorg.py',
     'feature_park_catchup.py',

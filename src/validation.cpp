@@ -19,6 +19,7 @@
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
+#include <crypto/mldsa65.h>
 #include <cuckoocache.h>
 #include <deploymentinfo.h>
 #include <flatfile.h>
@@ -340,6 +341,24 @@ static bool IsCurrentForFeeEstimation(Chainstate& active_chainstate) EXCLUSIVE_L
     return true;
 }
 
+/** Whether ML-DSA-65 checks are available in the block built on the given tip. */
+static bool PQCActiveForNextBlock(const CBlockIndex* tip, const Consensus::Params& params)
+{
+    return (tip ? tip->nHeight : -1) + 1 >= params.nPQCActivationHeight;
+}
+
+/** Whether a witness carries an element with the size of an ML-DSA-65 public
+ *  key or signature. Without ML-DSA-65 checks such an element is always too large. */
+static bool HasPQCWitnessElement(const CTransaction& tx)
+{
+    for (const CTxIn& txin : tx.vin) {
+        for (const auto& elem : txin.scriptWitness.stack) {
+            if (elem.size() == MLDSA65_PUBKEY_SIZE || elem.size() == MLDSA65_SIGNATURE_SIZE + 1) return true;
+        }
+    }
+    return false;
+}
+
 void Chainstate::MaybeUpdateMempoolForReorg(
     DisconnectedBlockTransactions& disconnectpool,
     bool fAddToMempool)
@@ -387,6 +406,10 @@ void Chainstate::MaybeUpdateMempoolForReorg(
     // If true, the tx would be invalid in the next block; remove this entry and all of its descendants.
     // Note that TRUC rules are not applied here, so reorgs may cause violations of TRUC inheritance or
     // topology restrictions.
+    const Consensus::Params& consensus{m_chainman.GetConsensus()};
+    const bool remove_pqc{consensus.nPQCActivationHeight != std::numeric_limits<int>::max() &&
+                          !PQCActiveForNextBlock(m_chain.Tip(), consensus)};
+
     const auto filter_final_and_mature = [&](CTxMemPool::txiter it)
         EXCLUSIVE_LOCKS_REQUIRED(m_mempool->cs, ::cs_main) {
         AssertLockHeld(m_mempool->cs);
@@ -395,6 +418,9 @@ void Chainstate::MaybeUpdateMempoolForReorg(
 
         // The transaction must be final.
         if (!CheckFinalTxAtTip(*Assert(m_chain.Tip()), tx)) return true;
+
+        // An ML-DSA-65 spend cannot be mined below the activation height.
+        if (remove_pqc && HasPQCWitnessElement(tx)) return true;
 
         const LockPoints& lp = it->GetLockPoints();
         // CheckSequenceLocksAtTip checks if the transaction will be final in the next block to be
@@ -1049,7 +1075,8 @@ bool MemPoolAccept::PreChecks(ATMPArgs& args, Workspace& ws)
     }
 
     // Check for non-standard witnesses.
-    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view, "bad-witness-", reason, ignore_rejects)) {
+    const bool pqc_active{PQCActiveForNextBlock(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus())};
+    if (tx.HasWitness() && m_pool.m_opts.require_standard && !IsWitnessStandard(tx, m_view, "bad-witness-", reason, ignore_rejects, pqc_active)) {
         return state.Invalid(TxValidationResult::TX_WITNESS_MUTATED, reason);
     }
 
@@ -1519,7 +1546,11 @@ bool MemPoolAccept::PolicyScriptChecks(const ATMPArgs& args, Workspace& ws)
     const CTransaction& tx = *ws.m_ptx;
     TxValidationState& state = ws.m_state;
 
-    const unsigned int scriptVerifyFlags = PolicyScriptVerifyFlags(args.m_ignore_rejects);
+    unsigned int scriptVerifyFlags = PolicyScriptVerifyFlags(args.m_ignore_rejects);
+    // The mempool applies the rules of the next block.
+    if (PQCActiveForNextBlock(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus())) {
+        scriptVerifyFlags |= SCRIPT_VERIFY_PQC;
+    }
 
     // Check input scripts and signatures.
     // This is done last to help prevent CPU exhaustion denial-of-service attacks.
@@ -1559,6 +1590,9 @@ bool MemPoolAccept::ConsensusScriptChecks(const ATMPArgs& args, Workspace& ws)
     // invalid blocks (using TestBlockValidity), however allowing such
     // transactions into the mempool can be exploited as a DoS attack.
     unsigned int currentBlockScriptVerifyFlags{GetBlockScriptFlags(*m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman)};
+    if (PQCActiveForNextBlock(m_active_chainstate.m_chain.Tip(), m_active_chainstate.m_chainman.GetConsensus())) {
+        currentBlockScriptVerifyFlags |= SCRIPT_VERIFY_PQC;
+    }
     if (!CheckInputsFromMempoolAndCache(tx, state, m_view, m_pool, currentBlockScriptVerifyFlags,
                                         ws.m_precomputed_txdata, m_active_chainstate.CoinsTip(), GetValidationCache())) {
         LogError("BUG! PLEASE REPORT THIS! CheckInputScripts failed against latest-block but not STANDARD flags %s, %s", hash.ToString(), state.ToString());
@@ -2710,6 +2744,11 @@ static unsigned int GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
 
     if (DeploymentActiveAt(block_index, chainman, Consensus::DEPLOYMENT_REDUCED_DATA)) {
         flags |= REDUCED_DATA_MANDATORY_VERIFY_FLAGS;
+    }
+
+    // ML-DSA-65 checks in native P2WSH scripts (doc/purity-pqc-consensus.md)
+    if (block_index.nHeight >= consensusparams.nPQCActivationHeight) {
+        flags |= SCRIPT_VERIFY_PQC;
     }
 
     return flags;
