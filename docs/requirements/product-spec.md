@@ -497,9 +497,9 @@ No native downstream SV2, backup pool or Signet signer integration is included.
 
 Restore WITH_MULTIPROCESS as a default-OFF option. Reproduce enabled compiler
 failures and fix only this project's integration. Use the unmodified libmultiprocess
-snapshot from Bitcoin Core #37168 and Cap'n Proto 1.5.0 with only the patches
-listed in `depends/packages/capnp.mk`
-(originally 1.2.0, unpatched). Align IPC with Core v32.1 while preserving Purity
+snapshot from Bitcoin Core #37168 and unpatched Cap'n Proto 1.6.1 (Core #37217;
+originally 1.2.0, then 1.5.0 with three backports that 1.6.1 includes). The
+native compiler tools and the target runtime library use the same release. Align IPC with Core v32.1 while preserving Purity
 consensus, single-process binaries and embedded SV2 behavior. Reference Core
 v32.1 where useful. Validate enabled daemon/Qt, actual IPC/mining calls, disabled
 build and SV2 compatibility. Track concrete failures and evidence in TASK-050.
