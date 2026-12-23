@@ -215,7 +215,7 @@ Local to a node and independent of the consensus rules.
 | Reading | `BlockManager::ReadRawBlock` | Looks the position up in the manifest first; every caller that reads a block by index or position is served through it |
 | Validation record | `Chainstate::ConnectBlock` | With script checks and the mode on, collects the fields of inputs that spend a native P2WSH output committing to a recognized script |
 | The pass | `Chainstate::FlushStateToDisk` | Runs after a complete flush on the active chainstate |
-| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs a block with deleted bodies disconnected waits in `m_pq_waiting_candidates`; nothing is marked invalid. `BlockManager::PQPassBlocker` keeps a pass from running while blocks are disconnected |
+| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs an unreadable block disconnected or connected waits in `m_pq_waiting_candidates`; nothing is marked invalid. `BlockManager::PQPassBlocker` keeps a pass from running while blocks are disconnected |
 | Restore and repair | `ChainstateManager::AcceptBlock` | A requested complete block for a block with deleted bodies, or for one marked corrupt, is checked with `CheckBlock` and `ContextualCheckBlock` and goes to `RestorePQBlock` instead of a block file |
 | Verification | `CVerifyDB::VerifyDB` | Stops at a block with deleted bodies |
 | Startup | `src/init.cpp`, `src/node/blockmanager_args.cpp` | Options, the combinations refused, and the announced services. The marker `blocks/pqv1/PRUNED` lets startup refuse `-reindex-chainstate` before any database is open |
@@ -245,9 +245,12 @@ Design choices:
   complete block, and every read from `pqv1` is compared with it, for a
   copied block as for a reassembled one. Without that a repair that writes
   into a file other entries still point into would hand out one block's bytes
-  as another's. A block found unreadable is marked so in the manifest, so
-  that a restart does not forget it, and `BlockManager::IsPQUnreadable` reads
-  the converted blocks a chain switch is about to disconnect.
+  as another's. A block found unreadable is marked so in the manifest: at
+  once when startup finds it, otherwise with the next block index write and
+  before any repair changes a file. A later start reads marked blocks again
+  and clears the mark if they are fine. `BlockManager::CheckPQReadable` reads
+  the converted blocks a chain switch is about to disconnect or connect, and
+  tells a damaged block from a file that could not be opened just then.
 - **The manifest wins at startup.** Whatever step an operation stopped at, the
   committed manifest says which files count; everything else is removed or
   set aside. The test option `-pqstoragecrashpoint=<n>` exits the process at
