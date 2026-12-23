@@ -325,6 +325,7 @@ class PQCStorageTest(BitcoinTestFramework):
         while self.file_of(node.getbestblockhash()) == self.first_file:
             self.mine(1)
         last_of_first_file = node.getblockcount() - 1
+        self.first_file_heights = range(self.blocks["single"].height, last_of_first_file + 1)
         self.blocks["late"] = self.store([self.spend_single(coins[13], key1)], 1)
         self.late_file = self.file_of(self.blocks["late"].hash)
         assert self.late_file > self.first_file
@@ -339,12 +340,17 @@ class PQCStorageTest(BitcoinTestFramework):
         assert_equal(self.file_of(self.blocks["single"].hash), self.first_file)
         self.mine(1)
         assert_equal(node.getblockcount(), last_of_first_file + KEEP)
+        size_before = node.getblockchaininfo()["size_on_disk"]
         node.processpqstorage()
         assert_equal(self.info()["split_blocks"], sum(1 for name in first if self.blocks[name].pairs))
         assert not (node.blocks_path / f"blk{self.first_file:05}.dat").exists()
         self.assert_views("split", names=first)
         assert_equal(node.getpqblockview(self.blocks["late"].hash)["state"], "full")
+        # The file is gone for those who look at block files, and what replaced it is counted in its place:
+        # the same blocks, a few hundred bytes of record overhead for each split one.
         assert_raises_rpc_error(-1, "kept by post-quantum witness storage", node.getblocklocations, self.blocks["single"].hash, 1)
+        assert_raises_rpc_error(-1, "was replaced by post-quantum witness storage", node.getblockfileinfo, self.first_file)
+        assert abs(node.getblockchaininfo()["size_on_disk"] - size_before) < 4096
 
         self.log.info("B01: split what validation recorded, copy the rest")
         for _ in range(12):
@@ -433,52 +439,90 @@ class PQCStorageTest(BitcoinTestFramework):
         full_file = self.pq_dir() / f"ful{self.first_file:05}.dat"
 
         self.stop_node(0)
-        damaged = bytearray(body_file.read_bytes())
-        damaged[len(damaged) // 2] ^= 1
-        body_file.write_bytes(damaged)
+        for path in (body_file, full_file):
+            damaged = bytearray(path.read_bytes())
+            damaged[len(damaged) // 2] ^= 1
+            path.write_bytes(damaged)
         (self.pq_dir() / "blk00999.dat").write_bytes(b"stray")
         (self.pq_dir() / "pqw00998.dat.tmp").write_bytes(b"unfinished")
         self.start_node(0, extra_args=self.base_args + split_start)
+        # One body record and one copied block are damaged. Each block of the file either reads
+        # as the archive node has it or does not read at all; none is served changed.
         failed = []
-        for stored in self.blocks.values():
+        for height in self.first_file_heights:
+            block_hash = self.nodes[1].getblockhash(height)
             try:
-                assert_equal(node.getblock(stored.hash, 0), stored.raw)
+                assert_equal(node.getblock(block_hash, 0), self.nodes[1].getblock(block_hash, 0))
+            except AssertionError:
+                raise
             except Exception:
-                failed.append(stored)
-        # One body record is damaged: that block is unreadable, never served changed.
-        assert_equal(len(failed), 1)
-        assert failed[0].pairs > 0
-        assert_equal(self.info()["corrupt"], [failed[0].hash])
+                failed.append(block_hash)
+        assert_equal(len(failed), 2)
+        assert_equal(sorted(self.info()["corrupt"]), sorted(failed))
+        split_hashes = {stored.hash: stored for stored in self.with_pairs()}
+        failed_split = [split_hashes[block_hash] for block_hash in failed if block_hash in split_hashes]
+        assert_equal(len(failed_split), 1)
+        failed = [failed_split[0]] + [block_hash for block_hash in failed if block_hash not in split_hashes]
         view = node.getpqblockview(failed[0].hash)
         assert_equal((view["state"], view["corrupt"], view["integrity"]), ("split", True, "ok"))
+        view = node.getpqblockview(failed[1])
+        assert_equal((view["state"], view["corrupt"]), ("full", True))
         assert_equal(self.request_block(failed[0].hash), None)
+        assert_equal(self.request_block(failed[1]), None)
         # The stray file is set aside and the unfinished one removed.
         assert (self.pq_dir() / "quarantine" / "blk00999.dat").exists()
         assert not (self.pq_dir() / "blk00999.dat").exists()
         assert not (self.pq_dir() / "pqw00998.dat.tmp").exists()
-        # The original block from elsewhere repairs it; a block that is fine is left alone.
+        # A block that is fine is left alone. The damaged one is fetched from a peer again.
         assert_equal(node.submitblock(self.nodes[1].getblock(self.blocks["late"].hash, 0)), "duplicate")
-        self.repair()
+        self.connect_nodes(0, 1)
+        assert_raises_rpc_error(-1, "Block already downloaded", node.getblockfrompeer, self.blocks["late"].hash, node.getpeerinfo()[0]["id"])
+        node.getblockfrompeer(failed[0].hash, node.getpeerinfo()[0]["id"])
+        node.getblockfrompeer(failed[1], node.getpeerinfo()[0]["id"])
+        self.wait_until(lambda: self.info()["corrupt"] == [])
+        for height in self.first_file_heights:
+            block_hash = self.nodes[1].getblockhash(height)
+            assert_equal(node.getblock(block_hash, 0), self.nodes[1].getblock(block_hash, 0))
+        self.assert_complete()
         assert_equal(node.getpqblockview(failed[0].hash)["state"], "split")
 
-        # A missing file of a split block is a fault, reported at startup, and the node no
-        # longer says it has all of history.
+        # A missing file of a split block is a fault, reported at startup; the node starts also
+        # when asked to verify every block, no longer says it has all of history, and will not
+        # disconnect a block it cannot read.
         self.stop_node(0)
         kept_file.unlink()
-        self.start_node(0, extra_args=self.base_args + split_start)
-        assert_equal(sorted(self.info()["corrupt"]), sorted(stored.hash for stored in first if stored.pairs))
+        self.start_node(0, extra_args=self.base_args + split_start + ["-checkblocks=0"])
+        unreadable = sorted(stored.hash for stored in first if stored.pairs)
+        assert_equal(sorted(self.info()["corrupt"]), unreadable)
         assert "NETWORK" not in node.getnetworkinfo()["localservicesnames"]
         assert_raises_rpc_error(-1, None, node.getblock, self.blocks["single"].hash, 0)
+        tip = node.getbestblockhash()
+        assert_raises_rpc_error(-20, "deleted or damaged post-quantum witness data", node.invalidateblock, self.blocks["single"].hash)
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal(sorted(item["hash"] for item in self.info()["refill"]), unreadable)
         self.repair()
+        assert_equal(self.info()["refill"], [])
         self.assert_views("split")
 
-        # The same for blocks that were copied whole.
+        # A copy file cut short: every block in it is unreadable. Repairing one and restarting
+        # must not make the others read as something else, or be forgotten.
         self.stop_node(0)
-        full_file.unlink()
+        full_file.write_bytes(full_file.read_bytes()[:100])
         self.start_node(0, extra_args=self.base_args + split_start)
-        corrupt = self.info()["corrupt"]
-        assert all(stored.hash in corrupt for stored in first if not stored.pairs)
-        assert_equal(node.getpqblockview(self.blocks["dual_ec"].hash)["corrupt"], True)
+        corrupt = sorted(self.info()["corrupt"])
+        copied = [stored for stored in first if not stored.pairs]
+        assert len(corrupt) > len(copied) >= 3
+        assert all(stored.hash in corrupt for stored in copied)
+        assert_equal(node.getpqblockview(copied[0].hash)["corrupt"], True)
+        node.submitblock(self.nodes[1].getblock(copied[1].hash, 0))
+        assert_equal(node.getblock(copied[1].hash, 0), copied[1].raw)
+        self.restart(0, "split")
+        assert_equal(sorted(self.info()["corrupt"]), sorted(set(corrupt) - {copied[1].hash}))
+        assert "NETWORK" not in node.getnetworkinfo()["localservicesnames"]
+        for stored in (copied[0], copied[2]):
+            assert_raises_rpc_error(-1, None, node.getblock, stored.hash, 0)
+            assert_equal(self.request_block(stored.hash), None)
+        assert_equal(node.getblock(copied[1].hash, 0), copied[1].raw)
         self.repair()
 
         self.restart(0, "split")
@@ -542,6 +586,17 @@ class PQCStorageTest(BitcoinTestFramework):
         split = len(self.with_pairs())
         size_before = node.getblockchaininfo()["size_on_disk"]
         first = [name for name in self.blocks if not name.startswith("early") and name != "late"]
+        # Step 11 lies between the marker of deleted bodies and the manifest that says so. A stop
+        # there leaves the marker and nothing deleted; the next start removes the marker again.
+        self.crash("prune", 11, lambda: node.processpqstorage(), file=self.first_file)
+        assert (self.pq_dir() / "PRUNED").exists()
+        assert (self.pq_dir() / f"pqw{self.first_file:05}.dat").exists()
+        self.restart(0, "split")
+        assert not (self.pq_dir() / "PRUNED").exists()
+        assert_equal(self.info()["pruned_blocks"], 0)
+        self.assert_views("split")
+        self.assert_complete()
+
         # While blocks are being disconnected no pass runs: it would delete bodies that the
         # operation still has to read. Step 10 makes invalidateblock flush completely after the
         # first block, which is when a pass would otherwise run.
@@ -566,9 +621,7 @@ class PQCStorageTest(BitcoinTestFramework):
             pass
         node.wait_until_stopped(expect_error=True, expected_stderr="Post-quantum witness storage: test crash point 5")
         # The manifest says deleted although the body file is still there: startup removes it.
-        # The marker of deleted bodies was written before the manifest.
         assert (self.pq_dir() / f"pqw{self.first_file:05}.dat").exists()
-        assert (self.pq_dir() / "PRUNED").exists()
         self.restart(0, "prune", ["-pqstoragecrashpoint=6", f"-pqstoragecrashfile={self.late_file}"])
         assert not (self.pq_dir() / f"pqw{self.first_file:05}.dat").exists()
         assert_equal(self.info()["corrupt"], [])
@@ -628,7 +681,22 @@ class PQCStorageTest(BitcoinTestFramework):
         exported = node.exportpqstorage()
         assert self.first_file in exported["incomplete_files"] and self.late_file in exported["incomplete_files"]
         assert_equal(self.info()["pruned_blocks"], split)
+
+        self.log.info("B04: restore, export and a hard stop before anything else is written")
+        for stored in self.with_pairs():
+            node.submitblock(self.nodes[1].getblock(stored.hash, 0))
+        assert_equal(self.info()["pruned_blocks"], 0)
+        assert_equal(node.exportpqstorage()["incomplete_files"], [])
+        node.kill_process()
+        self.start_node(0, extra_args=self.base_args)
+        self.assert_complete()
+        assert_equal(node.getpqblockview(self.blocks["single"].hash)["state"], "full")
+        self.connect_nodes(0, 1)
+        self.generatetoaddress(node, 1, ADDRESS_BCRT1_UNSPENDABLE, sync_fun=lambda: self.sync_blocks(self.nodes[:2]))
+        # Back to deleted bodies for what follows.
         self.restart(0, "prune")
+        node.processpqstorage()
+        assert_equal((self.info()["split_blocks"], self.info()["pruned_blocks"]), (0, split))
         self.connect_nodes(0, 1)
 
     def test_startup_options(self):
@@ -662,7 +730,7 @@ class PQCStorageTest(BitcoinTestFramework):
         stored = self.blocks["single"]
         pruned = len(self.with_pairs())
         tip = node.getbestblockhash()
-        assert_raises_rpc_error(-20, "deleted post-quantum witness data", node.invalidateblock, stored.hash)
+        assert_raises_rpc_error(-20, "deleted or damaged post-quantum witness data", node.invalidateblock, stored.hash)
         assert_equal(node.getbestblockhash(), tip)
         refill = self.info()["refill"]
         assert_equal(sorted(item["hash"] for item in refill), sorted(block.hash for block in self.with_pairs()))
@@ -692,8 +760,10 @@ class PQCStorageTest(BitcoinTestFramework):
         assert not any(item["status"] == "invalid" for item in node.getchaintips())
         os.rmdir(body_file)
 
-        node.submitblock(archive.getblock(stored.hash, 0))
-        assert_equal(node.getpqblockview(stored.hash)["state"], "split")
+        # The block as a peer sends it when asked.
+        self.connect_nodes(0, 1)
+        node.getblockfrompeer(stored.hash, node.getpeerinfo()[0]["id"])
+        self.wait_until(lambda: node.getpqblockview(stored.hash)["state"] == "split")
         assert_equal(node.getblock(stored.hash, 0), stored.raw)
         assert_equal(self.info()["pruned_blocks"], pruned - 1)
         # A restored block stays, in this run and after a restart.
@@ -739,6 +809,12 @@ class PQCStorageTest(BitcoinTestFramework):
         self.connect_nodes(0, 2)
         self.wait_until(lambda: sorted(item["hash"] for item in self.info()["refill"]) == above[1:], timeout=60)
         assert_equal(node.getbestblockhash(), tip)
+        # With the block below the fork point restored as well, the candidate waits with nothing
+        # missing among its ancestors, which the block index check treats separately.
+        node.submitblock(archive.getblock(self.blocks["shared"].hash, 0))
+        assert_equal(node.getpqblockview(self.blocks["shared"].hash)["state"], "split")
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal(sorted(item["hash"] for item in self.info()["refill"]), above[1:])
 
         for block_hash in above[1:]:
             node.submitblock(archive.getblock(block_hash, 0))
@@ -748,7 +824,6 @@ class PQCStorageTest(BitcoinTestFramework):
         assert_equal(node.gettxoutsetinfo()["bestblock"], other_tip)
 
         self.log.info("B06: with every block restored the datadir is complete again and leaves the mode")
-        node.submitblock(archive.getblock(self.blocks["shared"].hash, 0))
         assert_equal(self.info()["pruned_blocks"], 0)
         self.assert_complete()
         self.restart(0, "split")

@@ -93,7 +93,14 @@ enum class PQBlockState : uint8_t {
 };
 
 struct PQBlockEntry {
+    //! Format of the entry. No valid state has this value, so an entry of an
+    //! earlier, unversioned layout is recognized and refused.
+    static constexpr uint8_t VERSION{0x10};
+
+    uint8_t version{VERSION};
     uint8_t state{0};
+    uint8_t restored{0};      //!< Put back from a complete copy; its bodies are not deleted again.
+    uint8_t corrupt{0};       //!< The stored records failed a check or lack a file; cleared when the block is stored again.
     uint32_t generation{0};
     int32_t file{0};          //!< Number of the original block file; names the files in pqv1 as well.
     uint32_t data_pos{0};     //!< Position of the block in the original file.
@@ -102,11 +109,12 @@ struct PQBlockEntry {
     uint32_t kept_size{0};
     uint32_t body_pos{0};     //!< PQW1 record, meaningful when SPLIT.
     uint32_t body_size{0};
-    uint8_t restored{0};      //!< Put back from a complete copy; its bodies are not deleted again.
+    uint256 block_sha256;     //!< Single SHA256 of the complete block, checked whenever it is read.
 
     SERIALIZE_METHODS(PQBlockEntry, obj)
     {
-        READWRITE(obj.state, obj.generation, obj.file, obj.data_pos, obj.original_size, obj.kept_pos, obj.kept_size, obj.body_pos, obj.body_size, obj.restored);
+        READWRITE(obj.version, obj.state, obj.restored, obj.corrupt, obj.generation, obj.file, obj.data_pos, obj.original_size,
+                  obj.kept_pos, obj.kept_size, obj.body_pos, obj.body_size, obj.block_sha256);
     }
 };
 
@@ -386,6 +394,8 @@ private:
     std::map<uint256, PQBlockEntry> m_pq_blocks GUARDED_BY(m_pq_mutex);
     std::map<std::pair<int, unsigned int>, uint256> m_pq_by_pos GUARDED_BY(m_pq_mutex);
     mutable std::set<uint256> m_pq_corrupt GUARDED_BY(m_pq_mutex);
+    //! Blocks found corrupt by a read, not yet marked so in the manifest on disk.
+    mutable std::set<uint256> m_pq_corrupt_unsaved GUARDED_BY(m_pq_mutex);
     std::map<uint256, std::vector<PQField>> m_pq_pending_records GUARDED_BY(::cs_main);
     std::set<const CBlockIndex*> m_pq_refill GUARDED_BY(::cs_main);
     std::atomic<int> m_pq_pass_blocked{0};
@@ -393,6 +403,8 @@ private:
     enum class PQRead { OK, CANNOT_OPEN, SHORT };
     fs::path PQPath(const char* prefix, int file) const;
     void PQCrashPoint(int point, int file) const;
+    //! Write the corrupt marks that reads have found since the last call.
+    bool SavePQCorruptMarks() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     PQRead ReadPQFile(const fs::path& path, uint32_t pos, std::span<uint8_t> out) const;
     bool WritePQFile(const fs::path& path, std::span<const uint8_t> data) const;
     //! Append to a file in pqv1, creating it if needed. Returns the position of the data.
@@ -520,6 +532,10 @@ public:
     bool IsPQPruned(const CBlockIndex& index) const;
     //! Whether the stored records of the block failed a check or lack a file.
     bool IsPQCorrupt(const CBlockIndex& index) const;
+    /** Whether a converted block cannot be read: its bodies were deleted, or its
+     *  records are damaged. Reads the block to find out, so this is for the rare
+     *  places that are about to depend on it, such as disconnecting it. */
+    bool IsPQUnreadable(const CBlockIndex& index) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool HasPQCorrupt() const;
     //! Whether any block has deleted bodies.
     bool HasPQPruned() const;

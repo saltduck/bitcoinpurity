@@ -537,7 +537,8 @@ static RPCHelpMan getblockfrompeer()
     }
 #endif
 
-    const bool block_has_data = index && WITH_LOCK(::cs_main, return index->nStatus & BLOCK_HAVE_DATA);
+    // A block that post-quantum witness storage cannot read any more may be fetched again.
+    const bool block_has_data = index && WITH_LOCK(::cs_main, return index->nStatus & BLOCK_HAVE_DATA) && !chainman.m_blockman.IsPQCorrupt(*index);
     if (block_has_data) {
         throw JSONRPCError(RPC_MISC_ERROR, "Block already downloaded");
     }
@@ -4460,6 +4461,9 @@ static RPCHelpMan getblockfileinfo()
 
                 CBlockFileInfo* info = node.chainman->m_blockman.GetBlockFileInfo(block_num);
                 if (!info) throw JSONRPCError(RPC_INVALID_PARAMETER, "block file not found");
+                if (node.chainman->m_blockman.IsPQConvertedFile(block_num)) {
+                    throw JSONRPCError(RPC_MISC_ERROR, strprintf("Block file %d was replaced by post-quantum witness storage", block_num));
+                }
 
                 UniValue result(UniValue::VOBJ);
                 result.pushKV("blocks_num", info->nBlocks);

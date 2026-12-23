@@ -1630,7 +1630,7 @@ static ChainstateLoadResult InitAndLoadChainstate(
     // dependency between validation and index/base, since the latter is not in
     // libbitcoinkernel.
     chainman.snapshot_download_completed = [&node]() {
-        if (!node.chainman->m_blockman.IsPruneMode()) {
+        if (!node.chainman->m_blockman.IsPruneMode() && !node.chainman->m_blockman.PQStorageLimitsHistory() && !node.chainman->m_blockman.HasPQCorrupt()) {
             LogPrintf("[snapshot] re-enabling NODE_NETWORK services\n");
             node.connman->AddLocalServices(NODE_NETWORK);
         }

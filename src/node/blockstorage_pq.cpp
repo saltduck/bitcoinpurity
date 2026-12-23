@@ -8,6 +8,7 @@
 #include <node/blockstorage.h>
 
 #include <chain.h>
+#include <crypto/sha256.h>
 #include <dbwrapper.h>
 #include <flatfile.h>
 #include <logging.h>
@@ -59,7 +60,12 @@ bool BlockTreeDB::LoadPQEntries(std::map<uint256, node::PQBlockEntry>& entries)
     for (cursor->Seek(std::make_pair(DB_PQ_ENTRY, uint256{})); cursor->Valid(); cursor->Next()) {
         std::pair<uint8_t, uint256> key;
         if (!cursor->GetKey(key) || key.first != DB_PQ_ENTRY) break;
-        if (!cursor->GetValue(entries[key.second])) return false;
+        // An entry of another layout does not parse, or parses to another version.
+        node::PQBlockEntry& entry{entries[key.second]};
+        if (!cursor->GetValue(entry) || entry.version != node::PQBlockEntry::VERSION) {
+            LogError("Post-quantum witness storage: the manifest entry of block %s has another format; this datadir was written by other software", key.second.ToString());
+            return false;
+        }
     }
     return true;
 }
@@ -72,6 +78,13 @@ constexpr const char* BODY_PREFIX{"pqw"};
 constexpr const char* FULL_PREFIX{"ful"};
 
 PQBlockState State(const PQBlockEntry& entry) { return static_cast<PQBlockState>(entry.state); }
+
+uint256 SingleSHA256(std::span<const uint8_t> data)
+{
+    uint256 result;
+    CSHA256().Write(data.data(), data.size()).Finalize(result.begin());
+    return result;
+}
 
 fs::path Tmp(fs::path path) { return path += ".tmp"; }
 
@@ -246,14 +259,23 @@ bool BlockManager::ReadPQStoredLocked(std::vector<uint8_t>& block, const uint256
     switch (State(entry)) {
     case PQBlockState::COPIED:
         block.resize(entry.kept_size);
-        ok = read(FULL_PREFIX, entry.kept_pos, block, "complete copy");
+        if (read(FULL_PREFIX, entry.kept_pos, block, "complete copy")) {
+            // Nothing else says that these are the bytes of this block.
+            ok = SingleSHA256(block) == entry.block_sha256;
+            if (!ok) fault = "complete copy damaged";
+        }
         break;
     case PQBlockState::SPLIT: {
         std::vector<uint8_t> kept(entry.kept_size), body(entry.body_size);
         if (read(KEPT_PREFIX, entry.kept_pos, kept, "kept record") && read(BODY_PREFIX, entry.body_pos, body, "body record")) {
             if (auto joined{PQJoinBlock(kept, body, fault)}) {
-                block = std::move(*joined);
-                ok = true;
+                // The records are consistent with each other; the manifest says which block they must be.
+                if (SingleSHA256(*joined) == entry.block_sha256) {
+                    block = std::move(*joined);
+                    ok = true;
+                } else {
+                    fault = "records of another block";
+                }
             }
         }
         break;
@@ -267,7 +289,36 @@ bool BlockManager::ReadPQStoredLocked(std::vector<uint8_t>& block, const uint256
     // CORRUPT: stop serving the block and say so; neither the block nor a peer is at fault.
     LogError("Post-quantum witness storage: block %s is unreadable (%s); its data is no longer served", hash.ToString(), fault);
     m_pq_corrupt.insert(hash);
+    m_pq_corrupt_unsaved.insert(hash);
     return false;
+}
+
+bool BlockManager::IsPQUnreadable(const CBlockIndex& index) const
+{
+    AssertLockHeld(::cs_main);
+    const auto entry{GetPQEntry(index.GetBlockHash())};
+    if (!entry) return false;
+    if (State(*entry) == PQBlockState::PRUNED) return true;
+    std::vector<uint8_t> block;
+    LOCK(m_pq_mutex);
+    return !ReadPQStoredLocked(block, index.GetBlockHash(), *entry);
+}
+
+bool BlockManager::SavePQCorruptMarks()
+{
+    AssertLockHeld(::cs_main);
+    std::map<uint256, PQBlockEntry> updates;
+    {
+        LOCK(m_pq_mutex);
+        for (const uint256& hash : m_pq_corrupt_unsaved) {
+            const auto it{m_pq_blocks.find(hash)};
+            if (it == m_pq_blocks.end() || !m_pq_corrupt.contains(hash)) continue;
+            it->second.corrupt = 1;
+            updates.emplace(hash, it->second);
+        }
+        m_pq_corrupt_unsaved.clear();
+    }
+    return updates.empty() || m_block_tree_db->WritePQEntries(updates, {});
 }
 
 bool BlockManager::ReadPQStored(std::vector<uint8_t>& block, const FlatFilePos& pos, bool& handled) const
@@ -323,10 +374,23 @@ bool BlockManager::LoadPQStorage()
         if (!files_with_bodies.contains(file)) fs::remove(PQPath(BODY_PREFIX, file));
     }
     for (const auto& [hash, entry] : m_pq_blocks) {
-        const fs::path needed{PQPath(State(entry) == PQBlockState::COPIED ? FULL_PREFIX : KEPT_PREFIX, entry.file)};
-        if (!fs::exists(needed) || (State(entry) == PQBlockState::SPLIT && !fs::exists(PQPath(BODY_PREFIX, entry.file)))) {
-            LogError("Post-quantum witness storage: a file of block %s is missing", hash.ToString());
+        // What an earlier run found, and what the files show now: a record has to lie inside its file.
+        const auto fits{[&](const char* prefix, uint64_t pos, uint64_t size) {
+            std::error_code ec;
+            const auto file_size{fs::file_size(PQPath(prefix, entry.file), ec)};
+            return !ec && pos + size <= file_size;
+        }};
+        bool readable{!entry.corrupt};
+        if (State(entry) == PQBlockState::COPIED) {
+            readable = readable && fits(FULL_PREFIX, entry.kept_pos, entry.kept_size);
+        } else {
+            readable = readable && fits(KEPT_PREFIX, entry.kept_pos, entry.kept_size);
+            if (State(entry) == PQBlockState::SPLIT) readable = readable && fits(BODY_PREFIX, entry.body_pos, entry.body_size);
+        }
+        if (!readable) {
+            LogError("Post-quantum witness storage: the stored records of block %s are missing or damaged", hash.ToString());
             m_pq_corrupt.insert(hash);
+            if (!entry.corrupt) m_pq_corrupt_unsaved.insert(hash);
         }
     }
     if (fs::exists(dir)) {
@@ -371,6 +435,7 @@ bool BlockManager::SplitPQFile(int file, std::vector<CBlockIndex*> blocks)
         entry.file = file;
         entry.data_pos = index->nDataPos;
         entry.original_size = raw.size();
+        entry.block_sha256 = SingleSHA256(raw);
 
         // ST3: split only what a validation with script checks has recorded, and only when
         // the two records give back the original bytes. Everything else is copied whole.
@@ -473,6 +538,7 @@ bool BlockManager::PrunePQFile(int file, const CChain& active_chain, int limit)
         return false;
     }
     DirectoryCommit(m_opts.blocks_dir / "pqv1");
+    PQCrashPoint(11, file);
     if (!m_block_tree_db->WritePQEntries(updates, {})) return false;
     // Block data is missing from here on, which the manifest tells the next start as well.
     m_have_pruned = true;
@@ -557,7 +623,9 @@ bool BlockManager::RestorePQBlock(const CBlock& block, CBlockIndex& index, std::
     PQBlockEntry updated{*entry};
     ++updated.generation;
     updated.restored = 1;
+    updated.corrupt = 0;
     updated.original_size = raw.size();
+    updated.block_sha256 = SingleSHA256(raw);
     const auto failed{[&](const char* why) { error = why; return false; }};
     bool stored{false};
     if (State(*entry) != PQBlockState::COPIED) {
@@ -610,6 +678,7 @@ bool BlockManager::RestorePQBlock(const CBlock& block, CBlockIndex& index, std::
         LOCK(m_pq_mutex);
         m_pq_blocks[hash] = updated;
         m_pq_corrupt.erase(hash);
+        m_pq_corrupt_unsaved.erase(hash);
         UpdatePQMarker();
     }
     index.nStatus |= BLOCK_HAVE_DATA;
@@ -672,7 +741,9 @@ std::vector<int> BlockManager::ExportPQStorage(std::vector<int>& incomplete)
         PQCrashPoint(7, file);
         std::vector<uint256> erase;
         for (const auto& [hash, entry] : blocks) erase.push_back(hash);
-        if (!m_block_tree_db->WritePQEntries({}, erase)) {
+        // Without its entry a block is what the block index on disk says it is, so that comes first:
+        // a restored block may still be recorded there as having no data.
+        if (!WriteBlockIndexDB() || !m_block_tree_db->WritePQEntries({}, erase)) {
             incomplete.push_back(file);
             continue;
         }
@@ -683,6 +754,7 @@ std::vector<int> BlockManager::ExportPQStorage(std::vector<int>& incomplete)
                 m_pq_blocks.erase(hash);
                 m_pq_by_pos.erase({entry.file, entry.data_pos});
                 m_pq_corrupt.erase(hash);
+                m_pq_corrupt_unsaved.erase(hash);
             }
             for (const char* prefix : {KEPT_PREFIX, BODY_PREFIX, FULL_PREFIX}) fs::remove(PQPath(prefix, file));
         }

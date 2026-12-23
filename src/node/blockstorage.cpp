@@ -646,7 +646,7 @@ bool BlockManager::WriteBlockIndexDB()
         if (!m_block_tree_db->WritePQRecords(m_pq_pending_records)) return false;
         m_pq_pending_records.clear();
     }
-    return true;
+    return SavePQCorruptMarks();
 }
 
 bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_blockhash)

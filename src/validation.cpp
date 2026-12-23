@@ -3894,13 +3894,14 @@ CBlockIndex* Chainstate::FindMostWorkChain()
             bool missing_bodies{false};
             const CBlockIndex* fork{m_chain.FindFork(pindexNew)};
             for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != fork; walk = walk->pprev) {
-                if (!(walk->nStatus & BLOCK_HAVE_DATA) && m_blockman.IsPQPruned(*walk)) {
+                // Deleted bodies, or records that turn out to be damaged when read now.
+                if (m_blockman.IsPQUnreadable(*walk)) {
                     m_blockman.AddPQRefill(*walk);
                     missing_bodies = true;
                 }
             }
             if (!missing_bodies) return pindexNew;
-            LogWarning("Cannot switch to chain with tip %s at height %d: blocks to disconnect have deleted post-quantum witness data. Restore them from an archive source; see getpqstorageinfo.",
+            LogWarning("Cannot switch to chain with tip %s at height %d: blocks to disconnect have deleted or damaged post-quantum witness data. Restore them from an archive source; see getpqstorageinfo.",
                        pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
             m_pq_waiting_candidates.insert(pindexNew);
             setBlockIndexCandidates.erase(pindexNew);
@@ -4265,14 +4266,14 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         bool missing_bodies{false};
         if (m_chain.Contains(pindex)) {
             for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != pindex->pprev; walk = walk->pprev) {
-                if (!(walk->nStatus & BLOCK_HAVE_DATA) && m_blockman.IsPQPruned(*walk)) {
+                if (m_blockman.IsPQUnreadable(*walk)) {
                     m_blockman.AddPQRefill(*walk);
                     missing_bodies = true;
                 }
             }
         }
         if (missing_bodies) {
-            return state.Error("blocks to disconnect have deleted post-quantum witness data; restore them from an archive source first");
+            return state.Error("blocks to disconnect have deleted or damaged post-quantum witness data; restore them from an archive source first");
         }
     }
 
@@ -5630,6 +5631,13 @@ VerifyDBResult CVerifyDB::VerifyDB(
         CBlock block;
         // check level 0: read from disk
         if (!chainstate.m_blockman.ReadBlock(block, *pindex, /*lowprio=*/true)) {
+            if (chainstate.m_blockman.GetPQEntry(pindex->GetBlockHash())) {
+                // A block kept by post-quantum witness storage whose records are damaged is
+                // reported there and repaired from a complete copy; the databases are fine.
+                LogPrintf("VerifyDB(): block verification stopping at height %d (unreadable post-quantum witness storage records).\n", pindex->nHeight);
+                skipped_no_block_data = true;
+                break;
+            }
             LogError("Verification error: ReadBlock failed at %d, hash=%s", pindex->nHeight, pindex->GetBlockHash().ToString());
             return VerifyDBResult::CORRUPTED_BLOCK_DB;
         }

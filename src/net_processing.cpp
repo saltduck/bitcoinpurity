@@ -4331,7 +4331,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
             pindex = m_chainman.ActiveChain().Next(pindex);
         int nLimit = 500;
         // A node whose post-quantum witness storage deletes data of old blocks announces as little as a pruned one.
-        const bool limited_by_pq_storage{m_chainman.m_blockman.PQStorageLimitsHistory()};
+        const bool limited_by_pq_storage{m_chainman.m_blockman.PQStorageLimitsHistory() || m_chainman.m_blockman.HasPQCorrupt()};
         LogDebug(BCLog::NET, "getblocks %d to %s limit %d from peer=%d\n", (pindex ? pindex->nHeight : -1), hashStop.IsNull() ? "end" : hashStop.ToString(), nLimit, pfrom.GetId());
         for (; pindex; pindex = m_chainman.ActiveChain().Next(pindex))
         {
