@@ -152,5 +152,7 @@ None of this is consensus work, and none of it exists yet.
 
 Wallet rules for avoiding unspendable coins on a chain without these rules:
 move to a T2 output first; create an output without an EC branch only from a
-transaction that cannot be replayed; classify each output by chain attribution
+transaction that cannot be replayed; give out T2 addresses for receiving
+payments, because a payment can be replayed on such a chain and only an output
+with an EC branch can be spent there; classify each output by chain attribution
 and authorization type, with unknown scripts in a class of their own.

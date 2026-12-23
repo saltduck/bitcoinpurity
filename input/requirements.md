@@ -23,6 +23,8 @@ Owner decisions for version 3:
   consensus.
 - The single-signature, dual-path and multisignature scripts are wallet
   standards, not consensus templates; general script stays available.
+- Wallets give out dual-path addresses for receiving payments, so that coins
+  received on a chain without these rules can be spent there (2026-12-23).
 - Everything else of version 2 stays: native P2WSH only, fixed-height hard
   fork with no public activation, no new opcode, witness version, output
   type, address format or transaction version, unchanged BIP143 and no replay

@@ -29,7 +29,8 @@ a consensus template: a 34-byte single-signature script, a 62-byte dual-path
 migration script, and an M-of-N script that counts signers on the altstack and
 reveals only the keys that sign. A 2-of-3 input is about 2707 vB and a 3-of-5
 input about 4045 vB; the opcode limit allows up to 33 keys and wallets use at
-most 20.
+most 20. Wallets should give out dual-path addresses for receiving payments,
+so that coins received on a chain without these rules can be spent there.
 
 The height is unset on mainnet, testnet and signet, so nothing changes there.
 Regtest activates with `-testactivationheight=pqc@<height>`. The mempool

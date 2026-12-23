@@ -376,6 +376,15 @@ or an input known to exist only on this chain, and all of its signatures use
 `SIGHASH_ALL`. Only such a transaction should create an output without an EC
 branch.
 
+The addresses a wallet gives out for receiving payments should be T2
+addresses, so that coins received on a chain without these rules can be spent
+there. A wallet does not control the transactions of those who pay it: a payer
+may spend coins that exist on both chains, and such a payment is valid on a
+chain without these rules as well. There the coins arrive at the same address.
+In a T2 output the receiver can spend them through the EC branch. In a T1 or
+T3 output nobody can ever spend them, because the 32-byte hash is not a valid
+ECDSA public key. T1 and T3 addresses are for the wallet's own second step.
+
 ## 18. Backward compatibility
 
 - Before H every block validates as before.
