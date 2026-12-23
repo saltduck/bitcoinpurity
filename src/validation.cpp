@@ -3889,22 +3889,44 @@ CBlockIndex* Chainstate::FindMostWorkChain()
             pindexTest = pindexTest->pprev;
         }
         if (!fInvalidAncestor) {
-            // Switching needs the complete blocks to disconnect as well. Without them the candidate
-            // waits; it is not invalid (doc/purity-pqc-witness-storage.md, ST12).
-            bool missing_bodies{false};
-            const CBlockIndex* fork{m_chain.FindFork(pindexNew)};
-            for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != fork; walk = walk->pprev) {
-                // Deleted bodies, or records that turn out to be damaged when read now.
-                if (m_blockman.IsPQUnreadable(*walk)) {
-                    m_blockman.AddPQRefill(*walk);
-                    missing_bodies = true;
+            if (!m_blockman.HasPQBlocks()) return pindexNew;
+            // Switching needs every block to disconnect and to connect to be readable. A block that
+            // post-quantum witness storage cannot read makes the candidate wait; it is not invalid
+            // (doc/purity-pqc-witness-storage.md, ST12).
+            bool unreadable{false}, retry{false};
+            const auto check{[&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+                if (m_pq_readable_checked.contains(block)) return;
+                switch (m_blockman.CheckPQReadable(*block)) {
+                case node::BlockManager::PQReadable::YES:
+                    m_pq_readable_checked.insert(block);
+                    m_blockman.RemovePQRefill(*block);
+                    break;
+                case node::BlockManager::PQReadable::NO:
+                    m_blockman.AddPQRefill(*block);
+                    unreadable = true;
+                    break;
+                case node::BlockManager::PQReadable::RETRY:
+                    retry = true;
+                    break;
                 }
+            }};
+            const CBlockIndex* fork{m_chain.FindFork(pindexNew)};
+            for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != fork; walk = walk->pprev) check(walk);
+            for (const CBlockIndex* walk{pindexNew}; walk && walk != fork; walk = walk->pprev) check(walk);
+            if (unreadable) {
+                LogWarning("Cannot switch to chain with tip %s at height %d: blocks on the way have deleted or damaged post-quantum witness data. Restore them from an archive source; see getpqstorageinfo.",
+                           pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
+                m_pq_waiting_candidates.insert(pindexNew);
+                setBlockIndexCandidates.erase(pindexNew);
+                continue;
             }
-            if (!missing_bodies) return pindexNew;
-            LogWarning("Cannot switch to chain with tip %s at height %d: blocks to disconnect have deleted or damaged post-quantum witness data. Restore them from an archive source; see getpqstorageinfo.",
-                       pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
-            m_pq_waiting_candidates.insert(pindexNew);
-            setBlockIndexCandidates.erase(pindexNew);
+            if (retry) {
+                // A file could not be opened just now. Stay, and look again the next time.
+                LogWarning("Not switching to chain with tip %s at height %d for now: a file of post-quantum witness storage could not be read.",
+                           pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
+                return m_chain.Tip();
+            }
+            return pindexNew;
         }
     } while(true);
 }
@@ -4075,6 +4097,9 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             "Please report this as a bug. %s", CLIENT_BUGREPORT);
         return false;
     }
+
+    // What FindMostWorkChain has read of post-quantum witness storage counts for this call only.
+    WITH_LOCK(::cs_main, m_pq_readable_checked.clear());
 
     CBlockIndex *pindexMostWork = nullptr;
     CBlockIndex *pindexNewTip = nullptr;
@@ -4266,9 +4291,15 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         bool missing_bodies{false};
         if (m_chain.Contains(pindex)) {
             for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != pindex->pprev; walk = walk->pprev) {
-                if (m_blockman.IsPQUnreadable(*walk)) {
+                switch (m_blockman.CheckPQReadable(*walk)) {
+                case node::BlockManager::PQReadable::YES:
+                    break;
+                case node::BlockManager::PQReadable::NO:
                     m_blockman.AddPQRefill(*walk);
                     missing_bodies = true;
+                    break;
+                case node::BlockManager::PQReadable::RETRY:
+                    return state.Error("a file of post-quantum witness storage could not be read; nothing was disconnected, try again");
                 }
             }
         }

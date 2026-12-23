@@ -13,6 +13,7 @@ records and to build a competing chain.
 from collections import namedtuple
 import copy
 import os
+import socket
 import struct
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
@@ -446,6 +447,14 @@ class PQCStorageTest(BitcoinTestFramework):
         (self.pq_dir() / "blk00999.dat").write_bytes(b"stray")
         (self.pq_dir() / "pqw00998.dat.tmp").write_bytes(b"unfinished")
         self.start_node(0, extra_args=self.base_args + split_start)
+        # Nothing has read the damaged records yet. invalidateblock reads every converted block it
+        # would have to disconnect, finds the two, and disconnects nothing.
+        assert_equal(self.info()["corrupt"], [])
+        tip = node.getbestblockhash()
+        assert_raises_rpc_error(-20, "deleted or damaged post-quantum witness data", node.invalidateblock, self.blocks["single"].hash)
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal(len(self.info()["corrupt"]), 2)
+        assert_equal(sorted(item["hash"] for item in self.info()["refill"]), sorted(self.info()["corrupt"]))
         # One body record and one copied block are damaged. Each block of the file either reads
         # as the archive node has it or does not read at all; none is served changed.
         failed = []
@@ -480,11 +489,42 @@ class PQCStorageTest(BitcoinTestFramework):
         node.getblockfrompeer(failed[0].hash, node.getpeerinfo()[0]["id"])
         node.getblockfrompeer(failed[1], node.getpeerinfo()[0]["id"])
         self.wait_until(lambda: self.info()["corrupt"] == [])
+        assert_equal(self.info()["refill"], [])
         for height in self.first_file_heights:
             block_hash = self.nodes[1].getblockhash(height)
             assert_equal(node.getblock(block_hash, 0), self.nodes[1].getblock(block_hash, 0))
         self.assert_complete()
         assert_equal(node.getpqblockview(failed[0].hash)["state"], "split")
+
+        # A file that is away for one run and back for the next: the blocks are reported while
+        # it is away and read again when it is back.
+        self.stop_node(0)
+        aside = node.blocks_path.parent / "aside"  # not in pqv1, where startup would set it aside itself
+        kept_file.rename(aside)
+        self.start_node(0, extra_args=self.base_args + split_start)
+        assert_equal(len(self.info()["corrupt"]), sum(1 for stored in first if stored.pairs))
+        self.stop_node(0)
+        aside.rename(kept_file)
+        self.start_node(0, extra_args=self.base_args + split_start)
+        assert_equal(self.info()["corrupt"], [])
+        self.assert_complete()
+
+        # A file that cannot be opened just now is no fault of the blocks in it: nothing is
+        # disconnected, nothing is marked, and it works when the file can be opened again.
+        full_file.rename(aside)
+        directory = os.getcwd()
+        os.chdir(self.pq_dir())
+        blocker = socket.socket(socket.AF_UNIX)
+        blocker.bind(full_file.name)
+        os.chdir(directory)
+        tip = node.getbestblockhash()
+        assert_raises_rpc_error(-20, "could not be read", node.invalidateblock, self.blocks["single"].hash)
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal((self.info()["corrupt"], self.info()["refill"]), ([], []))
+        blocker.close()
+        full_file.unlink()
+        aside.rename(full_file)
+        self.assert_complete()
 
         # A missing file of a split block is a fault, reported at startup; the node starts also
         # when asked to verify every block, no longer says it has all of history, and will not
@@ -516,14 +556,41 @@ class PQCStorageTest(BitcoinTestFramework):
         assert_equal(node.getpqblockview(copied[0].hash)["corrupt"], True)
         node.submitblock(self.nodes[1].getblock(copied[1].hash, 0))
         assert_equal(node.getblock(copied[1].hash, 0), copied[1].raw)
-        self.restart(0, "split")
+        # Not even a hard stop right after the repair makes the node forget the others.
+        node.kill_process()
+        self.start_node(0, extra_args=self.base_args + split_start)
         assert_equal(sorted(self.info()["corrupt"]), sorted(set(corrupt) - {copied[1].hash}))
         assert "NETWORK" not in node.getnetworkinfo()["localservicesnames"]
         for stored in (copied[0], copied[2]):
             assert_raises_rpc_error(-1, None, node.getblock, stored.hash, 0)
-            assert_equal(self.request_block(stored.hash), None)
         assert_equal(node.getblock(copied[1].hash, 0), copied[1].raw)
         self.repair()
+
+        # Blocks that were disconnected and are to be connected again have to be readable too.
+        # One of them is damaged while the node is stopped: the node stops in front of it, says
+        # which block it needs, and goes on when it gets it.
+        self.restart(0, "split")
+        tip = node.getbestblockhash()
+        node.invalidateblock(self.blocks["single"].hash)
+        assert_equal(node.getblockcount(), self.blocks["single"].height - 1)
+        self.stop_node(0)
+        # The repairs above appended records to the body file; the last one is in use.
+        damaged = bytearray(body_file.read_bytes())
+        damaged[-100] ^= 1
+        body_file.write_bytes(damaged)
+        self.start_node(0, extra_args=self.base_args + split_start)
+        assert_equal(self.info()["corrupt"], [])
+        node.reconsiderblock(self.blocks["single"].hash)
+        corrupt = self.info()["corrupt"]
+        assert_equal(len(corrupt), 1)
+        # It connects what it can read, up to the block before the damaged one.
+        assert_equal(node.getblockcount(), node.getblockheader(corrupt[0])["height"] - 1)
+        assert node.getblockcount() < node.getblockheader(tip)["height"]
+        assert_equal([item["hash"] for item in self.info()["refill"]], corrupt)
+        assert not any(item["status"] == "invalid" for item in node.getchaintips())
+        node.submitblock(self.nodes[1].getblock(corrupt[0], 0))
+        self.wait_until(lambda: node.getbestblockhash() == tip)
+        assert_equal((self.info()["corrupt"], self.info()["refill"]), ([], []))
 
         self.restart(0, "split")
         assert_equal(self.info()["corrupt"], [])

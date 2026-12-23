@@ -418,6 +418,8 @@ private:
     //! Read a block that is not in its original file. Sets `handled` when the position belongs to a converted block.
     bool ReadPQStored(std::vector<uint8_t>& block, const FlatFilePos& pos, bool& handled) const;
     bool ReadPQStoredLocked(std::vector<uint8_t>& block, const uint256& hash, const PQBlockEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(m_pq_mutex);
+    //! Read and check a stored block whatever marks it has. `fault` is set when the stored block itself is at fault.
+    bool ReadPQEntry(std::vector<uint8_t>& block, const uint256& hash, const PQBlockEntry& entry, std::string& fault) const;
     bool ReadRawBlockFromFile(std::vector<uint8_t>& block, const FlatFilePos& pos, bool lowprio) const;
 
 public:
@@ -532,10 +534,16 @@ public:
     bool IsPQPruned(const CBlockIndex& index) const;
     //! Whether the stored records of the block failed a check or lack a file.
     bool IsPQCorrupt(const CBlockIndex& index) const;
-    /** Whether a converted block cannot be read: its bodies were deleted, or its
-     *  records are damaged. Reads the block to find out, so this is for the rare
-     *  places that are about to depend on it, such as disconnecting it. */
-    bool IsPQUnreadable(const CBlockIndex& index) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    enum class PQReadable {
+        YES,   //!< Not converted, or converted and read correctly just now.
+        NO,    //!< Its bodies were deleted, or its records are damaged.
+        RETRY, //!< This read failed without a fault of the stored block.
+    };
+    /** Whether a block can be read. Reads a converted block to find out, so this is
+     *  for the places that are about to depend on it: disconnecting or connecting it. */
+    PQReadable CheckPQReadable(const CBlockIndex& index) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether any block is kept outside its original file.
+    bool HasPQBlocks() const;
     bool HasPQCorrupt() const;
     //! Whether any block has deleted bodies.
     bool HasPQPruned() const;
@@ -567,6 +575,7 @@ public:
     PQStorageInfo GetPQStorageInfo(const CChain& active_chain) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     //! Record that a chain switch needs the bodies of this block.
     void AddPQRefill(const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { m_pq_refill.insert(&index); }
+    void RemovePQRefill(const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { m_pq_refill.erase(&index); }
     //! Whether a converted file replaces this original block file.
     bool IsPQConvertedFile(int file) const;
     //! Test only (-pqstoragecrashpoint=10): flush completely after the first block that invalidateblock disconnects.
