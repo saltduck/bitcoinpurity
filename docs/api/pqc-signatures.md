@@ -93,18 +93,42 @@ Standardness has no new exemption: the witness of a secondary input is one
 34-byte element, and a primary input has the one pair that is already
 deducted.
 
-## Witness storage candidate
+## Witness storage (regtest prototype)
 
-Not implemented. The candidate rules are in
-[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md);
-all names are proposals. An implementation has to add to this contract:
+Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
 
-- a regtest option with the modes `off`, `split` and `prune`, a retention
-  depth with default 2016 and a lower bound of 291, and refusal to start
-  together with `-prune` or an unadapted `-txindex`;
-- for a block whose bodies were deleted, an error from `getblock`,
-  `getrawtransaction` and the REST block interfaces that says the data is
-  unavailable, distinct from "not found";
-- an optional `getpqblockview` that returns txid, stored wtxid, scripts,
-  missing ranges, original size and integrity state, and no broadcastable hex;
-- service bits that match what the node can serve.
+### Options
+
+| Option | Meaning |
+|---|---|
+| `-pqwitnessstorage=<off\|split\|prune>` | Regtest only, default `off`. `split` stores verified keys and signatures of buried block files apart; `prune` deletes them afterwards |
+| `-pqwitnesskeep=<n>` | Most recent blocks left untouched. Default 2016, minimum 291 |
+| `-pqstoragecrashpoint=<n>` | Test only: exit at step n of an operation |
+
+Refused at startup: the mode on another chain than regtest; with `-prune`;
+with `-txindex`, also when the mode is off and converted files exist;
+`-reindex` when converted files exist; `-reindex-chainstate` when bodies were
+deleted; a retention depth below 291; an unknown mode.
+
+### RPC
+
+| RPC | Result |
+|---|---|
+| `getpqstorageinfo` | `mode`, `keep`, `split_blocks`, `pruned_blocks`, `copied_blocks`, `split_bytes`, `released_bytes`, `earliest_complete_height`, `corrupt` (block hashes), `refill` (height and hash of blocks a chain switch waits for) |
+| `processpqstorage` | Flushes and runs a pass now. `converted_blocks`, `pruned_blocks`. Error when the mode is off |
+| `getpqblockview "blockhash"` | `version`, `hash`, `height`, `state` (`full`, `split` or `pruned`), and for a split or pruned block `integrity`, `original_size`, `kept_size` and per transaction `txid`, `wtxid` (the original one) and `moved`: `vin`, `witness_index`, `kind`, `offset`, `size`, `witness_script`. No hex that could be broadcast |
+| `exportpqstorage` | With the mode off: rebuilds original block files. `exported_files`, `incomplete_files` (those with deleted bodies) |
+
+### Behaviour of existing interfaces
+
+| Interface | For a block with deleted bodies |
+|---|---|
+| `getblock`, REST block | Error "Block not available (post-quantum witness data deleted)" |
+| `getrawtransaction` with a block hash | Error "Block not available" |
+| `getblockheader`, UTXO queries | Unchanged |
+| `invalidateblock` at or below such a block | Error, nothing is disconnected |
+| `submitblock` with the complete block | Restores the block if it is byte for byte the original; otherwise the block stays as it is |
+| Announced services | `NODE_NETWORK_LIMITED` without `NODE_NETWORK`, from startup in prune mode and whenever such a block exists |
+
+A split or copied block is served exactly as before. A split block whose
+records fail a check is not served, and its hash is listed under `corrupt`.

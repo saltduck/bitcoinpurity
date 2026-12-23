@@ -1,16 +1,15 @@
-# Bitcoin Purity post-quantum witness storage: candidate specification
+# Bitcoin Purity post-quantum witness storage
 
-This document is a **candidate specification** of a local storage mode.
-Nothing in it is implemented. It changes no transaction, block, peer-to-peer
-message, UTXO set, block commitment or fee, and therefore not the set of valid
-blocks. File names, directory names, option names and RPC names below are
-proposals.
+This document specifies a local storage mode, implemented as a regtest
+prototype; section 8 says how and where the implementation falls short of
+the rules. The mode changes no transaction, block, peer-to-peer message, UTXO
+set, block commitment or fee, and therefore not the set of valid blocks.
 
 It specifies "storage scheme C" of the owner's draft "Bitcoin Purity PQC v4,
 4.0-draft.1" (2026-12-23). Rules ST1 to ST15 are rules S1 to S15 of the draft,
 renamed because the consensus rules already use S1 to S3. The consensus rules
-are in [purity-pqc-consensus.md](purity-pqc-consensus.md) ("v3") and the
-candidate [purity-pqc-v4-shared-authorization.md](purity-pqc-v4-shared-authorization.md)
+are in [purity-pqc-consensus.md](purity-pqc-consensus.md) ("v3") and
+[purity-pqc-v4-shared-authorization.md](purity-pqc-v4-shared-authorization.md)
 ("shared authorization").
 
 ## 1. Abstract
@@ -87,7 +86,9 @@ cache hit or assumevalid alone.
 
 **ST4. Files.** New blocks are received and written to `blkNNNNN.dat` as
 today. When a file is sealed, a separate directory `blocks/pqv1/` receives
-`blkNNNNN.dat` with `PQB1` records and `pqwNNNNN.dat` with `PQW1` records.
+`blkNNNNN.dat` with `PQB1` records and `pqwNNNNN.dat` with `PQW1` records,
+and `fulNNNNN.dat` with the complete blocks of that file that have nothing to
+move, one after another without framing.
 `revNNNNN.dat` keeps its own life cycle. The private formats are never handed
 to code that scans original block files. One record describes one complete
 block that has at least one movable body; a block with none stays in the
@@ -238,23 +239,74 @@ the option off does not restore history. Monitoring covers the earliest
 contiguous complete height, missing blocks, split and released bytes, the
 refill queue, faults and reachability of an archive.
 
-## 8. Implementation notes
+## 8. Implementation
 
-Read from the source at commit `67dae29`; none of this is implemented.
+Regtest only. Options: `-pqwitnessstorage=off|split|prune` (default off) and
+`-pqwitnesskeep=<n>` (default 2016, minimum 291).
 
-- No persistent record of which witness elements a validation verified exists
-  today. ST3 needs one, written when a block is connected with script checks.
-- Script checks are skipped below the assumevalid block
-  (`fScriptChecks`, `src/validation.cpp`). Such blocks are not eligible under
-  ST3 and ST8 unless they are validated again.
-- The consistency check asserts that `BLOCK_HAVE_UNDO` implies
-  `BLOCK_HAVE_DATA` (`ChainstateManager::CheckBlockIndex`).
-- `MIN_BLOCKS_TO_KEEP` is 288. A limited node serves blocks up to depth 290,
-  which is 291 blocks (`NODE_NETWORK_LIMITED_MIN_BLOCKS + 2`,
-  `src/net_processing.cpp`).
-- `CDiskTxPos::nTxOffset` is an offset into the original block serialization.
-- Block files are obfuscated with the key in `xor.dat`; R is the block after
-  that is removed.
+- **Validation record (ST3).** While the mode is on, `ConnectBlock` with
+  script checks records, for every input that spends a native P2WSH output
+  committing to one of the three scripts, the positions of the keys and
+  signatures. The record is written with the block index. A block connected
+  with the mode off, or without script checks, has no record and is kept
+  whole.
+- **Record formats (ST5 to ST7).** `src/node/pqstorage.{h,cpp}`, without disk
+  or chain access. Reassembly checks both record checksums, the hash of the
+  bodies, the hash of the complete block and the block hash of its header.
+- **A pass (ST8, ST9).** After a complete flush of block index and chain
+  state, and on the `processpqstorage` RPC: every sealed block file whose
+  blocks are all in the active chain and at or below tip height minus the
+  retention depth, and that no prune lock covers, is converted. Blocks with a
+  record are split and checked to reassemble to the original bytes; the others
+  are copied. The files are written under temporary names, synced, renamed,
+  the manifest is published in one synced database batch, and the original
+  file is removed. In prune mode the manifest and block index then say
+  `PRUNED` before the body file is removed. No pass runs while a snapshot is
+  validated in the background.
+- **Manifest (ST10, ST11).** Entries in the block index database keyed by
+  block hash: state, generation, original file and position, and the positions
+  of the records. A block without entry is in its original file. Reading a
+  block by its original position goes through the manifest, so no caller
+  changes. A split block that fails a check is marked corrupt, reported and
+  no longer served. At startup the manifest decides: an original file that a
+  committed manifest replaces is removed, a body file whose blocks are all
+  `PRUNED` is removed, temporary files are removed, and files no manifest
+  names are moved to `pqv1/quarantine`.
+- **Block index (ST11).** A block with deleted bodies has `BLOCK_HAVE_DATA`
+  cleared and keeps `BLOCK_HAVE_UNDO`; the consistency check allows that
+  combination only for such a block. Undo files are not touched.
+- **Reorganization and refill (ST12).** `FindMostWorkChain` does not select a
+  chain whose fork point lies below a block with deleted bodies: the candidate
+  waits, is not marked invalid, and the blocks needed are listed by
+  `getpqstorageinfo`. `invalidateblock` refuses in the same case before
+  disconnecting anything. A complete block received for such a block, by
+  `submitblock` or from a peer that was asked for it, is compared with the
+  kept record; if it is the original, its bodies are appended to the body
+  file, the block is `SPLIT` again and waiting candidates are reconsidered.
+- **Services (ST13 to ST15).** In prune mode, and whenever a block has deleted
+  bodies, the node does not announce `NODE_NETWORK`. `getblock` and the REST
+  block interface answer "Block not available (post-quantum witness data
+  deleted)". `-txindex`, `-prune`, `-reindex` with converted files, and
+  `-reindex-chainstate` with deleted bodies are refused at startup.
+  `exportpqstorage`, with the mode off, rebuilds the original block files of
+  every converted file without deleted bodies.
+
+Where the prototype falls short of the rules:
+
+- ST11 asks for a dedicated database version that older software refuses.
+  The prototype adds keys to the block index database instead. Older software
+  refuses a datadir with converted files because their block files are
+  missing, and one with deleted bodies because of the existing pruning flag,
+  unless it is started with `-prune`.
+- ST8 names wallet rescans and available temporary disk space; neither is
+  checked. Readers are protected by the file system keeping an open file
+  readable after removal, not by reference counts.
+- ST12 fetches nothing by itself. The operator, or a tool, supplies the
+  blocks that `getpqstorageinfo` lists.
+- ST13 lowers the announced services at startup only. Losing recent complete
+  blocks while running does not change them.
+- Reading a converted block holds one lock for the duration of the disk
+  access, so such reads are serialized.
 
 ## 9. Test plan
 
@@ -275,16 +327,19 @@ deletion experiment on regtest.
 - **Checked by arithmetic:** the length and saving formulas of ST7 and the
   record sizes of the draft's disk vector (968, 10,594 and 10,270 bytes for
   its 11,238-byte block).
-- **Confirmed in the source code:** the items of section 8.
+- **Confirmed by the tests** of `src/test/pqstorage_tests.cpp` and
+  `test/functional/feature_pqc_storage.py` (see TASK-20261223-0928-04): B01,
+  B03, B05 and B06; of B02 the case without a validation record; of B04 a
+  process exit at each of nine steps, which is not a power failure.
 - **Confirmed by an executable model** of ST5 to ST7 (see
   TASK-20261223-0928-02): blocks with a shared authorization transaction and
   with ordinary T1 spends split and reassemble to the original bytes; the
   record lengths, the net saving and the split overhead equal the formulas;
   scripts stay in the kept record; damaged, truncated, exchanged and reordered
   records are rejected; a kept record alone is not readable as a block.
-- **Reasoned, not tested:** ST8 to ST15, which concern the node's files,
-  index, crash behaviour, reorganization and services; identification of T2
-  and T3.
+- **Not tested:** assumevalid and assumeutxo (regtest has neither by
+  default), a wallet rescan, the REST interface, restoring a block received
+  from a peer rather than by RPC, and loss of power.
 - **Not reproduced:** the exact bytes of the draft's disk vector, whose vector
   file was not available. The model's block differs from it by the 8 bytes of
   its coinbase.
@@ -292,13 +347,13 @@ deletion experiment on regtest.
 ## 11. Open questions
 
 1. What this mode offers over existing `-prune`: it keeps the transactions
-   and scripts of old blocks at the cost of a new block index version, a state
-   machine and changed service announcements. Whether that is worth the
-   change has not been assessed against real script repetition and archive
-   coverage.
-2. The form and location of the validation record of ST3.
+   and scripts of old blocks at the cost of a manifest, a state machine and
+   changed service announcements. Whether that is worth the change has not
+   been assessed against real script repetition and archive coverage.
+2. A database version that older software refuses in every case (ST11).
 3. Whether blocks below the assumevalid block are validated again or kept
    whole.
 4. Adapting `txindex`, wallet rescan and the block filter indexes.
-5. How many archive nodes the network needs before deletion is enabled
+5. Fetching the blocks a reorganization needs from peers automatically.
+6. How many archive nodes the network needs before deletion is enabled
    outside regtest.
