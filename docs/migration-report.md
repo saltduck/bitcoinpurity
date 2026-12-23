@@ -11,6 +11,16 @@ Rebuild and restart `bitcoin-node` and `bitcoin-gui` to adopt the fix. Existing
 contain secrets. See the
 [architecture](architecture/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
 
+## Transaction deserialization limits (TASK-20261221-2330-01)
+
+Adapt Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906) to
+this branch's transaction.h, coins.cpp and tests, without the unrelated
+upstream refactors it is based on. Blocks and transactions that can be valid
+serialize and deserialize as before, so no reindex, rescan or configuration
+change is needed. RPC clients that decode transactions too large for a block
+now get a decoding error; see the
+[contract](api/core-security-backports.md).
+
 ## Native tests for cross-compiled CI binaries
 
 Backport [Core #35774](https://github.com/bitcoin/bitcoin/pull/35774) and

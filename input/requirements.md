@@ -9,6 +9,15 @@ wallet passphrases and private keys. Keep logging the type of each call at debug
 level. Add a regression test before the implementation. Do not modify
 libmultiprocess. Track in TASK-20261221-2329-01.
 
+## Transaction deserialization limits (Core #36906)
+
+Backport Bitcoin Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906).
+Fail deserialization of a transaction as soon as it claims more inputs or
+outputs than fit in a block, before allocating memory for them. In transactions
+received from P2P peers, also reject missing inputs or outputs during
+deserialization. Do not change consensus rules or the serialization of valid
+transactions. Track in TASK-20261221-2330-01.
+
 ## Native tests for cross-compiled CI binaries
 
 Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
