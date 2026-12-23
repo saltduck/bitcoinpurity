@@ -23,6 +23,7 @@ numbers.
 
 - [TASK-20261223-0928-01: Post-quantum signatures, version 4 candidate (shared authorization)](TASK-20261223-0928-01.md)
 - [TASK-20261223-0928-02: Post-quantum witness storage candidate](TASK-20261223-0928-02.md)
+- [TASK-20261223-0928-03: Shared authorization regtest prototype](TASK-20261223-0928-03.md)
 
 - [TASK-20261222-0557-01: Post-quantum consensus specification and documents](TASK-20261222-0557-01.md)
 - [TASK-20261222-0557-02: Vendor mldsa-native and wrap ML-DSA-65](TASK-20261222-0557-02.md)

@@ -1,5 +1,26 @@
 # Embedded DATUM Solo Mining
 
+## Shared authorization: regtest prototype (2026-12-23)
+
+Implement the shared authorization rules of
+[doc/purity-pqc-v4-shared-authorization.md](../doc/purity-pqc-v4-shared-authorization.md)
+as a regtest prototype, tests first. The witness storage candidate is not part
+of this.
+
+- A second activation height, unset on every network. Regtest sets it with
+  `-testactivationheight=pqcshared@<height>`; the node refuses to start unless
+  `pqc@<height>` is set at or below it.
+- Rules SA1 to SA12 in consensus, limited to the exact single-signature
+  script. Version 3 behaviour is unchanged for every transaction without a
+  script-only input.
+- The mempool applies the rules of the next block and, after a reorganization
+  that leaves the next block below the height, removes shared transactions
+  and their descendants.
+- The signature cache keeps signatures made with a context apart from
+  ordinary ones. Relay policy needs no new exemption.
+- Unit tests and a functional test with signatures from the independent
+  Python implementation. Tracked in TASK-20261223-0928-03.
+
 ## Post-quantum signatures, version 4 candidate: shared authorization (2026-12-23)
 
 Record the owner's draft "Bitcoin Purity PQC v4, 4.0-draft.1" as a candidate

@@ -157,26 +157,51 @@ payments, because a payment can be replayed on such a chain and only an output
 with an EC branch can be spent there; classify each output by chain attribution
 and authorization type, with unknown scripts in a class of their own.
 
-## Version 4 candidate: shared authorization
+## Shared authorization (version 4, regtest prototype)
 
 Rules: [doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
-Not implemented. Where it would touch the code at commit `67dae29`:
 
-| Area | Today | Needed |
-|---|---|---|
-| Decision unit | Every rule is local to one input (approach C above) | A transaction-level step decides between the ordinary and the shared path and builds the groups; on the shared path the exact T1 template is recognized by consensus |
-| Spent outputs | `PrecomputedTransactionData` holds them when supplied | Compute the group table and U there, once per transaction |
-| Script checks | `CScriptCheck` per input, possibly parallel | Verify primary inputs only; publish the result for the transaction after all of them succeed; a single-input interface without transaction context reports that it cannot complete validation |
-| Verifier | `MLDSA65Verify` takes a context | No change |
-| Signature cache | The ML-DSA-65 entry covers digest, signature and key | Include the context, or bypass the cache on the shared path |
-| Script execution cache | Keyed by wtxid and flags | A flag for the shared rules keeps results apart |
-| Activation | `nPQCActivationHeight`, flag added by height | A second height that requires the first |
-| Reorganization | Evicts ML-DSA spends when the next block is below the first height | The same for shared transactions below the second height |
-| Relay policy | Deducts k pairs per input | A secondary input needs no exemption; the primary input is already covered |
+Shared authorization is the one place where consensus recognizes a template
+and where a rule spans the inputs of a transaction. It is limited to the
+single-signature script so that grouping is a byte comparison of scripts and
+no script runs for a shared input. Everything else stays with approach C.
 
-The shared path is the one place where consensus recognizes a template. It is
-limited to T1 so that grouping is a byte comparison of scripts and no script
-has to be executed for a secondary input.
+`SCRIPT_VERIFY_PQC_SHARED` enables the rules; like `SCRIPT_VERIFY_PQC` it
+relaxes validation and is added by height only.
+
+- `PrecomputedTransactionData::Init` decides the transaction-level part once,
+  when it has the spent outputs: `m_pqc_shared` is `NONE` (no input whose
+  witness is the script alone), `INVALID` (such an input exists and the
+  structure rules are broken) or `VALID`, with `m_pqc_shared_primary` marking
+  the first input of each script and `m_pqc_shared_spent_outputs_hash` holding
+  U. The decision does not depend on flags; without the flag it is not read.
+- `BaseSignatureChecker::GetPQCSharedRole` exposes the role of the checker's
+  input, and `CheckPQCSharedSignature` verifies a primary signature: hash type
+  `SIGHASH_ALL` only, the existing BIP143 digest, and the context
+  `tag || U || LE32(input index)`. A checker without the spent outputs of the
+  whole transaction reports no role, so the input follows version 3 and a
+  script-only input fails.
+- `VerifyWitnessProgram` asks for the role of a native P2WSH input before it
+  would run the script. `INVALID` fails with `SCRIPT_ERR_PQC_SHARED`. A
+  secondary input passes on the structure. A primary input checks the key
+  against the script and then the signature. The transaction is valid when
+  every input passes, so a secondary input depends on the primary input of
+  its script without any ordering between the per-input checks, which may run
+  in parallel as before.
+- `VerifyPQCSignature` and the signature cache entry take the context, so a
+  signature made with a context and an ordinary one never share an entry. The
+  script execution cache needs no change: its key covers the wtxid and the
+  flags.
+- `nPQCSharedActivationHeight` defaults to never. `GetBlockScriptFlags` adds
+  the flag by the block's height, the mempool by the height of the next block.
+  `MaybeUpdateMempoolForReorg` removes, when the next block is below the
+  height, every transaction with a native P2WSH input whose only witness
+  element is the single-signature script; such an input is never valid without
+  the rules.
+- Relay policy and signature operation counting are unchanged.
+
+Tests: `src/test/pqc_shared_tests.cpp` and
+`test/functional/feature_pqc_shared.py`.
 
 ## Witness storage candidate
 

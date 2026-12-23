@@ -1,10 +1,11 @@
 # Bitcoin Purity Product Specification
 
-## Post-quantum signatures, version 4 candidate: shared authorization
+## Post-quantum signatures, version 4: shared authorization (regtest prototype)
 
-Candidate specification, not implemented:
-[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
-The prototype below (version 3) is unchanged by it.
+Specified in
+[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md)
+and implemented as a regtest prototype on top of version 3, which is described
+in the next section and unchanged for every transaction that does not use it.
 
 From a second height H4, at or above the version 3 height, a transaction whose
 inputs all spend the exact 34-byte single-signature script may share
@@ -23,11 +24,14 @@ units with two outputs: 25,654 for 100 inputs of one script instead of
 547,186. Inputs with different scripts gain nothing. The change is a hard
 fork with no activation height on any public network, adds no replay
 protection and leaves block weight, the witness discount and signature
-operation counting as they are.
+operation counting as they are. Regtest activates it with
+`-testactivationheight=pqcshared@<height>`, which needs `pqc@<height>` at or
+below it. The mempool applies the rules of the next block and drops shared
+transactions and their descendants after a reorganization below the height.
 
-Wallets keep giving out dual-path addresses for receiving and create
-post-quantum-only outputs only from transactions shown to be impossible on a
-chain without these rules.
+Wallets are expected to keep giving out dual-path addresses for receiving
+and to create post-quantum-only outputs only from transactions shown to be
+impossible on a chain without these rules. No wallet support exists.
 
 ## Post-quantum witness storage (candidate)
 

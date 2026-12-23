@@ -65,22 +65,32 @@ Exact bytes, sizes and witness layouts of T1, T2 and T3 are in sections 11 to
 13 of the consensus document. They are wallet standards and are not recognized
 by consensus or by relay policy.
 
-## Version 4 candidate: shared authorization
+## Shared authorization (version 4, regtest prototype)
 
-Not implemented; nothing above changes. The candidate rules are in
-[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
-An implementation has to add to this contract:
+Rules: [doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
 
-- a regtest-only option for the second activation height, refused at startup
-  unless the first height is set and not above it;
-- script errors for the shared path and the order in which its conditions are
-  checked, so that a rejection always reports the same reason;
-- removal from the mempool, after a reorganization that leaves the next block
-  below the second height, of transactions with an input whose witness is the
-  T1 script alone.
+`-testactivationheight=pqcshared@<height>` (regtest only) sets the height.
+The node refuses to start unless `pqc@<height>` is also given, at or below it:
+`-testactivationheight=pqcshared@height needs -testactivationheight=pqc@height at or below it.`
 
-Standardness needs no new exemption: a secondary input's witness is one
-34-byte element, and the primary input has the one pair that is already
+| Error | Message | Rule |
+|---|---|---|
+| `SCRIPT_ERR_PQC_SHARED` | Invalid shared ML-DSA authorization | SA5, SA6: reported for every input of a transaction with a script-only input and a broken structure |
+| `SCRIPT_ERR_PQC_PUBKEY` (existing) | ML-DSA public key does not match its hash | SA6, primary input |
+| `SCRIPT_ERR_PQC_SIG` (existing) | Invalid ML-DSA signature | SA7, SA8, primary input: hash type other than `SIGHASH_ALL`, or the signature does not verify with the group context |
+| `SCRIPT_ERR_WITNESS_MALLEATED` (existing) | Witness requires empty scriptSig | An input with a scriptSig, as for any native witness input |
+
+The structure is checked before any key or signature. Block validation
+checks inputs in parallel and reports the error of one failing input.
+
+A shared transaction is accepted to the mempool once the next block is at or
+above the height. After a reorganization that leaves the next block below it,
+transactions with a native P2WSH input whose only witness element is the
+single-signature script are removed with reason `reorg`, together with their
+descendants.
+
+Standardness has no new exemption: the witness of a secondary input is one
+34-byte element, and a primary input has the one pair that is already
 deducted.
 
 ## Witness storage candidate

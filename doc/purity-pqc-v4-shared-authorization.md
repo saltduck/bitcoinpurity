@@ -1,10 +1,11 @@
-# Bitcoin Purity post-quantum signatures, version 4 candidate: shared authorization
+# Bitcoin Purity post-quantum signatures, version 4: shared authorization
 
-This document is a **candidate specification**. Nothing in it is implemented,
-no network has an activation height for it, and the current node rejects every
-transaction that depends on it. The rules in force for the regtest prototype
-are version 3, [purity-pqc-consensus.md](purity-pqc-consensus.md), referred to
-below as "v3".
+This document specifies a regtest prototype. **No public network has an
+activation height for it**, and without one a node rejects every transaction
+that depends on it. It builds on version 3,
+[purity-pqc-consensus.md](purity-pqc-consensus.md), referred to below as "v3".
+The consensus rules SA1 to SA12 are implemented; the wallet rules of section 9
+are not.
 
 Version 4 is an increment to v3 as of commit
 `67dae29ab82197dfb589340661618472672107db`. Sections 7 to 10, 14 and 15 of v3
@@ -65,7 +66,8 @@ wallet and implementation layers MUST NOT change the set of valid blocks.
 the shared authorization height. Both are judged by the height h of the block
 that contains the transaction. Unset means never. Setting H4 requires H3 to be
 set and H4 ≥ H3; a node MUST refuse to start otherwise. They may be equal.
-Mainnet, testnet and signet set neither; only regtest can set H4.
+Mainnet, testnet and signet set neither; only regtest can set H4, with
+`-testactivationheight=pqcshared@<height>`.
 
 | Height | Validation |
 |---|---|
@@ -263,26 +265,35 @@ be withdrawn.
 Wallet rules cannot bind an external payer. Version 4 does not protect
 old-chain balances unconditionally.
 
-## 10. Implementation notes
+## 10. Implementation
 
-Read from the source at commit `67dae29`; none of this is implemented.
-
-- `PrecomputedTransactionData` always holds the spent outputs when they are
-  supplied, so the group table and U can be computed once per transaction.
-- Script checks run per input (`CScriptCheck`) and possibly in parallel. The
-  shared path needs a transaction-level step: a secondary input cannot succeed
-  on its own, and a single-input interface without the transaction context has
-  to report that it cannot complete validation.
-- `MLDSA65Verify` already takes a context.
-- The script execution cache is keyed by wtxid and verification flags, so a
-  new flag keeps shared and ordinary results apart. The signature cache entry
-  for ML-DSA-65 covers the digest, signature and key but not the context; it
-  has to include the context or be bypassed on the shared path.
-- The mempool eviction after a reorganization runs only below H3. Shared
-  transactions need the same below H4.
-- The order in which the conditions of SA4 to SA8 are checked, and the error
-  reported for each, has to be fixed so that implementations agree on the
-  reason for a rejection.
+- **Transaction level.** `PrecomputedTransactionData::Init` decides SA4 to SA6
+  once per transaction from the witnesses and the spent outputs: no shared
+  transaction, a shared transaction with an invalid structure, or a valid
+  structure with the primary inputs and U. Without the spent outputs of the
+  whole transaction nothing is decided and every input follows v3, under which
+  a script-only input fails.
+- **Input level.** With `SCRIPT_VERIFY_PQC_SHARED`, `VerifyWitnessProgram`
+  asks the signature checker for the role of a native P2WSH input. In a shared
+  transaction no script runs. A secondary input passes on the structure alone;
+  the transaction is valid only if every input passes, so it depends on the
+  primary input of its script, whatever the order or parallelism of the
+  checks. A primary input checks the key against the script and the signature
+  with the context of SA8.
+- **Order of checks and errors.** Structure first: every input of a
+  transaction that breaks SA5 or SA6 fails with `SCRIPT_ERR_PQC_SHARED`. Then,
+  per primary input, the key (`SCRIPT_ERR_PQC_PUBKEY`) and the hash type byte
+  and signature (`SCRIPT_ERR_PQC_SIG`).
+- **Caches.** The signature cache entry for ML-DSA-65 includes the context.
+  The script execution cache is keyed by wtxid and flags, and the flag is part
+  of them.
+- **Activation.** `nPQCSharedActivationHeight`; blocks get the flag by their
+  own height, the mempool by the height of the next block. After a
+  reorganization that leaves the next block below H4, transactions with a
+  native P2WSH input whose witness is the T1 script alone are removed with
+  their descendants.
+- **Relay policy.** Unchanged: a secondary witness is one 34-byte element and
+  the primary input has the one pair that is already deducted.
 
 ## 11. Test plan
 
@@ -299,15 +310,18 @@ Read from the source at commit `67dae29`; none of this is implemented.
 ## 12. Status of the statements in this document
 
 - **Checked by arithmetic:** the size formulas and table of section 8.
-- **Confirmed in the source code:** the items of section 10.
+- **Confirmed by the tests** of `src/test/pqc_shared_tests.cpp` and
+  `test/functional/feature_pqc_shared.py` (see TASK-20261223-0928-03): tests
+  A01 to A07, unchanged ordinary spends with the six hash types, the weight
+  formula and relay. The functional test passes with parallel script checks
+  and, run by hand, with `-par=1`.
 - **Confirmed by an executable model** with real ML-DSA-65 keys and signatures
   (see TASK-20261223-0928-01): the valid layouts, the weight formula, that the
   message of SA7 equals the existing BIP143 digest, the activation heights,
   unchanged v3 behaviour of exact T1 with the six hash types, isolation of the
   two modes in both directions, and the rejections of A03 and A04. The model
   covers the shared path and exact T1 only; it is not the node's interpreter.
-- **Reasoned, not tested:** disjointness from v3 for scripts other than T1 and
-  `OP_TRUE`; SA11 and SA12; the wallet rules.
+- **Reasoned, not tested:** the wallet rules.
 - **Not reproduced:** the transaction and disk vectors of the draft, whose
   vector file was not available.
 
