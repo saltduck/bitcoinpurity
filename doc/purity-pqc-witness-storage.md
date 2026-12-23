@@ -345,7 +345,14 @@ Where the prototype falls short of the rules:
   deleted bodies.
 - ST8 names wallet rescans and available temporary disk space; neither is
   checked. Readers are protected by the file system keeping an open file
-  readable after removal, not by reference counts.
+  readable after removal, not by reference counts. Where the system instead
+  refuses to remove a file that is open, as on Windows, the file stays and a
+  warning is logged; the manifest already decides what is served. The next
+  start removes an original block file, a body file or the marker that was
+  left. Until then `size_on_disk` does not count a left original block file,
+  and `released_bytes` counts a left body file as released. A record file
+  that `exportpqstorage` could not remove is in no manifest any more: the
+  next start moves it to `pqv1/quarantine`.
 - ST12 fetches nothing by itself. The operator, or a tool, supplies the
   blocks that `getpqstorageinfo` lists.
 - ST13 lowers the announced services at startup only. Losing recent complete
@@ -410,8 +417,9 @@ deletion experiment on regtest.
   indexes (block filter, coin statistics) running on a node with converted or
   deleted blocks; a reader that races with a pass; a chain switch that meets
   a block whose records are damaged only after the check before it; a file
-  that cannot be opened while a competing chain arrives; the `rpc` fuzz
-  target, whose lists name the new commands but which was not built.
+  that cannot be opened while a competing chain arrives; a file that the
+  system refuses to remove; the `rpc` fuzz target, whose lists name the new
+  commands but which was not built.
 - **Not reproduced:** the exact bytes of the draft's disk vector, whose vector
   file was not available. The model's block differs from it by the 8 bytes of
   its coinbase.
