@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261223-0928-01: Post-quantum signatures, version 4 candidate (shared authorization)](TASK-20261223-0928-01.md)
+
 - [TASK-20261222-0557-01: Post-quantum consensus specification and documents](TASK-20261222-0557-01.md)
 - [TASK-20261222-0557-02: Vendor mldsa-native and wrap ML-DSA-65](TASK-20261222-0557-02.md)
 - [TASK-20261222-0557-03: Pure-Python ML-DSA-65 for functional tests](TASK-20261222-0557-03.md)

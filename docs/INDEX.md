@@ -6,6 +6,7 @@
 - [Migration report](migration-report.md)
 - [Task index](tasks/README.md)
 - [Post-quantum signature consensus rules](../doc/purity-pqc-consensus.md)
+- [Post-quantum signatures, version 4 candidate: shared authorization](../doc/purity-pqc-v4-shared-authorization.md)
 - [Post-quantum signature architecture](architecture/pqc-signatures.md)
 - [Post-quantum signature policy and test contract](api/pqc-signatures.md)
 - [Cross-compiled CI tests](architecture/cross-ci.md)

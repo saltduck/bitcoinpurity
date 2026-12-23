@@ -1,5 +1,34 @@
 # Bitcoin Purity Product Specification
 
+## Post-quantum signatures, version 4 candidate: shared authorization
+
+Candidate specification, not implemented:
+[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
+The prototype below (version 3) is unchanged by it.
+
+From a second height H4, at or above the version 3 height, a transaction whose
+inputs all spend the exact 34-byte single-signature script may share
+authorization among inputs with the same script. The first input of each
+script carries the 1952-byte public key and the 3310-byte signature element;
+every other input of that script carries the script alone. The signature is
+ML-DSA-65 over the BIP143 `SIGHASH_ALL` digest of that first input with the
+context `"P2WSH/ML-DSA-65/group/v1" || U || LE32(index)`, where U is the
+SHA-256 of all spent outputs. A transaction with such a script-only input must
+satisfy these rules completely; there is no fallback to version 3. Every other
+transaction, including the dual-path and multisignature scripts, follows
+version 3.
+
+A transaction of N inputs over G scripts weighs 386 + 200N + 5268G weight
+units with two outputs: 25,654 for 100 inputs of one script instead of
+547,186. Inputs with different scripts gain nothing. The change is a hard
+fork with no activation height on any public network, adds no replay
+protection and leaves block weight, the witness discount and signature
+operation counting as they are.
+
+Wallets keep giving out dual-path addresses for receiving and create
+post-quantum-only outputs only from transactions shown to be impossible on a
+chain without these rules.
+
 ## Post-quantum signatures (regtest prototype)
 
 Consensus rules are specified in

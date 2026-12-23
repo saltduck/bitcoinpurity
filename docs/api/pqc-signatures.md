@@ -64,3 +64,21 @@ T3 2-of-3 inputs, or 3 T3 20-of-20 inputs.
 Exact bytes, sizes and witness layouts of T1, T2 and T3 are in sections 11 to
 13 of the consensus document. They are wallet standards and are not recognized
 by consensus or by relay policy.
+
+## Version 4 candidate: shared authorization
+
+Not implemented; nothing above changes. The candidate rules are in
+[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
+An implementation has to add to this contract:
+
+- a regtest-only option for the second activation height, refused at startup
+  unless the first height is set and not above it;
+- script errors for the shared path and the order in which its conditions are
+  checked, so that a rejection always reports the same reason;
+- removal from the mempool, after a reorganization that leaves the next block
+  below the second height, of transactions with an input whose witness is the
+  T1 script alone.
+
+Standardness needs no new exemption: a secondary input's witness is one
+34-byte element, and the primary input has the one pair that is already
+deducted.

@@ -1,5 +1,35 @@
 # Embedded DATUM Solo Mining
 
+## Post-quantum signatures, version 4 candidate: shared authorization (2026-12-23)
+
+Record the owner's draft "Bitcoin Purity PQC v4, 4.0-draft.1" as a candidate
+specification, documents only. The rules are in
+[doc/purity-pqc-v4-shared-authorization.md](../doc/purity-pqc-v4-shared-authorization.md).
+Version 3 stays the specification the code must match. No code change and no
+activation on any network.
+
+Owner decisions for version 4:
+
+- From a second height H4 ≥ H3, a transaction whose inputs all spend the exact
+  single-signature script T1 may authorize the inputs that share one script
+  with one ML-DSA-65 key and one signature, carried by the first of them; the
+  others carry only the script.
+- Shared authorization is open to exact T1 only. The ML-DSA branch of the
+  dual-path script T2 is not included (2026-12-23).
+- The shared path is an exact consensus template, allows `SIGHASH_ALL` only and
+  signs with the context `"P2WSH/ML-DSA-65/group/v1" || U || LE32(a)`, where U
+  commits to every spent output. This departs from version 3 on the shared
+  path only; the ordinary path keeps general script, six hash types and the
+  empty context.
+- Hard fork, regtest only. No new opcode, witness version, output type,
+  address format, transaction version or serialization, no chain identifier,
+  no replay protection. Block weight, witness discount and static signature
+  operation counting are unchanged.
+- Wallets apply strict isolation checks before creating post-quantum-only
+  outputs and keep giving out T2 addresses for receiving.
+- The local witness storage scheme of the same draft is not specified yet.
+- Tracked in TASK-20261223-0928-01.
+
 ## Post-quantum signatures, version 3 design (2026-12-22)
 
 Revise the post-quantum design from version 2 to version 3, first as documents
