@@ -137,6 +137,19 @@ BOOST_AUTO_TEST_CASE(pqc_activation_height_regtest_option)
     BOOST_CHECK_EQUAL(consensus.nPurityActivationHeight, std::numeric_limits<int>::max());
 }
 
+BOOST_AUTO_TEST_CASE(pqc_shared_activation_height)
+{
+    ArgsManager args;
+    args.ForceSetArg("-datadir", fs::PathToString(m_args.GetDataDirBase()));
+    for (const auto chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4, ChainType::SIGNET, ChainType::REGTEST}) {
+        BOOST_CHECK_EQUAL(CreateChainParams(args, chain)->GetConsensus().nPQCSharedActivationHeight, std::numeric_limits<int>::max());
+    }
+
+    // The height needs the ML-DSA-65 height at or below it.
+    args.ForceSetArg("-testactivationheight", "pqcshared@150");
+    BOOST_CHECK_THROW(CreateChainParams(args, ChainType::REGTEST), std::runtime_error);
+}
+
 BOOST_AUTO_TEST_CASE(purity_activation_height_enables_rdts)
 {
     ArgsManager args;

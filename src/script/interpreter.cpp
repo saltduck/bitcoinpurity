@@ -5,6 +5,7 @@
 
 #include <script/interpreter.h>
 
+#include <crypto/common.h>
 #include <crypto/mldsa65.h>
 #include <crypto/ripemd160.h>
 #include <crypto/sha1.h>
@@ -14,6 +15,8 @@
 #include <uint256.h>
 
 #include <algorithm>
+#include <set>
+#include <string_view>
 #include <utility>
 
 typedef std::vector<unsigned char> valtype;
@@ -1499,6 +1502,47 @@ void PrecomputedTransactionData::Init(const T& txTo, std::vector<CTxOut>&& spent
         m_spent_scripts_single_hash = GetSpentScriptsSHA256(m_spent_outputs);
         m_bip341_taproot_ready = true;
     }
+
+    if (!m_spent_outputs_ready) return;
+
+    // Shared ML-DSA-65 authorization (doc/purity-pqc-v4-shared-authorization.md).
+    // The single-signature script of an input: empty scriptSig, the script as last
+    // witness element, and a spent output that is the native P2WSH program of it.
+    const auto single_script = [&](size_t inpos) -> const std::vector<unsigned char>* {
+        const auto& stack = txTo.vin[inpos].scriptWitness.stack;
+        const CScript& spent_script = m_spent_outputs[inpos].scriptPubKey;
+        if (!txTo.vin[inpos].scriptSig.empty() || stack.empty() || !IsPQCSingleScript(stack.back())) return nullptr;
+        if (spent_script.size() != 2 + WITNESS_V0_SCRIPTHASH_SIZE || spent_script[0] != OP_0 || spent_script[1] != WITNESS_V0_SCRIPTHASH_SIZE) return nullptr;
+        unsigned char program[CSHA256::OUTPUT_SIZE];
+        CSHA256().Write(stack.back().data(), stack.back().size()).Finalize(program);
+        return std::equal(std::begin(program), std::end(program), spent_script.begin() + 2) ? &stack.back() : nullptr;
+    };
+    // SA4: an input whose witness is the script alone makes this a shared transaction.
+    bool trigger = false;
+    for (size_t inpos = 0; inpos < txTo.vin.size() && !trigger; ++inpos) {
+        trigger = txTo.vin[inpos].scriptWitness.stack.size() == 1 && single_script(inpos);
+    }
+    if (!trigger) return;
+
+    // SA5, SA6: every input spends the single-signature script; the first input of a
+    // script carries signature element and public key, the others the script alone.
+    m_pqc_shared = PQCShared::INVALID;
+    std::set<std::vector<unsigned char>> scripts;
+    std::vector<bool> primary(txTo.vin.size());
+    for (size_t inpos = 0; inpos < txTo.vin.size(); ++inpos) {
+        const std::vector<unsigned char>* script = single_script(inpos);
+        if (!script) return;
+        const auto& stack = txTo.vin[inpos].scriptWitness.stack;
+        if (scripts.insert(*script).second) {
+            if (stack.size() != 3 || stack[0].size() != MLDSA65_SIGNATURE_SIZE + 1 || stack[1].size() != MLDSA65_PUBKEY_SIZE) return;
+            primary[inpos] = true;
+        } else if (stack.size() != 1) {
+            return;
+        }
+    }
+    m_pqc_shared_primary = std::move(primary);
+    m_pqc_shared_spent_outputs_hash = (HashWriter{} << m_spent_outputs).GetSHA256();
+    m_pqc_shared = PQCShared::VALID;
 }
 
 template <class T>
@@ -1739,9 +1783,41 @@ bool GenericTransactionSignatureChecker<T>::VerifySchnorrSignature(Span<const un
 }
 
 template <class T>
-bool GenericTransactionSignatureChecker<T>::VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const
+bool GenericTransactionSignatureChecker<T>::VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash, Span<const unsigned char> context) const
 {
-    return MLDSA65Verify(pubkey, sighash, sig);
+    return MLDSA65Verify(pubkey, sighash, sig, context);
+}
+
+template <class T>
+PQCSharedRole GenericTransactionSignatureChecker<T>::GetPQCSharedRole() const
+{
+    if (!txdata || !txdata->m_spent_outputs_ready) return PQCSharedRole::NONE;
+    switch (txdata->m_pqc_shared) {
+    case PQCShared::NONE: return PQCSharedRole::NONE;
+    case PQCShared::INVALID: return PQCSharedRole::INVALID;
+    case PQCShared::VALID: return txdata->m_pqc_shared_primary.at(nIn) ? PQCSharedRole::PRIMARY : PQCSharedRole::SECONDARY;
+    } // no default case, so the compiler can warn about missing cases
+    assert(false);
+}
+
+template <class T>
+bool GenericTransactionSignatureChecker<T>::CheckPQCSharedSignature(Span<const unsigned char> sig_in, Span<const unsigned char> pubkey, const CScript& scriptCode) const
+{
+    static constexpr std::string_view TAG{"P2WSH/ML-DSA-65/group/v1"};
+
+    // SA7: the signature element ends in the hash type byte, which has to be SIGHASH_ALL.
+    if (sig_in.size() != MLDSA65_SIGNATURE_SIZE + 1 || sig_in.back() != SIGHASH_ALL) return false;
+    if (!txdata || txdata->m_pqc_shared != PQCShared::VALID) return false;
+    if (amount < 0) return HandleMissingData(m_mdb);
+
+    // SA8: the context binds every spent output and the position of this input.
+    std::vector<unsigned char> context{TAG.begin(), TAG.end()};
+    context.insert(context.end(), txdata->m_pqc_shared_spent_outputs_hash.begin(), txdata->m_pqc_shared_spent_outputs_hash.end());
+    context.resize(context.size() + 4);
+    WriteLE32(&context[context.size() - 4], nIn);
+
+    const uint256 sighash{SignatureHash(scriptCode, *txTo, nIn, SIGHASH_ALL, amount, SigVersion::WITNESS_V0, this->txdata, &m_sighash_cache)};
+    return VerifyPQCSignature(sig_in.first(MLDSA65_SIGNATURE_SIZE), pubkey, sighash, context);
 }
 
 template <class T>
@@ -1759,7 +1835,7 @@ bool GenericTransactionSignatureChecker<T>::CheckPQCSignature(Span<const unsigne
     if (amount < 0) return HandleMissingData(m_mdb);
 
     const uint256 sighash{SignatureHash(scriptCode, *txTo, nIn, hash_type, amount, SigVersion::WITNESS_V0, this->txdata, &m_sighash_cache)};
-    return VerifyPQCSignature(sig_in.first(MLDSA65_SIGNATURE_SIZE), pubkey, sighash);
+    return VerifyPQCSignature(sig_in.first(MLDSA65_SIGNATURE_SIZE), pubkey, sighash, /*context=*/{});
 }
 
 template <class T>
@@ -2010,6 +2086,37 @@ static bool VerifyTaprootCommitment(const std::vector<unsigned char>& control, c
     return q.CheckTapTweak(p, merkle_root, control[0] & 1);
 }
 
+bool IsPQCSingleScript(Span<const unsigned char> script)
+{
+    return script.size() == 2 + CSHA256::OUTPUT_SIZE && script[0] == CSHA256::OUTPUT_SIZE && script[1 + CSHA256::OUTPUT_SIZE] == OP_CHECKSIG;
+}
+
+/** An input of a shared transaction with a valid structure
+ *  (doc/purity-pqc-v4-shared-authorization.md, SA6). A secondary input is
+ *  authorized by the signature of the primary input of its script, which
+ *  commits to every input and is checked with that input. */
+static bool VerifyPQCSharedInput(Span<const valtype> stack, const std::vector<unsigned char>& program, bool primary, const BaseSignatureChecker& checker, ScriptError* serror)
+{
+    const valtype& script = stack.back();
+    unsigned char script_hash[CSHA256::OUTPUT_SIZE];
+    CSHA256().Write(script.data(), script.size()).Finalize(script_hash);
+    if (!IsPQCSingleScript(script) || !std::equal(std::begin(script_hash), std::end(script_hash), program.begin(), program.end())) {
+        return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_MISMATCH);
+    }
+    if (stack.size() != (primary ? 3U : 1U)) return set_error(serror, SCRIPT_ERR_PQC_SHARED);
+    if (!primary) return set_success(serror);
+
+    const valtype& sig = stack[0];
+    const valtype& pubkey = stack[1];
+    unsigned char pubkey_hash[CSHA256::OUTPUT_SIZE];
+    CSHA256().Write(pubkey.data(), pubkey.size()).Finalize(pubkey_hash);
+    if (pubkey.size() != MLDSA65_PUBKEY_SIZE || !std::equal(std::begin(pubkey_hash), std::end(pubkey_hash), script.begin() + 1)) {
+        return set_error(serror, SCRIPT_ERR_PQC_PUBKEY);
+    }
+    if (!checker.CheckPQCSharedSignature(sig, pubkey, CScript(script.begin(), script.end()))) return set_error(serror, SCRIPT_ERR_PQC_SIG);
+    return set_success(serror);
+}
+
 static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, const std::vector<unsigned char>& program, unsigned int flags, const BaseSignatureChecker& checker, ScriptError* serror, bool is_p2sh)
 {
     CScript exec_script; //!< Actually executed script (last stack item in P2WSH; implied P2PKH script in P2WPKH; leaf script in P2TR)
@@ -2021,6 +2128,16 @@ static bool VerifyWitnessProgram(const CScriptWitness& witness, int witversion, 
             // BIP141 P2WSH: 32-byte witness v0 program (which encodes SHA256(script))
             if (stack.size() == 0) {
                 return set_error(serror, SCRIPT_ERR_WITNESS_PROGRAM_WITNESS_EMPTY);
+            }
+            if (!is_p2sh && (flags & SCRIPT_VERIFY_PQC_SHARED)) {
+                // In a shared transaction no script runs: the transaction-level
+                // rules have fixed the shape of every witness.
+                switch (checker.GetPQCSharedRole()) {
+                case PQCSharedRole::NONE: break;
+                case PQCSharedRole::INVALID: return set_error(serror, SCRIPT_ERR_PQC_SHARED);
+                case PQCSharedRole::PRIMARY: return VerifyPQCSharedInput(stack, program, /*primary=*/true, checker, serror);
+                case PQCSharedRole::SECONDARY: return VerifyPQCSharedInput(stack, program, /*primary=*/false, checker, serror);
+                }
             }
             const valtype& script_bytes = SpanPopBack(stack);
             exec_script = CScript(script_bytes.begin(), script_bytes.end());

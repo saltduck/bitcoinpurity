@@ -105,6 +105,7 @@ BASE_SCRIPTS = [
     'feature_rdts.py',
     'feature_purity_rdts_grandfather.py',
     'feature_pqc.py',
+    'feature_pqc_shared.py',
     'feature_rdts_ignore_rejects.py',
     'feature_park_deep_reorg.py',
     'feature_park_catchup.py',
