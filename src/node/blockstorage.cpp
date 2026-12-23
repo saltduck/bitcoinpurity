@@ -702,10 +702,13 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
     }
 
     // Check whether we have ever pruned block & undo files
-    m_block_tree_db->ReadFlag("prunedblockfiles", m_have_pruned);
-    if (m_have_pruned) {
+    m_block_tree_db->ReadFlag("prunedblockfiles", m_have_pruned_files);
+    if (m_have_pruned_files) {
         LogPrintf("LoadBlockIndexDB(): Block files have previously been pruned\n");
     }
+    // Bodies deleted by post-quantum witness storage are missing block data as well. The
+    // manifest says so; the flag stays what -prune made it.
+    m_have_pruned = m_have_pruned_files || HasPQPruned();
 
     // Check whether we need to continue reindexing
     bool fReindexing = false;
@@ -927,10 +930,12 @@ uint64_t BlockManager::CalculateCurrentUsage()
     LOCK(cs_LastBlockFile);
 
     uint64_t retval = 0;
-    for (const CBlockFileInfo& file : m_blockfile_info) {
-        retval += file.nSize + file.nUndoSize;
+    for (size_t i{0}; i < m_blockfile_info.size(); ++i) {
+        const CBlockFileInfo& file{m_blockfile_info[i]};
+        // The block file of a converted file is gone; what stands in for it is counted below.
+        retval += (IsPQConvertedFile(i) ? 0 : file.nSize) + file.nUndoSize;
     }
-    return retval;
+    return retval + PQFilesSize();
 }
 
 void BlockManager::UnlinkPrunedFiles(const std::set<int>& setFilesToPrune) const
@@ -1223,7 +1228,9 @@ bool BlockManager::ReadRawBlock(std::vector<uint8_t>& block, const FlatFilePos& 
     bool converted;
     if (ReadPQStored(block, pos, converted)) return true;
     if (converted) return false;
-    return ReadRawBlockFromFile(block, pos, lowprio);
+    if (ReadRawBlockFromFile(block, pos, lowprio)) return true;
+    // A pass may have taken the block out of its file between the two steps.
+    return ReadPQStored(block, pos, converted);
 }
 
 bool BlockManager::ReadRawBlockFromFile(std::vector<uint8_t>& block, const FlatFilePos& pos, const bool lowprio) const

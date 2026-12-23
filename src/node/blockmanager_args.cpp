@@ -90,6 +90,7 @@ util::Result<void> ApplyArgsManOptions(const ArgsManager& args, BlockManager::Op
         return util::Error{Untranslated(strprintf("-pqwitnesskeep cannot be below %d.", kernel::MIN_PQ_STORAGE_KEEP))};
     }
     opts.pq_storage_crash_point = args.GetIntArg("-pqstoragecrashpoint", 0);
+    opts.pq_storage_crash_file = args.GetIntArg("-pqstoragecrashfile", -1);
 
     ReadDatabaseArgs(args, opts.block_tree_db_params.options);
 

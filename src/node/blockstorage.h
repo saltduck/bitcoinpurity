@@ -102,10 +102,11 @@ struct PQBlockEntry {
     uint32_t kept_size{0};
     uint32_t body_pos{0};     //!< PQW1 record, meaningful when SPLIT.
     uint32_t body_size{0};
+    uint8_t restored{0};      //!< Put back from a complete copy; its bodies are not deleted again.
 
     SERIALIZE_METHODS(PQBlockEntry, obj)
     {
-        READWRITE(obj.state, obj.generation, obj.file, obj.data_pos, obj.original_size, obj.kept_pos, obj.kept_size, obj.body_pos, obj.body_size);
+        READWRITE(obj.state, obj.generation, obj.file, obj.data_pos, obj.original_size, obj.kept_pos, obj.kept_size, obj.body_pos, obj.body_size, obj.restored);
     }
 };
 
@@ -387,13 +388,17 @@ private:
     mutable std::set<uint256> m_pq_corrupt GUARDED_BY(m_pq_mutex);
     std::map<uint256, std::vector<PQField>> m_pq_pending_records GUARDED_BY(::cs_main);
     std::set<const CBlockIndex*> m_pq_refill GUARDED_BY(::cs_main);
-    //! Blocks restored in this run; their bodies are not deleted again before a restart.
-    std::set<uint256> m_pq_restored GUARDED_BY(::cs_main);
+    std::atomic<int> m_pq_pass_blocked{0};
 
+    enum class PQRead { OK, CANNOT_OPEN, SHORT };
     fs::path PQPath(const char* prefix, int file) const;
-    void PQCrashPoint(int point) const;
-    bool ReadPQFile(const fs::path& path, uint32_t pos, std::span<uint8_t> out) const;
+    void PQCrashPoint(int point, int file) const;
+    PQRead ReadPQFile(const fs::path& path, uint32_t pos, std::span<uint8_t> out) const;
     bool WritePQFile(const fs::path& path, std::span<const uint8_t> data) const;
+    //! Append to a file in pqv1, creating it if needed. Returns the position of the data.
+    std::optional<uint32_t> AppendPQFile(const fs::path& path, std::span<const uint8_t> data) const;
+    //! Size of the files that stand in for converted block files.
+    uint64_t PQFilesSize() const;
     bool LoadPQStorage() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool SplitPQFile(int file, std::vector<CBlockIndex*> blocks) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool PrunePQFile(int file, const CChain& active_chain, int limit) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -498,8 +503,11 @@ public:
         const CBlockIndex* lower_block = nullptr
     ) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
 
-    /** True if any block files have ever been pruned. */
+    /** True if block data may be missing: block files have been pruned, or
+     *  post-quantum witness storage has deleted bodies. */
     bool m_have_pruned = false;
+    /** True if -prune has ever removed block files, as the block index database records. */
+    bool m_have_pruned_files = false;
 
     // Post-quantum witness storage (doc/purity-pqc-witness-storage.md).
 
@@ -510,12 +518,32 @@ public:
     PQStoragePass ProcessPQStorage(const CChain& active_chain) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     //! Whether the bodies of the block were deleted.
     bool IsPQPruned(const CBlockIndex& index) const;
+    //! Whether the stored records of the block failed a check or lack a file.
+    bool IsPQCorrupt(const CBlockIndex& index) const;
+    bool HasPQCorrupt() const;
+    //! Whether any block has deleted bodies.
+    bool HasPQPruned() const;
+
+    /** While one exists, no pass runs: blocks are being disconnected, and a pass
+     *  must not delete bodies that the operation still has to read. */
+    class PQPassBlocker
+    {
+        BlockManager& m_blockman;
+
+    public:
+        explicit PQPassBlocker(BlockManager& blockman) : m_blockman{blockman} { ++m_blockman.m_pq_pass_blocked; }
+        ~PQPassBlocker() { --m_blockman.m_pq_pass_blocked; }
+        PQPassBlocker(const PQPassBlocker&) = delete;
+        PQPassBlocker& operator=(const PQPassBlocker&) = delete;
+    };
     //! Whether any block has deleted bodies, or the mode may delete them.
     bool PQStorageLimitsHistory() const;
     std::optional<PQBlockEntry> GetPQEntry(const uint256& block_hash) const;
     //! The PQB1 record of a split or pruned block.
     std::optional<std::vector<uint8_t>> ReadPQKept(const uint256& block_hash) const;
-    //! Put the bodies of a pruned block back from the complete block (ST12).
+    /** Store again a block whose bodies were deleted or whose records are corrupt (ST12).
+     *  The caller has checked that `block` is the block of `index`, witness
+     *  commitment included. A false result is a local failure. */
     bool RestorePQBlock(const CBlock& block, CBlockIndex& index, std::string& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     //! Rebuild the original block files of every converted file without deleted bodies (ST15).
     //! Returns the files rebuilt; `incomplete` receives those left because bodies are missing.
@@ -525,6 +553,8 @@ public:
     void AddPQRefill(const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { m_pq_refill.insert(&index); }
     //! Whether a converted file replaces this original block file.
     bool IsPQConvertedFile(int file) const;
+    //! Test only (-pqstoragecrashpoint=10): flush completely after the first block that invalidateblock disconnects.
+    bool PQTestFlushWhileDisconnecting() const { return m_opts.pq_storage_crash_point == 10; }
 
     //! Check whether the block associated with this index entry is pruned or not.
     bool IsBlockPruned(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

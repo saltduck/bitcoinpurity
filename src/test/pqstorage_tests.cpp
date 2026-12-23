@@ -149,6 +149,9 @@ BOOST_AUTO_TEST_CASE(candidate_scan)
     BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), Single(1)}) == pair);
     BOOST_CHECK(node::PQCandidateFields({Single(1)}).empty());
     BOOST_CHECK(node::PQCandidateFields({valtype{}, Sig(1), Key(1), Single(1)}).empty());
+    // A pair in the right place with one element more is not a spend of this script.
+    BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), valtype{}, Single(1)}).empty());
+    BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), valtype{1}, Single(1)}).empty());
     BOOST_CHECK(node::PQCandidateFields({Key(1), Sig(1), Single(1)}).empty());
     BOOST_CHECK(node::PQCandidateFields({valtype(MLDSA65_SIGNATURE_SIZE), Key(1), Single(1)}).empty());
 
@@ -157,6 +160,7 @@ BOOST_AUTO_TEST_CASE(candidate_scan)
     BOOST_CHECK(node::PQCandidateFields({valtype(71), valtype(33), valtype{1}, DualPath(1)}).empty());
     BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), valtype{1}, DualPath(1)}).empty());
     BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), DualPath(1)}).empty());
+    BOOST_CHECK(node::PQCandidateFields({Sig(1), Key(1), valtype{}, valtype{}, DualPath(1)}).empty());
 
     // The multisignature script: signers found from the top of the stack down.
     const valtype two_of_three{Multisig(3, 2)};
@@ -254,8 +258,24 @@ BOOST_AUTO_TEST_CASE(locate_fields)
 
     BOOST_CHECK(split({{1, 0, 0, PQ_KIND_SIGNATURE}, {1, 0, 1, PQ_KIND_PUBKEY}}));
     BOOST_CHECK(!split({}));
-    // The coinbase, a missing transaction, input or element.
+    // The coinbase, also when its witness element has the size of a key.
     BOOST_CHECK(!split({{0, 0, 0, PQ_KIND_PUBKEY}}));
+    {
+        CBlock with_key{TestBlock()};
+        CMutableTransaction coinbase{*with_key.vtx[0]};
+        coinbase.vin[0].scriptWitness.stack = {Key(9)};
+        with_key.vtx[0] = MakeTransactionRef(coinbase);
+        const std::vector<uint8_t> with_key_raw{Serialize(with_key)};
+        BOOST_CHECK(!node::PQSplitBlock(with_key_raw, with_key, std::vector<PQField>{{0, 0, 0, PQ_KIND_PUBKEY}}));
+        BOOST_CHECK(node::PQSplitBlock(with_key_raw, with_key, Scan(with_key)));
+        // A record that names the coinbase does not parse either.
+        auto records{node::PQSplitBlock(with_key_raw, with_key, Scan(with_key))};
+        std::vector<uint8_t> kept{records->kept};
+        WriteLE32(&kept[116], 0);
+        std::string error;
+        BOOST_CHECK(!node::PQParseKept(Resealed(kept), error));
+    }
+    // A missing transaction, input or element.
     BOOST_CHECK(!split({{3, 0, 0, PQ_KIND_SIGNATURE}}));
     BOOST_CHECK(!split({{1, 3, 0, PQ_KIND_SIGNATURE}}));
     BOOST_CHECK(!split({{1, 0, 3, PQ_KIND_SIGNATURE}}));

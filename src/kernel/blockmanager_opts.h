@@ -37,8 +37,10 @@ struct BlockManagerOpts {
     const CChainParams& chainparams;
     PQStorageMode pq_storage_mode{PQStorageMode::OFF};
     int pq_storage_keep{DEFAULT_PQ_STORAGE_KEEP};
-    //! Test only: exit the process at this step of a storage operation.
+    //! Test only: exit the process at this step of a storage operation,
+    //! and only while it works on this block file if one is given.
     int pq_storage_crash_point{0};
+    int pq_storage_crash_file{-1};
     bool use_xor{DEFAULT_XOR_BLOCKSDIR};
     uint64_t prune_target{0};
     int64_t prune_target_during_init{-1};

@@ -1388,7 +1388,8 @@ static RPCHelpMan getpqblockview()
                 {RPCResult::Type::NUM, "version", "Version of this result"},
                 {RPCResult::Type::STR_HEX, "hash", "The block hash"},
                 {RPCResult::Type::NUM, "height", "The block height"},
-                {RPCResult::Type::STR, "state", "full (original or copied file), split or pruned"},
+                {RPCResult::Type::STR, "state", "full (complete, in the original or a copied file), split, pruned, or missing (the node has no data of this block)"},
+                {RPCResult::Type::BOOL, "corrupt", /*optional=*/true, "true if the stored records failed a check or lack a file, so that the block is not served"},
                 {RPCResult::Type::STR, "integrity", /*optional=*/true, "ok, or why the kept record cannot be used"},
                 {RPCResult::Type::NUM, "original_size", /*optional=*/true, "Size of the complete block"},
                 {RPCResult::Type::NUM, "kept_size", /*optional=*/true, "Size of the bytes kept"},
@@ -1423,11 +1424,18 @@ static RPCHelpMan getpqblockview()
     result.pushKV("hash", hash.GetHex());
     result.pushKV("height", index->nHeight);
     const auto entry{chainman.m_blockman.GetPQEntry(hash)};
-    if (!entry || entry->state == static_cast<uint8_t>(node::PQBlockState::COPIED)) {
+    if (!entry) {
+        result.pushKV("state", index->nStatus & BLOCK_HAVE_DATA ? "full" : "missing");
+        return result;
+    }
+    const bool corrupt{chainman.m_blockman.IsPQCorrupt(*index)};
+    if (entry->state == static_cast<uint8_t>(node::PQBlockState::COPIED)) {
         result.pushKV("state", "full");
+        if (corrupt) result.pushKV("corrupt", true);
         return result;
     }
     result.pushKV("state", entry->state == static_cast<uint8_t>(node::PQBlockState::PRUNED) ? "pruned" : "split");
+    if (corrupt) result.pushKV("corrupt", true);
 
     const auto kept{chainman.m_blockman.ReadPQKept(hash)};
     std::string error{"kept record missing"};
@@ -4516,6 +4524,9 @@ static RPCHelpMan getblocklocations()
             file_num = pblockindex->nFile;
             data_pos = pblockindex->nDataPos;
             undo_pos = pblockindex->nUndoPos;
+        }
+        if (chainman.m_blockman.GetPQEntry(pblockindex->GetBlockHash())) {
+            throw JSONRPCError(RPC_MISC_ERROR, strprintf("Block %s is kept by post-quantum witness storage, not in a block file", pblockindex->GetBlockHash().GetHex()));
         }
         UniValue location(UniValue::VOBJ);
         location.pushKV("file", file_num);
