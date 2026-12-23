@@ -642,6 +642,10 @@ bool BlockManager::WriteBlockIndexDB()
     if (!m_block_tree_db->WriteBatchSync(vFiles, max_blockfile, vBlocks, m_prune_locks)) {
         return false;
     }
+    if (!m_pq_pending_records.empty()) {
+        if (!m_block_tree_db->WritePQRecords(m_pq_pending_records)) return false;
+        m_pq_pending_records.clear();
+    }
     return true;
 }
 
@@ -669,6 +673,9 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
         }
     }
 
+    // Blocks that the post-quantum witness storage mode keeps outside their original files
+    if (!LoadPQStorage()) return false;
+
     // Check presence of blk files
     LogPrintf("Checking all blk files are present...\n");
     std::set<int> setBlkDataFiles;
@@ -679,6 +686,7 @@ bool BlockManager::LoadBlockIndexDB(const std::optional<uint256>& snapshot_block
     }
     for (std::set<int>::iterator it = setBlkDataFiles.begin(); it != setBlkDataFiles.end(); it++) {
         FlatFilePos pos(*it, 0);
+        if (IsPQConvertedFile(*it)) continue;
         if (OpenBlockFile(pos, true).IsNull()) {
             return false;
         }
@@ -1210,6 +1218,15 @@ bool BlockManager::ReadBlock(CBlock& block, const CBlockIndex& index, const bool
 }
 
 bool BlockManager::ReadRawBlock(std::vector<uint8_t>& block, const FlatFilePos& pos, const bool lowprio) const
+{
+    // A block that the post-quantum witness storage mode has taken out of its original file.
+    bool converted;
+    if (ReadPQStored(block, pos, converted)) return true;
+    if (converted) return false;
+    return ReadRawBlockFromFile(block, pos, lowprio);
+}
+
+bool BlockManager::ReadRawBlockFromFile(std::vector<uint8_t>& block, const FlatFilePos& pos, const bool lowprio) const
 {
     if (pos.nPos < BLOCK_SERIALIZATION_HEADER_SIZE) {
         // If nPos is less than BLOCK_SERIALIZATION_HEADER_SIZE, we can't read the header that precedes the block data

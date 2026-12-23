@@ -286,6 +286,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   node/abort.cpp
   node/blockmanager_args.cpp
   node/blockstorage.cpp
+  node/blockstorage_pq.cpp
   node/caches.cpp
   node/dbcache.cpp
   node/chainstate.cpp
@@ -306,6 +307,7 @@ add_library(bitcoin_node STATIC EXCLUDE_FROM_ALL
   node/miner.cpp
   node/mini_miner.cpp
   node/peerman_args.cpp
+  node/pqstorage.cpp
   node/psbt.cpp
   node/timeoffsets.cpp
   node/transaction.cpp

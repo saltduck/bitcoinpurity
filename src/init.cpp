@@ -526,6 +526,9 @@ void SetupServerArgs(ArgsManager& argsman, bool can_listen_ipc)
                              kernel::DEFAULT_XOR_BLOCKSDIR),
                    ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
     argsman.AddArg("-fastprune", "Use smaller block files and lower minimum prune height for testing purposes", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-pqwitnessstorage=<mode>", "Regtest only: local storage of verified ML-DSA-65 public keys and signatures in buried blocks. off keeps the original block files, split stores them apart, prune deletes them after splitting (default: off). Cannot be combined with -prune or -txindex.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-pqwitnesskeep=<n>", strprintf("Number of most recent blocks that -pqwitnessstorage leaves untouched (default: %d, minimum: %d)", kernel::DEFAULT_PQ_STORAGE_KEEP, kernel::MIN_PQ_STORAGE_KEEP), ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
+    argsman.AddArg("-pqstoragecrashpoint=<n>", "Exit the process at step <n> of a -pqwitnessstorage operation, for testing recovery", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
 #if HAVE_SYSTEM
     argsman.AddArg("-blocknotify=<cmd>", "Execute command when the best block changes (%s in cmd is replaced by block hash)", ArgsManager::ALLOW_ANY, OptionsCategory::OPTIONS);
 #endif
@@ -1168,6 +1171,23 @@ bool AppInitParameterInteraction(const ArgsManager& args)
         }
 
         g_local_services = ServiceFlags(g_local_services | NODE_COMPACT_FILTERS);
+    }
+
+    // Post-quantum witness storage (doc/purity-pqc-witness-storage.md, ST15). The files in
+    // blocks/pqv1 say whether blocks live outside their original files and whether bodies were deleted.
+    {
+        const fs::path pq_dir{args.GetBlocksDirPath() / "pqv1"};
+        const bool pq_mode{args.GetArg("-pqwitnessstorage", "off") != "off"};
+        const bool pq_files{fs::exists(pq_dir) && !fs::is_empty(pq_dir)};
+        if ((pq_mode || pq_files) && args.GetBoolArg("-txindex", DEFAULT_TXINDEX)) {
+            return InitError(Untranslated("Post-quantum witness storage is incompatible with -txindex."));
+        }
+        if (pq_files && args.GetBoolArg("-reindex", false)) {
+            return InitError(Untranslated("-reindex cannot rebuild from blocks kept by post-quantum witness storage. Restore the original block files with the exportpqstorage RPC first, or synchronize again."));
+        }
+        if (fs::exists(pq_dir / "PRUNED") && args.GetBoolArg("-reindex-chainstate", false)) {
+            return InitError(Untranslated("-reindex-chainstate needs complete blocks, and post-quantum witness storage has deleted data of some. Restore them from an archive source first, or synchronize again."));
+        }
     }
 
     if (args.GetIntArg("-prune", 0)) {
@@ -2215,7 +2235,9 @@ bool AppInitMain(NodeContext& node, interfaces::BlockAndHeaderTipInfo* tip_info)
         }
     } else {
         // Prior to setting NODE_NETWORK, check if we can provide historical blocks.
-        if (!WITH_LOCK(chainman.GetMutex(), return chainman.BackgroundSyncInProgress())) {
+        if (chainman.m_blockman.PQStorageLimitsHistory()) {
+            LogInfo("Running node in NODE_NETWORK_LIMITED mode: post-quantum witness storage deletes data of old blocks");
+        } else if (!WITH_LOCK(chainman.GetMutex(), return chainman.BackgroundSyncInProgress())) {
             LogInfo("Setting NODE_NETWORK in non-prune mode");
             g_local_services = ServiceFlags(g_local_services | NODE_NETWORK);
         } else {

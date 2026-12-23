@@ -13,6 +13,7 @@
 #include <kernel/chainparams.h>
 #include <kernel/cs_main.h>
 #include <kernel/messagestartchars.h>
+#include <node/pqstorage.h>
 #include <primitives/block.h>
 #include <streams.h>
 #include <sync.h>
@@ -49,6 +50,10 @@ namespace util {
 class SignalInterrupt;
 } // namespace util
 
+namespace node {
+struct PQBlockEntry;
+} // namespace node
+
 namespace kernel {
 /** Access to the block database (blocks/index/) */
 class BlockTreeDB : public CDBWrapper
@@ -69,8 +74,59 @@ public:
     bool LoadBlockIndexGuts(const Consensus::Params& consensusParams, std::function<CBlockIndex*(const uint256&)> insertBlockIndex, const util::SignalInterrupt& interrupt)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool LoadPruneLocks(std::unordered_map<std::string, node::PruneLockInfo>& prune_locks, const util::SignalInterrupt& interrupt);
+    // Post-quantum witness storage: validation records and the manifest of converted blocks.
+    bool WritePQRecords(const std::map<uint256, std::vector<node::PQField>>& records);
+    bool ReadPQRecord(const uint256& block_hash, std::vector<node::PQField>& fields);
+    bool WritePQEntries(const std::map<uint256, node::PQBlockEntry>& entries, const std::vector<uint256>& erase);
+    bool LoadPQEntries(std::map<uint256, node::PQBlockEntry>& entries);
 };
 } // namespace kernel
+
+namespace node {
+/** Where a block converted by the post-quantum witness storage mode is
+ *  (doc/purity-pqc-witness-storage.md, ST10). A block without an entry is in
+ *  its original block file. */
+enum class PQBlockState : uint8_t {
+    SPLIT = 1,  //!< Kept record and body record present; the block can be reassembled.
+    PRUNED = 2, //!< Kept record only.
+    COPIED = 3, //!< Complete block, copied out of its original file unchanged.
+};
+
+struct PQBlockEntry {
+    uint8_t state{0};
+    uint32_t generation{0};
+    int32_t file{0};          //!< Number of the original block file; names the files in pqv1 as well.
+    uint32_t data_pos{0};     //!< Position of the block in the original file.
+    uint32_t original_size{0};
+    uint32_t kept_pos{0};     //!< PQB1 record, or the complete block when COPIED.
+    uint32_t kept_size{0};
+    uint32_t body_pos{0};     //!< PQW1 record, meaningful when SPLIT.
+    uint32_t body_size{0};
+
+    SERIALIZE_METHODS(PQBlockEntry, obj)
+    {
+        READWRITE(obj.state, obj.generation, obj.file, obj.data_pos, obj.original_size, obj.kept_pos, obj.kept_size, obj.body_pos, obj.body_size);
+    }
+};
+
+//! Result of one pass of the storage mode.
+struct PQStoragePass {
+    std::vector<int> split_files;
+    std::vector<int> pruned_files;
+};
+
+//! Figures for monitoring (ST15).
+struct PQStorageInfo {
+    kernel::PQStorageMode mode{kernel::PQStorageMode::OFF};
+    int keep{0};
+    int split_blocks{0}, pruned_blocks{0}, copied_blocks{0};
+    uint64_t split_bytes{0};    //!< Size of the kept and body records present.
+    uint64_t released_bytes{0}; //!< Size of the body records deleted.
+    int earliest_complete_height{0}; //!< Lowest height from which every block up to the tip is complete.
+    std::vector<uint256> corrupt;
+    std::vector<std::pair<int, uint256>> refill; //!< Height and hash of blocks whose bodies a chain switch needs.
+};
+} // namespace node
 
 namespace node {
 using kernel::BlockTreeDB;
@@ -323,6 +379,31 @@ public:
 
     std::unique_ptr<BlockTreeDB> m_block_tree_db GUARDED_BY(::cs_main);
 
+private:
+    //! Guards the manifest and the files in pqv1. Taken after cs_main; a reader needs only this.
+    mutable RecursiveMutex m_pq_mutex;
+    std::map<uint256, PQBlockEntry> m_pq_blocks GUARDED_BY(m_pq_mutex);
+    std::map<std::pair<int, unsigned int>, uint256> m_pq_by_pos GUARDED_BY(m_pq_mutex);
+    mutable std::set<uint256> m_pq_corrupt GUARDED_BY(m_pq_mutex);
+    std::map<uint256, std::vector<PQField>> m_pq_pending_records GUARDED_BY(::cs_main);
+    std::set<const CBlockIndex*> m_pq_refill GUARDED_BY(::cs_main);
+    //! Blocks restored in this run; their bodies are not deleted again before a restart.
+    std::set<uint256> m_pq_restored GUARDED_BY(::cs_main);
+
+    fs::path PQPath(const char* prefix, int file) const;
+    void PQCrashPoint(int point) const;
+    bool ReadPQFile(const fs::path& path, uint32_t pos, std::span<uint8_t> out) const;
+    bool WritePQFile(const fs::path& path, std::span<const uint8_t> data) const;
+    bool LoadPQStorage() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool SplitPQFile(int file, std::vector<CBlockIndex*> blocks) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    bool PrunePQFile(int file, const CChain& active_chain, int limit) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    void UpdatePQMarker() const EXCLUSIVE_LOCKS_REQUIRED(m_pq_mutex);
+    //! Read a block that is not in its original file. Sets `handled` when the position belongs to a converted block.
+    bool ReadPQStored(std::vector<uint8_t>& block, const FlatFilePos& pos, bool& handled) const;
+    bool ReadPQStoredLocked(std::vector<uint8_t>& block, const uint256& hash, const PQBlockEntry& entry) const EXCLUSIVE_LOCKS_REQUIRED(m_pq_mutex);
+    bool ReadRawBlockFromFile(std::vector<uint8_t>& block, const FlatFilePos& pos, bool lowprio) const;
+
+public:
     bool WriteBlockIndexDB() EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
     bool LoadBlockIndexDB(const std::optional<uint256>& snapshot_blockhash)
         EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
@@ -419,6 +500,31 @@ public:
 
     /** True if any block files have ever been pruned. */
     bool m_have_pruned = false;
+
+    // Post-quantum witness storage (doc/purity-pqc-witness-storage.md).
+
+    [[nodiscard]] kernel::PQStorageMode GetPQStorageMode() const { return m_opts.pq_storage_mode; }
+    //! Remember which witness elements of a block validation has verified (ST3), to be written with the block index.
+    void AddPQRecord(const uint256& block_hash, std::vector<PQField> fields) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Split sealed block files that are buried deep enough and, in prune mode, delete their bodies (ST8, ST9).
+    PQStoragePass ProcessPQStorage(const CChain& active_chain) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Whether the bodies of the block were deleted.
+    bool IsPQPruned(const CBlockIndex& index) const;
+    //! Whether any block has deleted bodies, or the mode may delete them.
+    bool PQStorageLimitsHistory() const;
+    std::optional<PQBlockEntry> GetPQEntry(const uint256& block_hash) const;
+    //! The PQB1 record of a split or pruned block.
+    std::optional<std::vector<uint8_t>> ReadPQKept(const uint256& block_hash) const;
+    //! Put the bodies of a pruned block back from the complete block (ST12).
+    bool RestorePQBlock(const CBlock& block, CBlockIndex& index, std::string& error) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Rebuild the original block files of every converted file without deleted bodies (ST15).
+    //! Returns the files rebuilt; `incomplete` receives those left because bodies are missing.
+    std::vector<int> ExportPQStorage(std::vector<int>& incomplete) EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    PQStorageInfo GetPQStorageInfo(const CChain& active_chain) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);
+    //! Record that a chain switch needs the bodies of this block.
+    void AddPQRefill(const CBlockIndex& index) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) { m_pq_refill.insert(&index); }
+    //! Whether a converted file replaces this original block file.
+    bool IsPQConvertedFile(int file) const;
 
     //! Check whether the block associated with this index entry is pruned or not.
     bool IsBlockPruned(const CBlockIndex& block) const EXCLUSIVE_LOCKS_REQUIRED(::cs_main);

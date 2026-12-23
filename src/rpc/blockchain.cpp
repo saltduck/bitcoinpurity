@@ -845,6 +845,9 @@ void CheckBlockDataAvailability(BlockManager& blockman, const CBlockIndex& block
     AssertLockHeld(cs_main);
     uint32_t flag = check_for_undo ? BLOCK_HAVE_UNDO : BLOCK_HAVE_DATA;
     if (!(blockindex.nStatus & flag)) {
+        if (!check_for_undo && blockman.IsPQPruned(blockindex)) {
+            throw JSONRPCError(RPC_MISC_ERROR, "Block not available (post-quantum witness data deleted)");
+        }
         if (blockman.IsBlockPruned(blockindex)) {
             throw JSONRPCError(RPC_MISC_ERROR, strprintf("%s not available (pruned data)", check_for_undo ? "Undo data" : "Block"));
         }
@@ -1233,6 +1236,243 @@ static RPCHelpMan setprunelock()
 
     UniValue result(UniValue::VOBJ);
     result.pushKV("success", success);
+    return result;
+},
+    };
+}
+
+static const char* PQStorageModeName(kernel::PQStorageMode mode)
+{
+    switch (mode) {
+    case kernel::PQStorageMode::OFF: return "off";
+    case kernel::PQStorageMode::SPLIT: return "split";
+    case kernel::PQStorageMode::PRUNE: return "prune";
+    } // no default case, so the compiler can warn about missing cases
+    assert(false);
+}
+
+static RPCHelpMan getpqstorageinfo()
+{
+    return RPCHelpMan{"getpqstorageinfo",
+        "Returns the state of the post-quantum witness storage mode (doc/purity-pqc-witness-storage.md).\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::STR, "mode", "off, split or prune"},
+                {RPCResult::Type::NUM, "keep", "Number of most recent blocks left untouched"},
+                {RPCResult::Type::NUM, "split_blocks", "Blocks stored as a kept record and a body record"},
+                {RPCResult::Type::NUM, "pruned_blocks", "Blocks whose body record was deleted"},
+                {RPCResult::Type::NUM, "copied_blocks", "Complete blocks copied out of a converted file"},
+                {RPCResult::Type::NUM, "split_bytes", "Size of the kept and body records present"},
+                {RPCResult::Type::NUM, "released_bytes", "Size of the body records deleted"},
+                {RPCResult::Type::NUM, "earliest_complete_height", "Lowest height from which every block up to the tip is complete"},
+                {RPCResult::Type::ARR, "corrupt", "Blocks whose records failed a check and are not served", {{RPCResult::Type::STR_HEX, "", "Block hash"}}},
+                {RPCResult::Type::ARR, "refill", "Blocks whose complete data a chain switch is waiting for",
+                    {{RPCResult::Type::OBJ, "", "", {{RPCResult::Type::NUM, "height", ""}, {RPCResult::Type::STR_HEX, "hash", ""}}}}},
+            }},
+        RPCExamples{HelpExampleCli("getpqstorageinfo", "") + HelpExampleRpc("getpqstorageinfo", "")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    LOCK(cs_main);
+    const node::PQStorageInfo info{chainman.m_blockman.GetPQStorageInfo(chainman.ActiveChain())};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("mode", PQStorageModeName(info.mode));
+    result.pushKV("keep", info.keep);
+    result.pushKV("split_blocks", info.split_blocks);
+    result.pushKV("pruned_blocks", info.pruned_blocks);
+    result.pushKV("copied_blocks", info.copied_blocks);
+    result.pushKV("split_bytes", info.split_bytes);
+    result.pushKV("released_bytes", info.released_bytes);
+    result.pushKV("earliest_complete_height", info.earliest_complete_height);
+    UniValue corrupt{UniValue::VARR};
+    for (const uint256& hash : info.corrupt) corrupt.push_back(hash.GetHex());
+    result.pushKV("corrupt", std::move(corrupt));
+    UniValue refill{UniValue::VARR};
+    for (const auto& [height, hash] : info.refill) {
+        UniValue item{UniValue::VOBJ};
+        item.pushKV("height", height);
+        item.pushKV("hash", hash.GetHex());
+        refill.push_back(std::move(item));
+    }
+    result.pushKV("refill", std::move(refill));
+    return result;
+},
+    };
+}
+
+static UniValue FileList(const std::vector<int>& files)
+{
+    UniValue list{UniValue::VARR};
+    for (const int file : files) list.push_back(file);
+    return list;
+}
+
+static RPCHelpMan processpqstorage()
+{
+    return RPCHelpMan{"processpqstorage",
+        "Flushes the chain state and runs one pass of the post-quantum witness storage mode now:\n"
+        "splits block files that are sealed and buried deep enough and, in prune mode, deletes their bodies.\n"
+        "Deleting is irreversible without a complete copy of the blocks from elsewhere.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "converted_blocks", "Blocks taken out of their original files by this pass"},
+                {RPCResult::Type::NUM, "pruned_blocks", "Blocks whose bodies this pass deleted"},
+            }},
+        RPCExamples{HelpExampleCli("processpqstorage", "") + HelpExampleRpc("processpqstorage", "")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    if (chainman.m_blockman.GetPQStorageMode() == kernel::PQStorageMode::OFF) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Post-quantum witness storage is off.");
+    }
+    LOCK(cs_main);
+    Chainstate& chainstate{chainman.ActiveChainstate()};
+    const node::PQStorageInfo before{chainman.m_blockman.GetPQStorageInfo(chainstate.m_chain)};
+    // The pass runs at the end of a complete flush.
+    chainstate.ForceFlushStateToDisk();
+    const node::PQStorageInfo after{chainman.m_blockman.GetPQStorageInfo(chainstate.m_chain)};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("converted_blocks", (after.split_blocks + after.pruned_blocks + after.copied_blocks) - (before.split_blocks + before.pruned_blocks + before.copied_blocks));
+    result.pushKV("pruned_blocks", after.pruned_blocks - before.pruned_blocks);
+    return result;
+},
+    };
+}
+
+static RPCHelpMan exportpqstorage()
+{
+    return RPCHelpMan{"exportpqstorage",
+        "Rebuilds the original block files of every file converted by the post-quantum witness storage mode,\n"
+        "as needed before going back to software without it. A file with a block whose bodies were deleted is left;\n"
+        "restore those blocks from an archive source first.\n",
+        {},
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::ARR, "exported_files", "Numbers of the block files rebuilt", {{RPCResult::Type::NUM, "", ""}}},
+                {RPCResult::Type::ARR, "incomplete_files", "Numbers of the block files left as they are", {{RPCResult::Type::NUM, "", ""}}},
+            }},
+        RPCExamples{HelpExampleCli("exportpqstorage", "") + HelpExampleRpc("exportpqstorage", "")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    if (chainman.m_blockman.GetPQStorageMode() != kernel::PQStorageMode::OFF) {
+        throw JSONRPCError(RPC_MISC_ERROR, "Restart with -pqwitnessstorage=off before exporting, or the files would be converted again.");
+    }
+    LOCK(cs_main);
+    std::vector<int> incomplete;
+    const std::vector<int> exported{chainman.m_blockman.ExportPQStorage(incomplete)};
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("exported_files", FileList(exported));
+    result.pushKV("incomplete_files", FileList(incomplete));
+    return result;
+},
+    };
+}
+
+static RPCHelpMan getpqblockview()
+{
+    return RPCHelpMan{"getpqblockview",
+        "Returns what is stored of a block that the post-quantum witness storage mode has split,\n"
+        "whether or not its bodies were deleted. The result cannot be broadcast.\n",
+        {
+            {"blockhash", RPCArg::Type::STR_HEX, RPCArg::Optional::NO, "The block hash"},
+        },
+        RPCResult{
+            RPCResult::Type::OBJ, "", "",
+            {
+                {RPCResult::Type::NUM, "version", "Version of this result"},
+                {RPCResult::Type::STR_HEX, "hash", "The block hash"},
+                {RPCResult::Type::NUM, "height", "The block height"},
+                {RPCResult::Type::STR, "state", "full (original or copied file), split or pruned"},
+                {RPCResult::Type::STR, "integrity", /*optional=*/true, "ok, or why the kept record cannot be used"},
+                {RPCResult::Type::NUM, "original_size", /*optional=*/true, "Size of the complete block"},
+                {RPCResult::Type::NUM, "kept_size", /*optional=*/true, "Size of the bytes kept"},
+                {RPCResult::Type::ARR, "tx", /*optional=*/true, "The transactions",
+                    {{RPCResult::Type::OBJ, "", "",
+                        {
+                            {RPCResult::Type::STR_HEX, "txid", "The transaction id"},
+                            {RPCResult::Type::STR_HEX, "wtxid", "The original witness transaction id"},
+                            {RPCResult::Type::ARR, "moved", /*optional=*/true, "Bodies stored apart from this transaction",
+                                {{RPCResult::Type::OBJ, "", "",
+                                    {
+                                        {RPCResult::Type::NUM, "vin", "Input index"},
+                                        {RPCResult::Type::NUM, "witness_index", "Index in the witness stack"},
+                                        {RPCResult::Type::STR, "kind", "signature or pubkey"},
+                                        {RPCResult::Type::NUM, "offset", "Offset in the complete block"},
+                                        {RPCResult::Type::NUM, "size", "Number of bytes"},
+                                        {RPCResult::Type::STR_HEX, "witness_script", "The witnessScript of the input"},
+                                    }}}},
+                        }}}},
+            }},
+        RPCExamples{HelpExampleCli("getpqblockview", "\"blockhash\"") + HelpExampleRpc("getpqblockview", "\"blockhash\"")},
+        [&](const RPCHelpMan& self, const JSONRPCRequest& request) -> UniValue
+{
+    ChainstateManager& chainman = EnsureAnyChainman(request.context);
+    const uint256 hash{ParseHashV(request.params[0], "blockhash")};
+    LOCK(cs_main);
+    const CBlockIndex* index{chainman.m_blockman.LookupBlockIndex(hash)};
+    if (!index) throw JSONRPCError(RPC_INVALID_ADDRESS_OR_KEY, "Block not found");
+
+    UniValue result{UniValue::VOBJ};
+    result.pushKV("version", 1);
+    result.pushKV("hash", hash.GetHex());
+    result.pushKV("height", index->nHeight);
+    const auto entry{chainman.m_blockman.GetPQEntry(hash)};
+    if (!entry || entry->state == static_cast<uint8_t>(node::PQBlockState::COPIED)) {
+        result.pushKV("state", "full");
+        return result;
+    }
+    result.pushKV("state", entry->state == static_cast<uint8_t>(node::PQBlockState::PRUNED) ? "pruned" : "split");
+
+    const auto kept{chainman.m_blockman.ReadPQKept(hash)};
+    std::string error{"kept record missing"};
+    const auto info{kept ? node::PQParseKept(*kept, error) : std::nullopt};
+    CBlock block;
+    if (info) {
+        // The layout of the block with zero bytes for the bodies: enough for ids, scripts and positions.
+        const std::vector<uint8_t> layout{node::PQZeroFilled(*info)};
+        try {
+            SpanReader{layout} >> TX_WITH_WITNESS(block);
+        } catch (const std::exception&) {
+            error = "kept stream does not parse";
+        }
+    }
+    if (!info || block.vtx.empty() || block.GetHash() != hash) {
+        result.pushKV("integrity", error);
+        return result;
+    }
+    result.pushKV("integrity", "ok");
+    result.pushKV("original_size", info->original_size);
+    result.pushKV("kept_size", info->kept_size);
+    std::map<uint32_t, uint256> wtxids{info->wtxids.begin(), info->wtxids.end()};
+    UniValue txs{UniValue::VARR};
+    for (uint32_t i{0}; i < block.vtx.size(); ++i) {
+        UniValue tx{UniValue::VOBJ};
+        tx.pushKV("txid", block.vtx[i]->GetHash().GetHex());
+        // A transaction with bodies stored apart no longer hashes to its wtxid; the record kept it.
+        tx.pushKV("wtxid", wtxids.contains(i) ? wtxids.at(i).GetHex() : block.vtx[i]->GetWitnessHash().GetHex());
+        UniValue moved{UniValue::VARR};
+        for (const node::PQDirectoryEntry& item : info->directory) {
+            if (item.field.tx != i || item.field.input >= block.vtx[i]->vin.size()) continue;
+            const auto& stack{block.vtx[i]->vin[item.field.input].scriptWitness.stack};
+            UniValue body{UniValue::VOBJ};
+            body.pushKV("vin", item.field.input);
+            body.pushKV("witness_index", item.field.stack);
+            body.pushKV("kind", item.field.kind == node::PQ_KIND_SIGNATURE ? "signature" : "pubkey");
+            body.pushKV("offset", item.offset);
+            body.pushKV("size", node::PQBodySize(item.field.kind));
+            body.pushKV("witness_script", stack.empty() ? "" : HexStr(stack.back()));
+            moved.push_back(std::move(body));
+        }
+        if (!moved.empty()) tx.pushKV("moved", std::move(moved));
+        txs.push_back(std::move(tx));
+    }
+    result.pushKV("tx", std::move(txs));
     return result;
 },
     };
@@ -4317,6 +4557,10 @@ void RegisterBlockchainRPCCommands(CRPCTable& t)
         {"blockchain", &listprunelocks},
         {"blockchain", &setprunelock},
         {"blockchain", &pruneblockchain},
+        {"blockchain", &getpqstorageinfo},
+        {"blockchain", &getpqblockview},
+        {"blockchain", &processpqstorage},
+        {"blockchain", &exportpqstorage},
         {"blockchain", &verifychain},
         {"blockchain", &scriptthreadsinfo},
         {"blockchain", &setscriptthreadsenabled},

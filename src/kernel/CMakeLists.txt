@@ -34,6 +34,8 @@ add_library(bitcoinkernel
   ../hash.cpp
   ../logging.cpp
   ../node/blockstorage.cpp
+  ../node/blockstorage_pq.cpp
+  ../node/pqstorage.cpp
   ../node/chainstate.cpp
   ../node/dbcache.cpp
   ../node/utxo_snapshot.cpp
