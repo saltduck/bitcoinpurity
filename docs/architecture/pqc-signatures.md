@@ -215,8 +215,9 @@ Local to a node and independent of the consensus rules.
 | Reading | `BlockManager::ReadRawBlock` | Looks the position up in the manifest first; every caller that reads a block by index or position is served through it |
 | Validation record | `Chainstate::ConnectBlock` | With script checks and the mode on, collects the fields of inputs that spend a native P2WSH output committing to a recognized script |
 | The pass | `Chainstate::FlushStateToDisk` | Runs after a complete flush on the active chainstate |
-| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs a block with deleted bodies disconnected waits in `m_pq_waiting_candidates`; nothing is marked invalid |
-| Restore | `ChainstateManager::AcceptBlock` | A requested complete block for a block with deleted bodies goes to `RestorePQBlock` instead of a block file |
+| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs a block with deleted bodies disconnected waits in `m_pq_waiting_candidates`; nothing is marked invalid. `BlockManager::PQPassBlocker` keeps a pass from running while blocks are disconnected |
+| Restore and repair | `ChainstateManager::AcceptBlock` | A requested complete block for a block with deleted bodies, or for one marked corrupt, is checked with `CheckBlock` and `ContextualCheckBlock` and goes to `RestorePQBlock` instead of a block file |
+| Verification | `CVerifyDB::VerifyDB` | Stops at a block with deleted bodies |
 | Startup | `src/init.cpp`, `src/node/blockmanager_args.cpp` | Options, the combinations refused, and the announced services. The marker `blocks/pqv1/PRUNED` lets startup refuse `-reindex-chainstate` before any database is open |
 | RPC | `src/rpc/blockchain.cpp` | `getpqstorageinfo`, `getpqblockview`, `processpqstorage`, `exportpqstorage` |
 
@@ -227,9 +228,19 @@ Design choices:
   undo data needs no second location, and export can rebuild the original
   file with every block at its old position.
 - **A block with deleted bodies looks pruned to the rest of the node**
-  (`BLOCK_HAVE_DATA` cleared, the "have pruned" flag set), which reuses the
+  (`BLOCK_HAVE_DATA` cleared, `m_have_pruned` set in memory), which reuses the
   existing handling of missing blocks in RPC, peer serving and index checks.
   It differs in keeping `BLOCK_HAVE_UNDO` and in being restorable in place.
+  The database flag of `-prune` is kept apart as `m_have_pruned_files`: the
+  mode never writes it, and that data is missing is derived from the manifest
+  at every start. A datadir whose blocks were all restored therefore starts
+  in any mode again.
+- **A complete copy is identified by the block itself.** The header fixes the
+  transactions and the witness commitment fixes every witness, so the restore
+  path does not depend on the kept record being intact. With a good kept
+  record only the bodies are written; otherwise the records are made again.
+- **Restored means kept.** The manifest entry remembers that a block was
+  restored, and a pass does not delete it again, in this run or a later one.
 - **The manifest wins at startup.** Whatever step an operation stopped at, the
   committed manifest says which files count; everything else is removed or
   set aside. The test option `-pqstoragecrashpoint=<n>` exits the process at
@@ -237,7 +248,10 @@ Design choices:
   manifest batch (3), after releasing the original (4), after `PRUNED` is on
   disk (5), after the body file is removed (6), after an exported file is in
   place (7), after its manifest entries are erased (8), and after restored
-  bodies are written (9).
+  bodies are written (9). `-pqstoragecrashfile=<n>` limits the exit to one
+  block file, so that it can be placed in a file that has kept and body
+  records. Step 10 exits nowhere: it makes `invalidateblock` flush completely
+  after the first block, the moment at which a pass must not run.
 
 Tests: `src/test/pqstorage_tests.cpp` and
 `test/functional/feature_pqc_storage.py`.

@@ -56,6 +56,9 @@ cannot be combined with `-prune` or `-txindex`, and needs a complete archive
 source for deep reorganizations, reindexing and initial download by others.
 It will not disconnect a block with deleted bodies: a competing chain that
 would need it waits until the complete block is supplied, which restores it.
+A restored block is not deleted again, and a block whose stored records are
+damaged is repaired the same way. When every block is restored the datadir is
+an ordinary complete one again.
 `getpqstorageinfo` reports the state and the blocks waited for,
 `getpqblockview` shows what is kept of a block, and `exportpqstorage` rebuilds
 the original block files when nothing is missing. The mode changes no

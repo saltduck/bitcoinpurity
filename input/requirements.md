@@ -14,9 +14,14 @@ shared authorization prototype (owner, 2026-12-23).
   than the retention depth are split into kept records, body records and
   complete copies; in prune mode the body records are then deleted.
 - A block with deleted bodies is reported as unavailable, never served with
-  holes. The node announces limited service, refuses `-reindex` and
+  holes. The node announces limited service, refuses `-reindex`, `-prune` and
   `-reindex-chainstate` where they cannot work, and will not disconnect such a
-  block. A complete copy of the block from any source restores it.
+  block. A complete copy of the block from any source restores it, and
+  repairs a block whose stored records are damaged; a restored block is not
+  deleted again.
+- Before the pull request the change is reviewed by independent agents and
+  every confirmed finding is fixed with a test where one is possible
+  (2026-12-23).
 - RPCs to inspect the state, run a pass, view what is kept of a block and
   rebuild the original block files.
 - Unit tests for the record formats, and a functional test with three nodes
