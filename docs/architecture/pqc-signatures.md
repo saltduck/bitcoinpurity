@@ -241,6 +241,13 @@ Design choices:
   record only the bodies are written; otherwise the records are made again.
 - **Restored means kept.** The manifest entry remembers that a block was
   restored, and a pass does not delete it again, in this run or a later one.
+- **Nothing is read on trust.** The manifest entry holds the SHA-256 of the
+  complete block, and every read from `pqv1` is compared with it, for a
+  copied block as for a reassembled one. Without that a repair that writes
+  into a file other entries still point into would hand out one block's bytes
+  as another's. A block found unreadable is marked so in the manifest, so
+  that a restart does not forget it, and `BlockManager::IsPQUnreadable` reads
+  the converted blocks a chain switch is about to disconnect.
 - **The manifest wins at startup.** Whatever step an operation stopped at, the
   committed manifest says which files count; everything else is removed or
   set aside. The test option `-pqstoragecrashpoint=<n>` exits the process at
@@ -251,7 +258,8 @@ Design choices:
   bodies are written (9). `-pqstoragecrashfile=<n>` limits the exit to one
   block file, so that it can be placed in a file that has kept and body
   records. Step 10 exits nowhere: it makes `invalidateblock` flush completely
-  after the first block, the moment at which a pass must not run.
+  after the first block, the moment at which a pass must not run. Step 11
+  exits between the marker of deleted bodies and the manifest batch.
 
 Tests: `src/test/pqstorage_tests.cpp` and
 `test/functional/feature_pqc_storage.py`.

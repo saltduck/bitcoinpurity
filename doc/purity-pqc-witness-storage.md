@@ -266,51 +266,65 @@ Regtest only. Options: `-pqwitnessstorage=off|split|prune` (default off) and
   is removed. No pass runs while a snapshot is validated in the background, or
   while `invalidateblock` or a reorganization is disconnecting blocks.
 - **Manifest (ST10, ST11).** Entries in the block index database keyed by
-  block hash: state, generation, original file and position, the positions of
-  the records, and whether the block was restored. A block without entry is in
-  its original file. Reading a block by its original position goes through the
-  manifest, so no caller changes. A split block that fails a check, or whose
-  file is missing or too short, is marked corrupt, reported and no longer
-  served; a file that is there and cannot be opened is an error of that read
-  only. At startup the manifest decides: an original file that a committed
-  manifest replaces is removed, a body file whose blocks are all `PRUNED` is
-  removed, temporary files are removed, and files no manifest names are moved
-  to `pqv1/quarantine`.
+  block hash: format version, state, generation, original file and position,
+  the positions of the records, the SHA-256 of the complete block, and two
+  marks, restored and corrupt. A block without entry is in its original file.
+  Reading a block by its original position goes through the manifest, so no
+  caller changes. Every block read from the files in `pqv1`, split or copied,
+  is compared with the hash in its entry. A block that fails that or another
+  check, or whose file is missing or too short, is marked corrupt, reported
+  and no longer served; the mark is written to the manifest with the next
+  block index write and stays until the block is stored again. A file that is
+  there and cannot be opened is an error of that read only. At startup the
+  manifest decides: an original file that a committed manifest replaces is
+  removed, a body file whose blocks are all `PRUNED` is removed, temporary
+  files are removed, files no manifest names are moved to `pqv1/quarantine`,
+  and a block whose records do not lie inside their files is marked corrupt.
+  An entry of another format version stops the start.
 - **Block index (ST11).** A block with deleted bodies has `BLOCK_HAVE_DATA`
   cleared and keeps `BLOCK_HAVE_UNDO`; the consistency check allows that
   combination only for such a block. Undo files are not touched. That block
   data is missing is derived from the manifest at every start; the database
   flag that `-prune` sets is not used, so a datadir whose blocks were all
   restored is an ordinary complete datadir again.
-- **Reorganization (ST12).** `FindMostWorkChain` does not select a chain whose
-  fork point lies below a block with deleted bodies: the candidate waits, is
-  not marked invalid, and the blocks needed are listed by `getpqstorageinfo`.
-  `invalidateblock` refuses in the same case before disconnecting anything.
-  Verification at startup and `verifychain` stop at a block with deleted
-  bodies, as they do at a pruned block.
+- **Reorganization (ST12).** `FindMostWorkChain` does not select a chain
+  whose fork point lies below a block that cannot be read, because its bodies
+  were deleted or its records are damaged; converted blocks on the way are
+  read to find out. The candidate waits, is not marked invalid, and the
+  blocks needed are listed by `getpqstorageinfo`. `invalidateblock` refuses
+  in the same case before disconnecting anything. Verification at startup and
+  `verifychain` stop at such a block, as they do at a pruned block.
 - **Restore and repair (ST12).** A complete block received for a block with
   deleted bodies, or for a block marked corrupt, by `submitblock` or from a
-  peer that was asked for it, is checked against its index entry: the header
-  gives the transactions and the witness commitment gives every witness. If
-  the kept record is still good the bodies are appended to the body file;
-  otherwise both records are made again from the validation record, or the
-  block is kept whole. Waiting candidates are then reconsidered. A restored
-  block is not deleted again, and with it the body file of its block file
-  stays. A failure to write is the node's own: the block stays as it was and
-  whoever supplied it is not treated as misbehaving.
+  peer asked with `getblockfrompeer`, is checked against its index entry: the
+  header gives the transactions and the witness commitment gives every
+  witness. If the kept record is still good the bodies are appended to the
+  body file; otherwise both records are made again from the validation
+  record, or the block is kept whole. Waiting candidates are then
+  reconsidered. A restored block is not deleted again, and with it the body
+  file of its block file stays. A failure to write is the node's own: the
+  block stays as it was and whoever supplied it is not treated as
+  misbehaving.
 - **Services (ST13 to ST15).** In prune mode, whenever a block has deleted
-  bodies, and when a file of a converted block is missing at startup, the node
-  does not announce `NODE_NETWORK`, and it answers `getblocks` as a pruned
-  node does. `getblock` and the REST block interface answer "Block not
-  available (post-quantum witness data deleted)". Refused at startup, judged
-  by the files in `blocks/pqv1` and not counting its quarantine directory:
-  `-txindex` and `-prune` with converted files, `-reindex` and `-reindex=auto`
-  with converted files, and `-reindex-chainstate` with deleted bodies. A
-  failed load of the databases is not answered with a rebuild while converted
-  files exist. `exportpqstorage`, with the mode off, rebuilds the original
-  block files of every converted file without deleted bodies.
-  `getblocklocations` refuses a converted block, and `size_on_disk` counts the
-  files in `pqv1` in place of the removed block files.
+  bodies, and when a block is known to be unreadable at startup, the node
+  does not announce `NODE_NETWORK`, also after a snapshot has been validated,
+  and it answers `getblocks` as a pruned node does. For a block with deleted
+  bodies `getblock` answers "Block not available (post-quantum witness data
+  deleted)" and the REST block interface the same with the block hash in
+  place of the word "Block". Refused at startup, judged by the files in
+  `blocks/pqv1` and not counting its quarantine directory: `-txindex` and
+  `-prune` with converted files, `-reindex` and `-reindex=auto` with
+  converted files, and `-reindex-chainstate` with deleted bodies. A failed
+  load of the databases is not answered with a rebuild while converted files
+  exist. `exportpqstorage`, with the mode off, writes the block index and
+  then rebuilds the original block files of every converted file without
+  deleted bodies. `getblocklocations` and `getblockfileinfo` refuse a
+  converted block or file, and `size_on_disk` counts the files in `pqv1` in
+  place of the removed block files.
+
+The manifest format is the one of this document. A datadir written by an
+earlier commit of the same change has entries without a format version and
+is refused.
 
 Where the prototype falls short of the rules:
 
@@ -355,17 +369,23 @@ deletion experiment on regtest.
   `test/functional/feature_pqc_storage.py` (see TASK-20261223-0928-04):
   - B01, including the exact height at which a file is converted;
   - B02 for a block without a validation record;
-  - B03 for records in one body file per block file, with damage to a body
-    record, a missing kept file and a missing copy file, each repaired from a
-    complete copy;
-  - B04 as a process exit at each of nine steps, on a block file that has
-    kept and body records; this is not a power failure;
-  - B05 for `invalidateblock`, for a competing chain whose fork point has
+  - B03 for records in one body file per block file, with a changed byte in
+    a body record and in a copied block, a missing kept file and a copy file
+    cut short, each reported, never served changed, and repaired from a
+    complete copy, also across a restart after only one block was repaired;
+  - B04 as a process exit at each of ten steps, on a block file that has
+    kept and body records, and a hard stop right after an export; this is
+    not a power failure;
+  - B05 for `invalidateblock` across a block with deleted bodies and across
+    one with damaged records, for a competing chain whose fork point has
     blocks with deleted bodies below and above it, for a restart while it
-    waits, and for a pass that would run while blocks are disconnected;
+    waits, for a candidate that waits with nothing missing below the fork,
+    and for a pass that would run while blocks are disconnected;
   - B06 for RPC, for a peer that asks for a split, a copied, a recent, a
-    corrupt and a deleted block and for what the node has, for the announced
-    services, the options refused at startup, and export.
+    corrupt and a deleted block and for what the node has, for a block
+    fetched from a peer to restore and to repair, for the announced
+    services, the options refused at startup, verification with
+    `-checkblocks=0`, and export.
 - **Confirmed by an executable model** of ST5 to ST7 (see
   TASK-20261223-0928-02): blocks with a shared authorization transaction and
   with ordinary T1 spends split and reassemble to the original bytes; the
@@ -373,11 +393,13 @@ deletion experiment on regtest.
   scripts stay in the kept record; damaged, truncated, exchanged and reordered
   records are rejected; a kept record alone is not readable as a block.
 - **Not tested:** assumevalid and assumeutxo (regtest has neither by
-  default); a wallet rescan; the REST interface; restoring a block received
-  from a peer rather than by RPC; loss of power; missing undo data; the
-  optional indexes (block filter, coin statistics) running on a node with
-  converted or deleted blocks; a reader that races with a pass; the `rpc`
-  fuzz target, whose lists name the new commands but which was not built.
+  default), including the announced services after a snapshot; a wallet
+  rescan; the REST interface; loss of power; missing undo data; the optional
+  indexes (block filter, coin statistics) running on a node with converted or
+  deleted blocks; a reader that races with a pass; a chain switch that meets
+  a block whose records are damaged only after the check before it; the
+  `rpc` fuzz target, whose lists name the new commands but which was not
+  built.
 - **Not reproduced:** the exact bytes of the draft's disk vector, whose vector
   file was not available. The model's block differs from it by the 8 bytes of
   its coinbase.
