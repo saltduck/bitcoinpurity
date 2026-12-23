@@ -591,6 +591,11 @@ Cap'n Proto was later raised to 1.5.0 with the upstream macOS `accept()` backpor
 listed in `depends/packages/capnp.mk`; the libmultiprocess pin and the IPC wire
 contract are unchanged.
 
+Cap'n Proto is now 1.6.1 without local patches (Core #37217, TASK-20261221-2344-01):
+the macOS `accept()`, `atomicAddRef` and futex-read backports are part of that
+release. Generated bindings must be rebuilt with the 1.6.1 compiler; there is no
+schema, wire, database or configuration migration.
+
 IPC restoration builds bitcoin-node and bitcoin-gui on Linux/macOS. Local C++
 template getters return owned snapshots; consumers of the old const/reference
 C++ signatures need recompilation. Existing wire methods retain their ordinals;
