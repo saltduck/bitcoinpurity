@@ -29,6 +29,28 @@ Wallets keep giving out dual-path addresses for receiving and create
 post-quantum-only outputs only from transactions shown to be impossible on a
 chain without these rules.
 
+## Post-quantum witness storage (candidate)
+
+Candidate specification, not implemented:
+[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+
+A local storage mode with three settings: original files, split, and split
+with deletion. For a fully validated block buried at least 2016 blocks by
+default, the node moves the bodies of the ML-DSA-65 public keys and signatures
+that validation verified into a separate file and may later delete that file.
+Headers, transactions without witness, scripts, ordinary witness elements,
+length prefixes, hash type bytes and the original wtxids stay. Only the
+single-signature script, the ML-DSA branch of the dual-path script and the
+multisignature script are recognized; anything else is kept whole. Deleting
+one pair saves about 5227 bytes.
+
+A node that has deleted bodies cannot return those blocks or transactions in
+full and reports the data as unavailable; it does not announce full history,
+cannot be combined with `-prune` or an unadapted `-txindex`, and needs a
+complete archive source for deep reorganizations, reindexing and initial
+download by others. The mode changes no consensus rule and no network
+message, and does not reduce what a node first downloads.
+
 ## Post-quantum signatures (regtest prototype)
 
 Consensus rules are specified in

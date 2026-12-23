@@ -177,3 +177,18 @@ Not implemented. Where it would touch the code at commit `67dae29`:
 The shared path is the one place where consensus recognizes a template. It is
 limited to T1 so that grouping is a byte comparison of scripts and no script
 has to be executed for a secondary input.
+
+## Witness storage candidate
+
+Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+Not implemented, local to a node and independent of the consensus rules.
+
+| Area | Today | Needed |
+|---|---|---|
+| Validation | Nothing records which witness elements were verified | A persistent record written when a block is connected with script checks; blocks below the assumevalid block have none |
+| Block files | `blkNNNNN.dat`, obfuscated with `xor.dat` | A separate directory with kept records (`PQB1`) and body records (`PQW1`), written beside the original and switched atomically |
+| Block index | `BLOCK_HAVE_DATA`, and `BLOCK_HAVE_UNDO` implies it | A new database version that separates complete, split, pruned and undo availability |
+| Reading | `ReadBlock` returns a complete block or fails | Reassemble and verify a split block; report missing data for a pruned one |
+| Services | `NODE_NETWORK`, or `NODE_NETWORK_LIMITED` with `-prune` | Announce only what can be served; limited service needs the last 288 complete blocks |
+| Indexes | `txindex` stores an offset into the original serialization | Adapt or exclude |
+| Reorganization | Needs block and undo data of the disconnected blocks | Check availability before switching and refill from an archive source |

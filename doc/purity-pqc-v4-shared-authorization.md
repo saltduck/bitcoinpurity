@@ -40,7 +40,8 @@ and runs G verifications, instead of N.
 - Block weight (4,000,000), the witness discount and static signature
   operation counting are unchanged.
 - The local witness storage scheme of the same draft does not change the set of
-  valid blocks. It is not specified here.
+  valid blocks. It is specified in
+  [purity-pqc-witness-storage.md](purity-pqc-witness-storage.md).
 
 ## 3. Notation
 
@@ -327,6 +328,4 @@ Read from the source at commit `67dae29`; none of this is implemented.
 5. The draft's research option of a 16-fold discount for verified keys and
    signatures assumes a block of 32,000,000 vB. It is not part of this
    document.
-6. Whether the local witness storage scheme of the draft becomes a separate
-   specification.
-7. The open questions of v3 section 22 remain.
+6. The open questions of v3 section 22 remain.

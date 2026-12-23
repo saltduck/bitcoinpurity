@@ -27,8 +27,15 @@ Owner decisions for version 4:
   operation counting are unchanged.
 - Wallets apply strict isolation checks before creating post-quantum-only
   outputs and keep giving out T2 addresses for receiving.
-- The local witness storage scheme of the same draft is not specified yet.
-- Tracked in TASK-20261223-0928-01.
+- The local witness storage scheme of the same draft is a separate candidate
+  specification, [doc/purity-pqc-witness-storage.md](../doc/purity-pqc-witness-storage.md):
+  after full validation and burial, a node may store apart and later delete
+  the bodies of verified ML-DSA-65 keys and signatures, keeping every other
+  byte of the block, and must then stop announcing or serving complete
+  history. It is local, changes no consensus rule and is independent of
+  shared authorization.
+- Tracked in TASK-20261223-0928-01 (shared authorization) and
+  TASK-20261223-0928-02 (storage).
 
 ## Post-quantum signatures, version 3 design (2026-12-22)
 

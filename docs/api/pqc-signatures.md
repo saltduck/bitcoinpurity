@@ -82,3 +82,19 @@ An implementation has to add to this contract:
 Standardness needs no new exemption: a secondary input's witness is one
 34-byte element, and the primary input has the one pair that is already
 deducted.
+
+## Witness storage candidate
+
+Not implemented. The candidate rules are in
+[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md);
+all names are proposals. An implementation has to add to this contract:
+
+- a regtest option with the modes `off`, `split` and `prune`, a retention
+  depth with default 2016 and a lower bound of 291, and refusal to start
+  together with `-prune` or an unadapted `-txindex`;
+- for a block whose bodies were deleted, an error from `getblock`,
+  `getrawtransaction` and the REST block interfaces that says the data is
+  unavailable, distinct from "not found";
+- an optional `getpqblockview` that returns txid, stored wtxid, scripts,
+  missing ranges, original size and integrity state, and no broadcastable hex;
+- service bits that match what the node can serve.
