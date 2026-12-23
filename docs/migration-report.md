@@ -22,8 +22,8 @@ libevent does not provide the limit by itself:
   seconds was still connected after 20 seconds, on the sources before this change.
 
 The deadline uses `evhttp_set_bevcb`, `evbuffer_add_cb`,
-`bufferevent_set_timeouts` and `bufferevent_getfd`, which are public in every
-accepted libevent version. libevent sources and the `depends` patches are
+`bufferevent_set_timeouts` and `bufferevent_trigger_event`, which are public in
+every accepted libevent version. libevent sources and the `depends` patches are
 unchanged. See the [architecture](architecture/http-request-deadline.md) and the
 [compatibility contract](api/http-request-deadline.md).
 

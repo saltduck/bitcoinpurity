@@ -11,9 +11,14 @@ REST clients:
   request, including its body.
 
 A client that has not completed its request in time is disconnected without an
-HTTP response, like an idle client. The time the node takes to answer a
-complete request is not limited by this option. Every request on a persistent
-connection gets its own deadline.
+HTTP response, like an idle client. A request whose last bytes arrive after the
+deadline is not handled: the client is disconnected and may get status 408
+first. The time the node takes to answer a complete request is not limited by
+this option.
+
+Every request on a persistent connection gets its own deadline. If the first
+bytes of a request arrive together with the previous request, its deadline
+starts when the previous response is complete.
 
 A client that needs longer than the timeout to upload one request, for example
 a large body over a slow link, is now disconnected. Before, it stayed

@@ -34,13 +34,27 @@ runs in the HTTP event loop thread.
   that is left until the deadline. When that timeout ends, libevent closes the
   connection as it does for an idle one.
 - If bytes are read after the deadline, before libevent processed the read
-  timeout, it shuts down the receiving side of the socket and sets a read
-  timeout of one millisecond. libevent then closes the connection at the end
-  of the stream or at the timeout. If those bytes completed the request, it
-  is answered first.
-- `http_request_cb` receives the complete request. It removes the entry and
-  restores both timeouts to `-rpcservertimeout`, so the next request on the
-  connection starts with a whole idle timeout and its own deadline.
+  timeout, it queues a timeout event for the bufferevent with
+  `bufferevent_trigger_event`. libevent runs the event from the event loop and
+  closes the connection as for the read timeout, whatever arrives in between.
+- `http_request_cb` receives the complete request and removes the entry. If
+  the deadline has passed, it does not hand the request to a worker thread and
+  answers it with status 408, after which libevent closes the connection.
+  Otherwise it restores both timeouts to `-rpcservertimeout`, so the next
+  request on the connection starts with a whole idle timeout.
+- When a response is complete, bytes that were read along with its request
+  are the beginning of the next request. libevent reads the rest from then on,
+  so the completion callback of the response records the time as the start of
+  that request.
+
+Both checks compare the same start time with a clock that does not go back.
+A request for which the timeout event is queued is therefore never handed to
+a worker thread.
+
+The read timeout serves as the deadline timer because libevent owns it and
+removes it with the connection. libevent does not tell when it closes a
+connection whose request is not complete, so a timer of the node's own could
+run for a connection that is gone.
 
 libevent 2.1.9 and later do not read from a connection while a complete
 request is being handled, and for earlier versions `http_request_cb` already
@@ -64,8 +78,7 @@ timeout. A connection that is still open has no entry that old.
 - libevent reads its clock once per loop iteration, and that clock can be a
   coarse one, so the connection can close a few milliseconds before the deadline.
 - Upstream restarts the deadline of a partly received request while a response
-  goes out. Here the bytes of such a request are not read before the response
-  is complete, and the deadline starts at the first read after it.
-- On Linux a socket still receives after `shutdown(SHUT_RD)`. A client that
-  passed the deadline is closed at the first read that finds no bytes waiting.
+  goes out. Here it starts when the response is complete.
+- A request whose last bytes are read after the deadline gets status 408 if
+  libevent sends it before it closes the connection. Upstream sends nothing.
 - This branch has no `-rpcmaxconnections`.

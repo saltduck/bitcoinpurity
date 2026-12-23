@@ -8,6 +8,7 @@ from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than_or_equal, str_to_b64str
 
 import http.client
+import signal
 import socket
 import time
 import urllib.parse
@@ -119,6 +120,9 @@ class HTTPBasicsTest (BitcoinTestFramework):
         self.check_unfinished_request_timeout(urlNode2, f'GET /{"x" * 1000} HTTP/1.1\r\n\r\n'.encode(), RPCSERVERTIMEOUT / 4)
         # With a steady stream, a read is due whenever the deadline passes.
         self.check_unfinished_request_timeout(urlNode2, b'POST / HTTP/1.1\r\nContent-Length: 100000\r\n\r\n' + b"x" * 100000, 0.001)
+        self.check_pipelined_request_timeout(urlNode2, authpair)
+        if hasattr(signal, "SIGSTOP"):
+            self.check_request_completed_after_deadline(urlNode2, authpair)
         self.check_slow_request_keeps_connection(urlNode2, headers)
 
         # The node also closed the idle RPC connection of the test framework.
@@ -127,12 +131,17 @@ class HTTPBasicsTest (BitcoinTestFramework):
 
     def check_unfinished_request_timeout(self, url, request, interval):
         sock = socket.create_connection((url.hostname, url.port))
-        sock.settimeout(interval)
         start = time.monotonic()
-        for i in range(len(request)):
+        self.send_until_disconnected(sock, request, interval, start)
+
+    def send_until_disconnected(self, sock, data, interval, start):
+        """Send one byte per interval until the node disconnects, which it
+        must not do before the deadline of a request that began at start."""
+        sock.settimeout(interval)
+        for i in range(len(data)):
             assert time.monotonic() - start < 10 * RPCSERVERTIMEOUT, "client still connected long after the deadline"
             try:
-                sock.sendall(request[i:i + 1])
+                sock.sendall(data[i:i + 1])
                 assert_equal(sock.recv(1), b"")
                 break
             except socket.timeout:
@@ -141,6 +150,48 @@ class HTTPBasicsTest (BitcoinTestFramework):
                 break
         # libevent reads a coarse clock, so its timeouts can end slightly early.
         assert_greater_than_or_equal(time.monotonic() - start, RPCSERVERTIMEOUT - 0.1)
+        sock.close()
+
+    def post_request(self, authpair, method):
+        body = f'{{"method": "{method}"}}'
+        return f'POST / HTTP/1.1\r\nAuthorization: Basic {str_to_b64str(authpair)}\r\nContent-Length: {len(body)}\r\n\r\n{body}'.encode()
+
+    def check_pipelined_request_timeout(self, url, authpair):
+        self.log.info("Check the deadline of a request whose first bytes arrive with the previous request")
+        sock = socket.create_connection((url.hostname, url.port))
+        unfinished = f'GET /{"x" * 1000} HTTP/1.1\r\n\r\n'.encode()
+        sock.sendall(self.post_request(authpair, "getbestblockhash") + unfinished[:10])
+        response = http.client.HTTPResponse(sock)
+        response.begin()
+        assert b'"error":null' in response.read()
+        # The node can receive the rest of the second request from now on,
+        # so its deadline doesn't wait for the next bytes.
+        start = time.monotonic()
+        time.sleep(RPCSERVERTIMEOUT * 0.75)
+        self.send_until_disconnected(sock, unfinished[10:], RPCSERVERTIMEOUT / 4, start)
+        assert time.monotonic() - start < RPCSERVERTIMEOUT * 1.5
+
+    def check_request_completed_after_deadline(self, url, authpair):
+        self.log.info("Check that a request that is completed after its deadline is not handled")
+        sock = socket.create_connection((url.hostname, url.port))
+        request = self.post_request(authpair, "getbestblockhash")
+        sock.sendall(request[:-1])
+        time.sleep(RPCSERVERTIMEOUT / 4)
+        # Keep the node from running until the deadline has passed, so that it
+        # finds the last byte of the request and the passed deadline together.
+        process = self.nodes[2].process
+        process.send_signal(signal.SIGSTOP)
+        try:
+            time.sleep(RPCSERVERTIMEOUT)
+            sock.sendall(request[-1:])
+        finally:
+            process.send_signal(signal.SIGCONT)
+        sock.settimeout(self.rpc_timeout)
+        try:
+            response = sock.recv(1024)
+        except ConnectionError:
+            response = b""
+        assert response == b"" or response.startswith(b"HTTP/1.1 408"), response
         sock.close()
 
     def check_slow_request_keeps_connection(self, url, headers):

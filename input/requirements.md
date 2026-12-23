@@ -11,6 +11,12 @@ The deadline ends when the request is complete, so a slow RPC keeps its
 connection, and every request on a persistent connection gets its own deadline.
 `-rpcservertimeout=0` keeps meaning no timeout.
 
+Review of the first implementation (2026-12-23) adds: once the deadline has
+passed, bytes that keep arriving must not delay the disconnection, and a
+request that is completed after its deadline must not be handled. The deadline
+of a request whose first bytes arrive together with the previous request must
+not wait for further bytes; it starts when the previous response is complete.
+
 The upstream commits cannot be cherry-picked. They change the socket-based HTTP
 server that Core wrote to replace libevent, while this branch serves HTTP with
 libevent's evhttp. Before implementing, verify with a test whether the libevent

@@ -270,6 +270,12 @@ std::string RequestMethodString(HTTPRequest::RequestMethod m)
     assert(false);
 }
 
+/** Whether the deadline of a request, whose first bytes arrived at start, has passed */
+static bool RequestOverdue(SteadyClock::time_point start, SteadyClock::time_point now)
+{
+    return now - start >= g_request_timeout;
+}
+
 /**
  * Called when the input buffer of a connection changes.
  *
@@ -296,20 +302,14 @@ static void http_input_cb(evbuffer*, const evbuffer_cb_info* info, void* arg)
         return;
     }
 
-    auto remaining{std::chrono::ceil<std::chrono::milliseconds>(it->second + g_request_timeout - now)};
-    if (remaining <= 0ms) {
-        // These bytes arrived before libevent noticed that the read timeout
-        // ended. Receive nothing more, so that later bytes can't put the
-        // timeout off again. If these bytes complete the request, it still
-        // gets its response.
-#ifdef WIN32
-        shutdown(bufferevent_getfd(bev), SD_RECEIVE);
-#else
-        shutdown(bufferevent_getfd(bev), SHUT_RD);
-#endif
-        remaining = 1ms;
+    if (RequestOverdue(it->second, now)) {
+        // These bytes were read before libevent processed the read timeout.
+        // Have it close the connection as it does for that timeout, from the
+        // event loop and whatever arrives in the meantime.
+        bufferevent_trigger_event(bev, BEV_EVENT_READING | BEV_EVENT_TIMEOUT, BEV_TRIG_DEFER_CALLBACKS);
+        return;
     }
-    const timeval read_timeout{MillisToTimeval(remaining)};
+    const timeval read_timeout{MillisToTimeval(std::chrono::ceil<std::chrono::milliseconds>(it->second + g_request_timeout - now))};
     const timeval write_timeout{MillisToTimeval(g_request_timeout)};
     bufferevent_set_timeouts(bev, &read_timeout, &write_timeout);
 }
@@ -331,10 +331,19 @@ static void http_request_cb(struct evhttp_request* req, void* arg)
 {
     evhttp_connection* conn{evhttp_request_get_connection(req)};
     if (g_request_timeout > 0s) {
+        bufferevent* bev{evhttp_connection_get_bufferevent(conn)};
+        if (const auto it{g_request_starts.find(bev)}; it != g_request_starts.end()) {
+            const bool overdue{RequestOverdue(it->second, SteadyClock::now())};
+            g_request_starts.erase(it);
+            if (overdue) {
+                // The last bytes of the request were read after its deadline.
+                // Don't handle it. libevent closes the connection after this reply.
+                evhttp_send_error(req, HTTP_REQUEST_TIMEOUT, nullptr);
+                return;
+            }
+        }
         // The request is complete, so its deadline no longer applies. The next
         // request on this connection starts with the whole read timeout again.
-        bufferevent* bev{evhttp_connection_get_bufferevent(conn)};
-        g_request_starts.erase(bev);
         const timeval timeout{MillisToTimeval(g_request_timeout)};
         bufferevent_set_timeouts(bev, &timeout, &timeout);
     }
@@ -342,6 +351,12 @@ static void http_request_cb(struct evhttp_request* req, void* arg)
     {
         g_requests.AddRequest(req);
         evhttp_request_set_on_complete_cb(req, [](struct evhttp_request* req, void*) {
+            if (g_request_timeout > 0s) {
+                // Bytes that were read along with this request are the start
+                // of the next one. libevent reads the rest of it from now on.
+                bufferevent* bev{evhttp_connection_get_bufferevent(evhttp_request_get_connection(req))};
+                if (evbuffer_get_length(bufferevent_get_input(bev)) > 0) g_request_starts[bev] = SteadyClock::now();
+            }
             g_requests.RemoveRequest(req);
         }, nullptr);
         evhttp_connection_set_closecb(conn, [](evhttp_connection* conn, void* arg) {
