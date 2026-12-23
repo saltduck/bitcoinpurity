@@ -23,6 +23,8 @@ numbers.
 
 - [TASK-20261222-0010-01: HTTP request completion deadline (Core #36204)](TASK-20261222-0010-01.md)
 
+- [TASK-20261221-2330-01: Transaction deserialization limits (Core #36906)](TASK-20261221-2330-01.md)
+
 - [TASK-20261217-1150-01: Test cross-compiled CI binaries on target systems](TASK-20261217-1150-01.md)
 
 - [TASK-001: Baseline provenance, minimal C source, and conditional build](TASK-001.md)

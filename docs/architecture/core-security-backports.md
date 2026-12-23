@@ -28,8 +28,19 @@ Adaptations also match the official
   rather than upstream's blockstorage.h and kernel/chain.h. Widen allocation
   calculations and truncate/allocate offsets; use FileSeek64/FileTell64 and
   Windows _fseeki64/_ftelli64/_chsize_s. Keep the existing allocation rounding.
+- [#36906](https://github.com/bitcoin/bitcoin/pull/36906), commits
+  `329a79c064fe6e0d5605f3ed2789736bfbf5354c` and
+  `326292c00b7e13d55b490752d0719d616524bad9`: UnserializeTransaction reads the
+  input and output counts itself, rejects counts above MAX_INPUTS_PER_BLOCK and
+  MAX_OUTPUTS_PER_BLOCK, and only then allocates vin and vout. The latter
+  constant replaces the one in coins.cpp. TX_WITH_WITNESS_P2P additionally
+  rejects empty inputs or outputs, and is used only for transactions received
+  in tx, block, cmpctblock and blocktxn messages. This raises the smallest
+  transaction a peer can make us allocate from 10 to 60 bytes. Witness stacks
+  keep this branch's representation; upstream's serialized CScriptWitness
+  (#36895) is not a prerequisite and is not included.
 
-The changes implement CVE-2026-117350, CVE-2026-117349 and CVE-2026-117346
+The changes in #36665, #36667 and #36669 implement CVE-2026-117350, CVE-2026-117349 and CVE-2026-117346
 mitigations respectively. No dependency source changes are needed.
 
 Regression coverage uses TCP urgent data on select platforms, deterministic

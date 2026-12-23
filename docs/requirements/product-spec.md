@@ -14,6 +14,18 @@ applies. This is the behavior of Bitcoin Core [#36204](https://github.com/bitcoi
 [compatibility contract](../api/http-request-deadline.md) and
 [TASK-20261222-0010-01](../tasks/TASK-20261222-0010-01.md).
 
+## Transaction deserialization limits (Core #36906)
+
+Transactions with more than 24,390 inputs or 111,111 outputs, which can never
+fit in a block, fail deserialization everywhere before their inputs or outputs
+are read. `tx`, `block`, `cmpctblock` and `blocktxn` messages containing a
+transaction without inputs or without outputs also fail deserialization, and
+are ignored like other malformed messages. RPC can still decode transactions
+without inputs or outputs, for example for funding. Consensus is unchanged.
+See [TASK-20261221-2330-01](../tasks/TASK-20261221-2330-01.md), the
+[architecture](../architecture/core-security-backports.md) and
+[compatibility contract](../api/core-security-backports.md).
+
 ## Native tests for cross-compiled CI binaries
 
 The CI workflow runs Linux-built macOS arm64 and Windows x86_64 binaries on
