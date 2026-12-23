@@ -59,7 +59,7 @@ unmodified libmultiprocess snapshot in [Bitcoin Core #37168](https://github.com/
 Rebuild both together to pick up fixes for object destruction, disconnect races
 and socket descriptor leaks. The exact commit and archive checksum are pinned in
 [`native_libmultiprocess.mk`](../depends/packages/native_libmultiprocess.mk).
-Cap'n Proto remains at 1.5.0 with the patches listed in `depends/packages/capnp.mk`.
+Cap'n Proto is the unpatched 1.6.1 release; build the compiler tools and the runtime library from the same version.
 
 Older Purity/Knots IPC bindings are incompatible and must be regenerated. There
 is no parallel legacy endpoint.
