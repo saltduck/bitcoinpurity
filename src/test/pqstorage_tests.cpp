@@ -59,7 +59,8 @@ valtype Multisig(size_t n, int64_t m, bool repeat = false)
 std::vector<valtype> MultisigStack(size_t n, const std::set<size_t>& signers, const valtype& script)
 {
     std::vector<valtype> stack;
-    for (size_t i{n}; i-- > 0;) {
+    for (size_t left{n}; left > 0; --left) {
+        const size_t i{left - 1};
         if (signers.contains(i)) {
             stack.push_back(Sig(i));
             stack.push_back(Key(i));

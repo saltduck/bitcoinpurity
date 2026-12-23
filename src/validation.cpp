@@ -34,7 +34,6 @@
 #include <kernel/warning.h>
 #include <logging.h>
 #include <logging/timer.h>
-#include <addresstype.h>
 #include <node/blockstorage.h>
 #include <node/pqstorage.h>
 #include <node/utxo_snapshot.h>
@@ -3098,7 +3097,9 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                 if (candidates.empty()) continue;
                 // Only a native P2WSH output that commits to the script; the spend is valid if the block is.
                 const CScript& spent{view.AccessCoin(tx.vin[j].prevout).out.scriptPubKey};
-                if (spent != GetScriptForDestination(WitnessV0ScriptHash(CScript{stack.back().begin(), stack.back().end()}))) continue;
+                uint256 script_hash;
+                CSHA256().Write(stack.back().data(), stack.back().size()).Finalize(script_hash.begin());
+                if (spent != (CScript{} << OP_0 << ToByteVector(script_hash))) continue;
                 for (const auto& [index, kind] : candidates) pq_fields.push_back({i, j, index, kind});
             }
         }

@@ -15,6 +15,7 @@ import copy
 import os
 import socket
 import struct
+import sys
 
 from test_framework.address import ADDRESS_BCRT1_UNSPENDABLE
 from test_framework.blocktools import add_witness_commitment, create_block, create_coinbase
@@ -511,18 +512,26 @@ class PQCStorageTest(BitcoinTestFramework):
 
         # A file that cannot be opened just now is no fault of the blocks in it: nothing is
         # disconnected, nothing is marked, and it works when the file can be opened again.
+        # In the place of the file is something that is there and cannot be opened as a file:
+        # a directory on Windows, a socket elsewhere.
         full_file.rename(aside)
-        directory = os.getcwd()
-        os.chdir(self.pq_dir())
-        blocker = socket.socket(socket.AF_UNIX)
-        blocker.bind(full_file.name)
-        os.chdir(directory)
+        if sys.platform == "win32":
+            full_file.mkdir()
+        else:
+            directory = os.getcwd()
+            os.chdir(self.pq_dir())
+            blocker = socket.socket(socket.AF_UNIX)
+            blocker.bind(full_file.name)
+            os.chdir(directory)
         tip = node.getbestblockhash()
         assert_raises_rpc_error(-20, "could not be read", node.invalidateblock, self.blocks["single"].hash)
         assert_equal(node.getbestblockhash(), tip)
         assert_equal((self.info()["corrupt"], self.info()["refill"]), ([], []))
-        blocker.close()
-        full_file.unlink()
+        if sys.platform == "win32":
+            full_file.rmdir()
+        else:
+            blocker.close()
+            full_file.unlink()
         aside.rename(full_file)
         self.assert_complete()
 

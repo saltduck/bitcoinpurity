@@ -1249,7 +1249,7 @@ static const char* PQStorageModeName(kernel::PQStorageMode mode)
     case kernel::PQStorageMode::SPLIT: return "split";
     case kernel::PQStorageMode::PRUNE: return "prune";
     } // no default case, so the compiler can warn about missing cases
-    assert(false);
+    NONFATAL_UNREACHABLE();
 }
 
 static RPCHelpMan getpqstorageinfo()

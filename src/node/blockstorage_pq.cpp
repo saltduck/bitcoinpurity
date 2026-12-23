@@ -88,6 +88,16 @@ uint256 SingleSHA256(std::span<const uint8_t> data)
 
 fs::path Tmp(fs::path path) { return path += ".tmp"; }
 
+/** Remove a file that nothing refers to any more. Where a file cannot be removed
+ *  while a program has it open, it stays; the manifest decides what is served. */
+bool Remove(const fs::path& path)
+{
+    std::error_code ec;
+    const bool removed{fs::remove(path, ec)};
+    if (ec) LogWarning("Post-quantum witness storage: cannot remove %s (%s)", fs::PathToString(path), ec.message());
+    return removed;
+}
+
 /** Whether the fields of a validation record are exactly what the candidate
  *  scan finds in the witnesses they name. */
 bool FieldsAreCandidates(const CBlock& block, std::span<const PQField> fields)
@@ -233,7 +243,7 @@ void BlockManager::UpdatePQMarker() const
     if (pruned && !fs::exists(marker)) {
         if (FILE* file{fsbridge::fopen(marker, "w")}) std::fclose(file);
     } else if (!pruned && fs::exists(marker)) {
-        fs::remove(marker);
+        Remove(marker);
     }
 }
 
@@ -382,8 +392,8 @@ bool BlockManager::LoadPQStorage()
     const fs::path dir{m_opts.blocks_dir / "pqv1"};
     for (const int file : files) {
         // A committed manifest replaces the original file, and deleted bodies stay deleted.
-        if (fs::remove(m_block_file_seq.FileName(FlatFilePos{file, 0}))) LogInfo("Post-quantum witness storage: released blk%05u.dat", file);
-        if (!files_with_bodies.contains(file)) fs::remove(PQPath(BODY_PREFIX, file));
+        if (Remove(m_block_file_seq.FileName(FlatFilePos{file, 0}))) LogInfo("Post-quantum witness storage: released blk%05u.dat", file);
+        if (!files_with_bodies.contains(file)) Remove(PQPath(BODY_PREFIX, file));
     }
     std::map<uint256, PQBlockEntry> changed;
     for (auto& [hash, entry] : m_pq_blocks) {
@@ -435,11 +445,11 @@ bool BlockManager::LoadPQStorage()
             const std::string name{fs::PathToString(item.path().filename())};
             if (name == "PRUNED") continue;
             const bool known{name.size() == 12 && name.ends_with(".dat") && files.contains(LocaleIndependentAtoi<int>(name.substr(3, 5)))};
-            if (!known) stray.push_back(item.path());
+            if (!known) stray.emplace_back(item.path());
         }
         for (const fs::path& path : stray) {
             if (fs::PathToString(path).ends_with(".tmp")) {
-                fs::remove(path);
+                Remove(path);
             } else {
                 TryCreateDirectories(dir / "quarantine");
                 LogWarning("Post-quantum witness storage: moving %s, which no manifest names, to quarantine", fs::PathToString(path.filename()));
@@ -529,7 +539,8 @@ bool BlockManager::SplitPQFile(int file, std::vector<CBlockIndex*> blocks)
             m_pq_blocks[hash] = entry;
             m_pq_by_pos[{entry.file, entry.data_pos}] = hash;
         }
-        fs::remove(m_block_file_seq.FileName(FlatFilePos{file, 0}));
+        // If a reader has it open and the system refuses, the next start removes it.
+        Remove(m_block_file_seq.FileName(FlatFilePos{file, 0}));
     }
     DirectoryCommit(m_opts.blocks_dir);
     PQCrashPoint(4, file);
@@ -588,7 +599,7 @@ bool BlockManager::PrunePQFile(int file, const CChain& active_chain, int limit)
     PQCrashPoint(5, file);
     {
         LOCK(m_pq_mutex);
-        fs::remove(PQPath(BODY_PREFIX, file));
+        Remove(PQPath(BODY_PREFIX, file));
     }
     DirectoryCommit(m_opts.blocks_dir / "pqv1");
     PQCrashPoint(6, file);
@@ -772,7 +783,7 @@ std::vector<int> BlockManager::ExportPQStorage(std::vector<int>& incomplete)
             }
         }
         if (!ok || !RenameOver(Tmp(original), original)) {
-            fs::remove(Tmp(original));
+            Remove(Tmp(original));
             incomplete.push_back(file);
             continue;
         }
@@ -795,7 +806,7 @@ std::vector<int> BlockManager::ExportPQStorage(std::vector<int>& incomplete)
                 m_pq_corrupt.erase(hash);
                 m_pq_corrupt_unsaved.erase(hash);
             }
-            for (const char* prefix : {KEPT_PREFIX, BODY_PREFIX, FULL_PREFIX}) fs::remove(PQPath(prefix, file));
+            for (const char* prefix : {KEPT_PREFIX, BODY_PREFIX, FULL_PREFIX}) Remove(PQPath(prefix, file));
         }
         exported.push_back(file);
     }
