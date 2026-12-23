@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261221-2344-01: Upgrade Cap'n Proto to 1.6.1](TASK-20261221-2344-01.md)
+
 - [TASK-20261221-2329-01: IPC message contents in debug.log (Core #37036)](TASK-20261221-2329-01.md)
 
 - [TASK-20261221-2330-01: Transaction deserialization limits (Core #36906)](TASK-20261221-2330-01.md)
