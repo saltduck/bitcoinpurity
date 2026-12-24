@@ -25,6 +25,8 @@ Owner decisions for version 3:
   standards, not consensus templates; general script stays available.
 - Wallets give out dual-path addresses for receiving payments, so that coins
   received on a chain without these rules can be spent there (2026-12-23).
+- The existing signing RPCs do not keep a complete ML-DSA-65 witness. This is
+  left to the wallet work and recorded as a known limitation (2026-12-23).
 - Everything else of version 2 stays: native P2WSH only, fixed-height hard
   fork with no public activation, no new opcode, witness version, output
   type, address format or transaction version, unchanged BIP143 and no replay
