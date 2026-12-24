@@ -1,0 +1,11 @@
+{
+  "name": "purity-qt6",
+  "version": "6.8.4",
+  "description": "Pinned Qt Base, Linguist tools and translations for Bitcoin Purity",
+  "homepage": "https://www.qt.io/",
+  "supports": "windows & x64 & !uwp & !mingw",
+  "dependencies": [
+    {"name": "vcpkg-cmake", "host": true},
+    {"name": "vcpkg-cmake-config", "host": true}
+  ]
+}

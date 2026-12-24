@@ -17,9 +17,9 @@ from test_framework.util import assert_equal, assert_raises_rpc_error, p2p_port,
 
 
 class StratumClient:
-    def __init__(self, port):
+    def __init__(self, port, *, response_timeout=None):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=3)
-        self.socket.settimeout(3)
+        self.response_timeout = response_timeout
         self.stream = self.socket.makefile("rb")
 
     def close(self):
@@ -30,8 +30,15 @@ class StratumClient:
         message = json.dumps({"id": request_id, "method": method, "params": params})
         self.socket.sendall((message + "\n").encode())
 
-    def receive(self):
-        line = self.stream.readline()
+    def receive(self, *, timeout=None):
+        if timeout is None:
+            timeout = self.response_timeout
+        previous_timeout = self.socket.gettimeout()
+        self.socket.settimeout(previous_timeout if timeout is None else timeout)
+        try:
+            line = self.stream.readline()
+        finally:
+            self.socket.settimeout(previous_timeout)
         if not line:
             raise ConnectionError("Stratum connection closed")
         return json.loads(line)
@@ -69,7 +76,7 @@ class DatumTest(BitcoinTestFramework):
         )
 
     def connect(self):
-        return StratumClient(self.datum_port)
+        return StratumClient(self.datum_port, response_timeout=3 * self.options.timeout_factor)
 
     def run_test(self):
         node = self.nodes[0]
@@ -200,9 +207,8 @@ class DatumTest(BitcoinTestFramework):
         block_height = node.getdatuminfo()["current_height"]
         block_time = time.monotonic()
         block_notify = None
-        client.socket.settimeout(65)
         while True:
-            message = client.receive()
+            message = client.receive(timeout=65)
             if message.get("method") != "mining.notify":
                 continue
             if time.monotonic() - block_time < 5:
@@ -210,7 +216,6 @@ class DatumTest(BitcoinTestFramework):
                 continue
             break
         refresh_elapsed = time.monotonic() - block_time
-        client.socket.settimeout(3)
         assert block_notify is not None
         assert refresh_elapsed < 60, f"job refresh took {refresh_elapsed:.1f}s"
         refresh = message["params"]
@@ -307,6 +312,16 @@ class DatumTest(BitcoinTestFramework):
                                             f"-datumrpcurl=http://[::1]:{rpc_port(0)}"], env=proxy_env)
             self.wait_until(lambda: node.getdatuminfo()["current_height"] > 0)
             self.stop_node(0)
+
+        self.log.info("Stop DATUM while waiting for its first template")
+        with socket.socket() as unused_rpc:
+            # Reserve a loopback port without accepting any template requests.
+            unused_rpc.bind(("127.0.0.1", 0))
+            rpc_url = f"http://127.0.0.1:{unused_rpc.getsockname()[1]}"
+            with node.assert_debug_log(expected_msgs=["Waiting for our first job before starting listening server"], timeout=10):
+                self.start_node(0, extra_args=[*enabled, f"-datumrpcurl={rpc_url}"], env=proxy_env)
+            with node.assert_debug_log(expected_msgs=["[datum] subsystem stopped"]):
+                self.stop_node(0)
 
     def _can_connect(self):
         try:

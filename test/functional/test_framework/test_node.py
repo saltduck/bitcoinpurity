@@ -457,6 +457,14 @@ class TestNode():
         # Check that stderr is as expected
         self.stderr.seek(0)
         stderr = self.stderr.read().decode('utf-8').strip()
+        # Short Signet fixtures can run on volumes smaller than the full chain.
+        # Preparation needs unpruned history. Allow only the exact startup advisory.
+        if self.chain == "signet" and not expected_stderr and stderr:
+            warning = (f'Warning: Disk space for "{self.blocks_path}" may not accommodate the block files. '
+                       'Approximately 9 GB of data will be stored in this directory.')
+            if stderr == warning:
+                self.log.debug(warning)
+                expected_stderr = warning
         if stderr != expected_stderr:
             raise AssertionError("Unexpected stderr {} != {}".format(stderr, expected_stderr))
 

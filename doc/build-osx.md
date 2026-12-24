@@ -51,6 +51,10 @@ To install, run the following from your terminal:
 brew install cmake boost pkgconf libevent curl jansson libsodium
 ```
 
+The default build includes embedded Stratum V2 mining and requires Cargo and Rust 1.96.0.
+With rustup, run `rustup toolchain install 1.96.0 --profile minimal`. To build without
+embedded Stratum V2, pass `-DBUILD_SV2=OFF` to CMake.
+
 zlib is required to extract official data packages. CMake uses the copy in the
 macOS SDK; Homebrew's `zlib` formula is keg-only and is not needed.
 
@@ -61,7 +65,8 @@ Now that all the required dependencies are installed, let's clone the Bitcoin Pu
 All build scripts and commands will run from this directory.
 
 ``` bash
-git clone https://github.com/bitcoin/bitcoin.git
+git clone https://github.com/saltduck/bitcoinpurity.git
+cd bitcoinpurity
 ```
 
 ### 5. Install Optional Dependencies
@@ -92,13 +97,15 @@ brew install berkeley-db@4
 ###### Qt
 
 Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-Qt, libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
+Qt, libqrencode and pass `-DBUILD_GUI=ON -DWITH_QT_VERSION=6`. Skip if you don't intend to use the GUI.
 
 ``` bash
-brew install qt@5
+brew install qtbase qttools qttranslations
 ```
 
-Note: Building may fail if Qt 6 is installed (`qt` or `qt@6`)
+Install `qtmultimedia` for optional camera QR scanning. The release
+workflow builds Qt 6.8.4 from pinned sources and uses the native Darwin
+camera backend and SecureTransport.
 
 Note: Building with Qt binaries downloaded from the Qt website is not officially supported.
 See the notes in [#7714](https://github.com/bitcoin/bitcoin/issues/7714).
@@ -130,7 +137,7 @@ To compile UPnP port-mapping support, pass `-DWITH_MINIUPNPC=ON` when
 configuring CMake, for example:
 
 ``` bash
-cmake -B build -DBUILD_GUI=ON -DWITH_MINIUPNPC=ON
+cmake -B build -DBUILD_GUI=ON -DWITH_QT_VERSION=6 -DWITH_MINIUPNPC=ON
 ```
 
 ---
@@ -196,7 +203,7 @@ This enables the GUI.
 If `sqlite` or `qt` are not installed, this will throw an error.
 
 ``` bash
-cmake -B build -DBUILD_GUI=ON
+cmake -B build -DBUILD_GUI=ON -DWITH_QT_VERSION=6
 ```
 
 ##### No Wallet or GUI
