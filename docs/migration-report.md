@@ -28,6 +28,17 @@ rescan or reindex is needed; rebuild and restart.
 Not included: #35665, #36025, #36076, #36113, #36168, #36012, #36329,
 #36261, #36591, #35516 and #36384.
 
+## IPC message contents in debug.log (TASK-20261221-2329-01)
+
+Backport Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036). Core
+changes `GetRequestedIPCLogLevel()`; the equivalent here is `IpcLogOptions()`.
+Core's functional test needs `bitcoin-cli -ipcconnect`, which Purity does not
+have, so the regression test calls `Rpc.executeRpc` in `ipc_tests` instead.
+Rebuild and restart `bitcoin-node` and `bitcoin-gui` to adopt the fix. Existing
+`debug.log` files written with IPC trace logging are not cleaned and may still
+contain secrets. See the
+[architecture](architecture/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
+
 ## Transaction deserialization limits (TASK-20261221-2330-01)
 
 Adapt Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906) to
@@ -618,6 +629,11 @@ consensus migration. Concrete failures and acceptance are recorded in TASK-050.
 Cap'n Proto was later raised to 1.5.0 with the upstream macOS `accept()` backport
 listed in `depends/packages/capnp.mk`; the libmultiprocess pin and the IPC wire
 contract are unchanged.
+
+Cap'n Proto is now 1.6.1 without local patches (Core #37217, TASK-20261221-2344-01):
+the macOS `accept()`, `atomicAddRef` and futex-read backports are part of that
+release. Generated bindings must be rebuilt with the 1.6.1 compiler; there is no
+schema, wire, database or configuration migration.
 
 IPC restoration builds bitcoin-node and bitcoin-gui on Linux/macOS. Local C++
 template getters return owned snapshots; consumers of the old const/reference
