@@ -7,6 +7,8 @@
 # src/crypto/mldsa65_config.h.
 
 enable_language(C)
+# The flags a user appends go after all others for C, as they do for C++.
+string(APPEND CMAKE_C_COMPILE_OBJECT " ${APPEND_CPPFLAGS} ${APPEND_CFLAGS}")
 
 add_library(mldsa65 STATIC EXCLUDE_FROM_ALL
   ${PROJECT_SOURCE_DIR}/src/mldsa-native/mldsa/mldsa_native.c
