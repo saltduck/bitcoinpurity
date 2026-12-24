@@ -25,6 +25,15 @@ do not modify libevent sources. Add no option, RPC or log category, and keep
 the idle timeout, response handling and request size limits. Add the regression
 test before the fix. Track in TASK-20261222-0010-01.
 
+## IPC message contents in debug.log
+
+Backport Bitcoin Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036).
+Never write the contents of IPC requests and responses to `debug.log`,
+including with `-debug=1 -loglevel=trace`: `Rpc.executeRpc` calls can contain
+wallet passphrases and private keys. Keep logging the type of each call at debug
+level. Add a regression test before the implementation. Do not modify
+libmultiprocess. Track in TASK-20261221-2329-01.
+
 ## Transaction deserialization limits (Core #36906)
 
 Backport Bitcoin Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906).

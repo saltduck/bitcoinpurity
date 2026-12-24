@@ -31,6 +31,17 @@ Upstream's unit tests drive Core's server classes through mocked sockets and
 have no counterpart here. The behavior is covered by
 `test/functional/interface_http.py`.
 
+## IPC message contents in debug.log (TASK-20261221-2329-01)
+
+Backport Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036). Core
+changes `GetRequestedIPCLogLevel()`; the equivalent here is `IpcLogOptions()`.
+Core's functional test needs `bitcoin-cli -ipcconnect`, which Purity does not
+have, so the regression test calls `Rpc.executeRpc` in `ipc_tests` instead.
+Rebuild and restart `bitcoin-node` and `bitcoin-gui` to adopt the fix. Existing
+`debug.log` files written with IPC trace logging are not cleaned and may still
+contain secrets. See the
+[architecture](architecture/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
+
 ## Transaction deserialization limits (TASK-20261221-2330-01)
 
 Adapt Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906) to
