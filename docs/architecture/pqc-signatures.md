@@ -141,6 +141,7 @@ None of this is consensus work, and none of it exists yet.
 | Senders, any wallet | None. T1, T2 and T3 outputs are P2WSH addresses |
 | Bitcoin Purity wallet, descriptor wallets | Need a key type for ML-DSA-65, hardened-only derivation from the seed, and descriptor fragments for T1, T2 and T3. Miniscript cannot express them |
 | Legacy wallet | No support planned |
+| Raw transaction and PSBT signing | `signrawtransactionwithkey`, and by the same code the wallet's signing and PSBT finalization, check an existing witness without these rules. They take a complete ML-DSA-65 input for unsigned and return it with the witness reduced to the witnessScript. Until the wallet work changes this, add ML-DSA-65 witnesses after any use of these calls |
 | PSBT v0 and v2 | No fields for ML-DSA keys or signatures. Partial signatures have to be keyed by the public key hash and carry the public key; proprietary fields until a standard exists |
 | Multisignature coordination | The script fixes the key order (sorted hashes). Combining partial signatures means placing each signer's signature, key and `01` at its position and an empty element for the others |
 | Fee estimation | From the size table: about 1367 vB for T1; in T3 about 1317 vB per additional signer and 10 vB per additional key that does not sign |

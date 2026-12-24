@@ -17,5 +17,10 @@ target_compile_definitions(mldsa65 PRIVATE
 target_include_directories(mldsa65 PRIVATE
   ${PROJECT_SOURCE_DIR}/src
 )
-target_link_libraries(mldsa65 PRIVATE core_interface)
+# Like libsecp256k1, the C library does not take the project's warning flags,
+# which are only checked against the C++ compiler.
+target_link_libraries(mldsa65 PRIVATE
+  sanitize_interface
+  $<TARGET_NAME_IF_EXISTS:hardening_interface>
+)
 set_target_properties(mldsa65 PROPERTIES EXPORT_COMPILE_COMMANDS OFF)

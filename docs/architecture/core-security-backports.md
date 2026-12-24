@@ -46,3 +46,12 @@ mitigations respectively. No dependency source changes are needed.
 Regression coverage uses TCP urgent data on select platforms, deterministic
 mock-time tests for both send queue paths, VARINT compatibility, and sparse
 file operations across 2 GiB and 4 GiB. See TASK-029 for actual validation.
+
+## IPC message contents in debug.log (Core #37036)
+
+[#37036](https://github.com/bitcoin/bitcoin/pull/37036), commit
+`4c1c53f55f59ff20af4aa1591dbe4b43f21782b2`: libmultiprocess logs the type of
+each call at debug level and the message contents at trace level only.
+`IpcLogOptions()` in `src/ipc/capnp/protocol.cpp` requests debug level at most,
+for every event loop, so contents are never formatted or logged. The
+libmultiprocess source is unchanged.

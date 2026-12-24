@@ -83,6 +83,8 @@ Owner decisions for version 3:
   standards, not consensus templates; general script stays available.
 - Wallets give out dual-path addresses for receiving payments, so that coins
   received on a chain without these rules can be spent there (2026-12-23).
+- The existing signing RPCs do not keep a complete ML-DSA-65 witness. This is
+  left to the wallet work and recorded as a known limitation (2026-12-23).
 - Everything else of version 2 stays: native P2WSH only, fixed-height hard
   fork with no public activation, no new opcode, witness version, output
   type, address format or transaction version, unchanged BIP143 and no replay
@@ -121,6 +123,15 @@ The normative rules are in [doc/purity-pqc-consensus.md](../doc/purity-pqc-conse
 - Use TDD and reviewable commits under TASK-20261222-0557-01 through -08.
   Wallet support, signet or mainnet activation, threshold signing, an ECDSA
   sunset and optimized backends are out of scope.
+
+## IPC message contents in debug.log
+
+Backport Bitcoin Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036).
+Never write the contents of IPC requests and responses to `debug.log`,
+including with `-debug=1 -loglevel=trace`: `Rpc.executeRpc` calls can contain
+wallet passphrases and private keys. Keep logging the type of each call at debug
+level. Add a regression test before the implementation. Do not modify
+libmultiprocess. Track in TASK-20261221-2329-01.
 
 ## Transaction deserialization limits (Core #36906)
 
@@ -927,3 +938,13 @@ valid past work and use clean_jobs=false; parent changes invalidate old work.
 The monotonic template refresh interval is not a hard delivery guarantee during
 upstream latency or failure. No miner-model detection or pool-specific behavior
 is introduced. See TASK-047 for regression evidence.
+
+## Cap'n Proto 1.6.1 (Core #37217, 2026-12-21)
+
+Raise the pinned Cap'n Proto release from 1.5.0 to 1.6.1, following
+[Bitcoin Core #37217](https://github.com/bitcoin/bitcoin/pull/37217). Update the
+native compiler tools and the target runtime library together. Remove a local
+patch only after confirming that 1.6.1 contains an equivalent fix. The
+libmultiprocess pin and the IPC wire contract are unchanged. Verify the macOS
+ARM64, Linux x86-64, Linux ARM64 and Windows builds that use the dependency, and
+the IPC mining, RPC, shutdown and concurrent-disconnect tests. See TASK-20261221-2344-01.
