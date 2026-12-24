@@ -131,7 +131,8 @@ BOOST_AUTO_TEST_CASE(pqc_activation_height_regtest_option)
     ArgsManager args;
     args.ForceSetArg("-datadir", fs::PathToString(m_args.GetDataDirBase()));
     args.ForceSetArg("-testactivationheight", "pqc@150");
-    const auto& consensus = CreateChainParams(args, ChainType::REGTEST)->GetConsensus();
+    const auto params = CreateChainParams(args, ChainType::REGTEST);
+    const auto& consensus = params->GetConsensus();
     BOOST_CHECK_EQUAL(consensus.nPQCActivationHeight, 150);
     // Independent of the Purity activation height.
     BOOST_CHECK_EQUAL(consensus.nPurityActivationHeight, std::numeric_limits<int>::max());

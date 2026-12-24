@@ -139,10 +139,11 @@ valtype SignEC(const CKey& key, const CScript& script_code, const CMutableTransa
 std::vector<valtype> MultisigStack(size_t n, const std::set<size_t>& signers, const CScript& script, const CMutableTransaction& tx)
 {
     std::vector<valtype> stack;
-    for (size_t i{n}; i-- > 0;) {
-        if (signers.contains(i)) {
-            stack.push_back(SignPQC(Keys()[i], script, tx));
-            stack.push_back(Keys()[i].pubkey);
+    for (size_t i{n}; i > 0; --i) {
+        const size_t key{i - 1};
+        if (signers.contains(key)) {
+            stack.push_back(SignPQC(Keys()[key], script, tx));
+            stack.push_back(Keys()[key].pubkey);
             stack.push_back({1});
         } else {
             stack.emplace_back();
@@ -625,7 +626,7 @@ BOOST_AUTO_TEST_CASE(witness_standardness)
     BOOST_CHECK(standard(P2WSH(multisig), {}, multisig_stack, /*pqc_active=*/true));
     const CScript all{MultisigScript(20, 20)};
     std::vector<valtype> all_stack;
-    for (size_t i{20}; i-- > 0;) all_stack.insert(all_stack.end(), {sig, Keys()[i].pubkey, {1}});
+    for (size_t i{20}; i > 0; --i) all_stack.insert(all_stack.end(), {sig, Keys()[i - 1].pubkey, {1}});
     all_stack.push_back(ToByteVector(all));
     BOOST_CHECK_EQUAL(GetSerializeSize(all_stack) - 20 * PAIR_SIZE, 830U);
     BOOST_CHECK(standard(P2WSH(all), {}, all_stack, /*pqc_active=*/true));
