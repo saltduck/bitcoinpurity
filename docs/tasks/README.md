@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261225-0932-01: Block requests to limited peers after a headers message](TASK-20261225-0932-01.md)
+
 - [TASK-20261222-0010-01: HTTP request completion deadline (Core #36204)](TASK-20261222-0010-01.md)
 
 - [TASK-20261221-2344-01: Upgrade Cap'n Proto to 1.6.1](TASK-20261221-2344-01.md)
