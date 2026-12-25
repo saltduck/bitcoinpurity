@@ -17,8 +17,10 @@
 #include <util/signalinterrupt.h>
 #include <util/strencodings.h>
 #include <util/threadnames.h>
+#include <util/time.h>
 #include <util/translation.h>
 
+#include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
@@ -150,6 +152,16 @@ static GlobalMutex g_httppathhandlers_mutex;
 static std::vector<HTTPPathHandler> pathHandlers GUARDED_BY(g_httppathhandlers_mutex);
 //! Bound listening sockets
 static std::vector<evhttp_bound_socket *> boundSockets;
+//! -rpcservertimeout, which is also the time a client has to send a complete
+//! request, counted from its first bytes. No deadline applies unless it is positive.
+static std::chrono::seconds g_request_timeout;
+//! When the first bytes of each request that is still being received arrived,
+//! by connection. Only used by the event loop thread. libevent doesn't tell
+//! when it closes a connection before its request is complete, so such a
+//! connection leaves its entry behind.
+static std::unordered_map<const bufferevent*, SteadyClock::time_point> g_request_starts;
+//! When the entries that were left behind were last removed from g_request_starts
+static SteadyClock::time_point g_request_starts_cleaned;
 
 /**
  * @brief Helps keep track of open `evhttp_connection`s with active `evhttp_requests`
@@ -258,14 +270,93 @@ std::string RequestMethodString(HTTPRequest::RequestMethod m)
     assert(false);
 }
 
+/** Whether the deadline of a request, whose first bytes arrived at start, has passed */
+static bool RequestOverdue(SteadyClock::time_point start, SteadyClock::time_point now)
+{
+    return now - start >= g_request_timeout;
+}
+
+/**
+ * Called when the input buffer of a connection changes.
+ *
+ * libevent restarts its read timeout with every read, so on its own it never
+ * closes the connection of a client that keeps sending bytes without ever
+ * completing a request. Make the read timeout end no later than
+ * -rpcservertimeout after the first bytes of the request arrived.
+ */
+static void http_input_cb(evbuffer*, const evbuffer_cb_info* info, void* arg)
+{
+    if (info->n_added == 0) return;
+    auto* bev{static_cast<bufferevent*>(arg)};
+    const auto now{SteadyClock::now()};
+    const auto it{g_request_starts.find(bev)};
+    if (it == g_request_starts.end()) {
+        // The first bytes of a request, so the read timeout that libevent just
+        // restarted ends at the deadline.
+        if (now - g_request_starts_cleaned > g_request_timeout) {
+            // A request that started this long ago is no longer being received.
+            std::erase_if(g_request_starts, [&](const auto& entry) { return now - entry.second > 2 * g_request_timeout; });
+            g_request_starts_cleaned = now;
+        }
+        g_request_starts.emplace(bev, now);
+        return;
+    }
+
+    if (RequestOverdue(it->second, now)) {
+        // These bytes were read before libevent processed the read timeout.
+        // Have it close the connection as it does for that timeout, from the
+        // event loop and whatever arrives in the meantime.
+        bufferevent_trigger_event(bev, BEV_EVENT_READING | BEV_EVENT_TIMEOUT, BEV_TRIG_DEFER_CALLBACKS);
+        return;
+    }
+    const timeval read_timeout{MillisToTimeval(std::chrono::ceil<std::chrono::milliseconds>(it->second + g_request_timeout - now))};
+    const timeval write_timeout{MillisToTimeval(g_request_timeout)};
+    bufferevent_set_timeouts(bev, &read_timeout, &write_timeout);
+}
+
+/** Create the bufferevent of a new connection like libevent does, and watch its input buffer */
+static bufferevent* http_bevcb(event_base* base, void*)
+{
+    bufferevent* bev{bufferevent_socket_new(base, -1, 0)};
+    if (bev) {
+        // An earlier connection may have left an entry for this address behind.
+        g_request_starts.erase(bev);
+        evbuffer_add_cb(bufferevent_get_input(bev), http_input_cb, bev);
+    }
+    return bev;
+}
+
 /** HTTP request callback */
 static void http_request_cb(struct evhttp_request* req, void* arg)
 {
     evhttp_connection* conn{evhttp_request_get_connection(req)};
+    if (g_request_timeout > 0s) {
+        bufferevent* bev{evhttp_connection_get_bufferevent(conn)};
+        if (const auto it{g_request_starts.find(bev)}; it != g_request_starts.end()) {
+            const bool overdue{RequestOverdue(it->second, SteadyClock::now())};
+            g_request_starts.erase(it);
+            if (overdue) {
+                // The last bytes of the request were read after its deadline.
+                // Don't handle it. libevent closes the connection after this reply.
+                evhttp_send_error(req, HTTP_REQUEST_TIMEOUT, nullptr);
+                return;
+            }
+        }
+        // The request is complete, so its deadline no longer applies. The next
+        // request on this connection starts with the whole read timeout again.
+        const timeval timeout{MillisToTimeval(g_request_timeout)};
+        bufferevent_set_timeouts(bev, &timeout, &timeout);
+    }
     // Track active requests
     {
         g_requests.AddRequest(req);
         evhttp_request_set_on_complete_cb(req, [](struct evhttp_request* req, void*) {
+            if (g_request_timeout > 0s) {
+                // Bytes that were read along with this request are the start
+                // of the next one. libevent reads the rest of it from now on.
+                bufferevent* bev{evhttp_connection_get_bufferevent(evhttp_request_get_connection(req))};
+                if (evbuffer_get_length(bufferevent_get_input(bev)) > 0) g_request_starts[bev] = SteadyClock::now();
+            }
             g_requests.RemoveRequest(req);
         }, nullptr);
         evhttp_connection_set_closecb(conn, [](evhttp_connection* conn, void* arg) {
@@ -573,7 +664,9 @@ bool InitHTTPServer(const util::SignalInterrupt& interrupt)
         return false;
     }
 
-    evhttp_set_timeout(http, gArgs.GetIntArg("-rpcservertimeout", DEFAULT_HTTP_SERVER_TIMEOUT));
+    g_request_timeout = std::chrono::seconds{gArgs.GetIntArg("-rpcservertimeout", DEFAULT_HTTP_SERVER_TIMEOUT)};
+    evhttp_set_timeout(http, g_request_timeout.count());
+    if (g_request_timeout > 0s) evhttp_set_bevcb(http, http_bevcb, nullptr);
     evhttp_set_max_headers_size(http, MAX_HEADERS_SIZE);
     evhttp_set_max_body_size(http, MAX_SIZE);
     evhttp_set_gencb(http, http_request_cb, (void*)&interrupt);

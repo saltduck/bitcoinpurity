@@ -1,5 +1,36 @@
 # Embedded DATUM Migration Report
 
+## HTTP request completion deadline (TASK-20261222-0010-01)
+
+Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204) was merged as `90895b370b047d7419a57ff192d76c65520173f3`. Its commits
+change `HTTPRemoteClient` and `HTTPServer::SocketHandlerConnected` in Core's
+socket-based `src/httpserver.cpp`, the unit tests of those classes and a
+functional test that relies on `-rpcmaxconnections`. None of these exist on
+this branch, where `src/httpserver.cpp` drives libevent's evhttp. The commits
+do not apply, and there is no shared code to cherry-pick.
+
+libevent does not provide the limit by itself:
+
+- Source, 2.1.8, 2.1.12 and 2.1.13: evhttp only sets the bufferevent read and
+  write timeouts (`evhttp_connection_set_timeout_tv`), and a read restarts the
+  read timeout (`event_persist_closure`). The differences between 2.1.12 and 2.1.13
+  in `http.c`, `bufferevent.c`, `bufferevent_sock.c`, `event.c` and `buffer.c`
+  do not touch timeouts. `depends` builds 2.1.13, vcpkg 2.1.12, and the minimum
+  accepted version is 2.1.8.
+- Test, Ubuntu 24.04 with the system libevent 2.1.12: with
+  `-rpcservertimeout=2`, a client that sent a request one byte every 0.5
+  seconds was still connected after 20 seconds, on the sources before this change.
+
+The deadline uses `evhttp_set_bevcb`, `evbuffer_add_cb`,
+`bufferevent_set_timeouts` and `bufferevent_trigger_event`, which are public in
+every accepted libevent version. libevent sources and the `depends` patches are
+unchanged. See the [architecture](architecture/http-request-deadline.md) and the
+[compatibility contract](api/http-request-deadline.md).
+
+Upstream's unit tests drive Core's server classes through mocked sockets and
+have no counterpart here. The behavior is covered by
+`test/functional/interface_http.py`.
+
 ## IPC message contents in debug.log (TASK-20261221-2329-01)
 
 Backport Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036). Core

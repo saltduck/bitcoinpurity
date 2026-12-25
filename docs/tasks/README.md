@@ -31,6 +31,8 @@ numbers.
 - [TASK-20261222-0557-08: Benchmarks and fuzz target](TASK-20261222-0557-08.md)
 - [TASK-20261222-0557-09: Post-quantum signatures, version 3 design](TASK-20261222-0557-09.md)
 - [TASK-20261222-0557-10: Implement version 3 of the post-quantum signature rules](TASK-20261222-0557-10.md)
+- [TASK-20261222-0010-01: HTTP request completion deadline (Core #36204)](TASK-20261222-0010-01.md)
+
 - [TASK-20261221-2344-01: Upgrade Cap'n Proto to 1.6.1](TASK-20261221-2344-01.md)
 
 - [TASK-20261221-2329-01: IPC message contents in debug.log (Core #37036)](TASK-20261221-2329-01.md)
