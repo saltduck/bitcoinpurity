@@ -43,7 +43,8 @@ There is no transaction-level replay protection.
 ### Not in this release
 
 - Automatic freeze of double-spend coinbases and inputs (specified only).
-- SEAL-2, removing Taproot/Segwit, post-quantum signatures, 32 MB blocks
+- SEAL-2, removing Taproot, 32 MB blocks, and post-quantum signatures on any
+  public network
   (see [doc/roadmap.md](roadmap.md)).
 
 How to Upgrade

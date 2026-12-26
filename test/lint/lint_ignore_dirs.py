@@ -3,5 +3,6 @@ SHARED_EXCLUDED_SUBTREES = ["src/leveldb/",
                  "src/secp256k1/",
                  "src/minisketch/",
                  "src/datum/",
+                 "src/mldsa-native/",
                  "src/qt/quirc/",
                 ]

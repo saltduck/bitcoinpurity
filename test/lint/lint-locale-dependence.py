@@ -56,6 +56,7 @@ REGEXP_EXTERNAL_DEPENDENCIES_EXCLUSIONS = [
     "src/secp256k1/",
     "src/minisketch/",
     "src/datum/",
+    "src/mldsa-native/",
     "src/qt/quirc/",
     "src/tinyformat.h",
 ]

@@ -21,6 +21,16 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261222-0557-01: Post-quantum consensus specification and documents](TASK-20261222-0557-01.md)
+- [TASK-20261222-0557-02: Vendor mldsa-native and wrap ML-DSA-65](TASK-20261222-0557-02.md)
+- [TASK-20261222-0557-03: Pure-Python ML-DSA-65 for functional tests](TASK-20261222-0557-03.md)
+- [TASK-20261222-0557-04: Activation height parameter and regtest option](TASK-20261222-0557-04.md)
+- [TASK-20261222-0557-05: Interpreter rules, signature checker and signature cache](TASK-20261222-0557-05.md)
+- [TASK-20261222-0557-06: Block validation, mempool activation boundary and reorganization](TASK-20261222-0557-06.md)
+- [TASK-20261222-0557-07: Standardness of post-quantum witnesses](TASK-20261222-0557-07.md)
+- [TASK-20261222-0557-08: Benchmarks and fuzz target](TASK-20261222-0557-08.md)
+- [TASK-20261222-0557-09: Post-quantum signatures, version 3 design](TASK-20261222-0557-09.md)
+- [TASK-20261222-0557-10: Implement version 3 of the post-quantum signature rules](TASK-20261222-0557-10.md)
 - [TASK-20261226-0110-01: Purity Signet chain check of limited peers](TASK-20261226-0110-01.md)
 
 - [TASK-20261225-0932-01: Block requests to limited peers after a headers message](TASK-20261225-0932-01.md)

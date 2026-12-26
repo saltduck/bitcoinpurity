@@ -1,5 +1,71 @@
 # Embedded DATUM Solo Mining
 
+## Post-quantum signatures, version 3 design (2026-12-22)
+
+Revise the post-quantum design from version 2 to version 3, first as documents
+only and, after the owner's review on 2026-12-22, in code. The rules are in
+[doc/purity-pqc-consensus.md](../doc/purity-pqc-consensus.md), which now
+describes version 3. No activation on any public network.
+
+Owner decisions for version 3:
+
+- Keep ML-DSA-65. ML-DSA-87 from the task brief is not adopted; it may be
+  revisited before a mainnet activation.
+- An ML-DSA-65 check takes a 32-byte SHA-256 public key hash as its top
+  operand, with the public key and signature below it. The hash must be the
+  literal pushed immediately before the check opcode in the witnessScript, so
+  consensus enforces the commitment.
+- Allow M-of-N multisignature in script: the oversized witness elements are k
+  public keys and k signatures, exactly k checks run, and the checks have
+  distinct hashes and distinct signatures. This replaces the limit of one
+  check per input.
+- In an input carrying such elements the `OP_IF` argument must be minimal by
+  consensus.
+- The single-signature, dual-path and multisignature scripts are wallet
+  standards, not consensus templates; general script stays available.
+- Wallets give out dual-path addresses for receiving payments, so that coins
+  received on a chain without these rules can be spent there (2026-12-23).
+- The existing signing RPCs do not keep a complete ML-DSA-65 witness. This is
+  left to the wallet work and recorded as a known limitation (2026-12-23).
+- Everything else of version 2 stays: native P2WSH only, fixed-height hard
+  fork with no public activation, no new opcode, witness version, output
+  type, address format or transaction version, unchanged BIP143 and no replay
+  protection, existing witness discount and block weight.
+- Documents are in English and follow the existing document flow. Tracked in
+  TASK-20261222-0557-09 (design) and TASK-20261222-0557-10 (implementation).
+
+## Post-quantum signatures: consensus and policy prototype (2026-12-22)
+
+Implement the reviewed post-quantum signature design as a regtest prototype.
+The normative rules are in [doc/purity-pqc-consensus.md](../doc/purity-pqc-consensus.md).
+
+- Fixed-height hard fork with no activation height on mainnet, testnet or
+  signet; regtest uses `-testactivationheight=pqc@<height>`.
+- No new opcode, witness version, output type, address format or transaction
+  version. Keep the signature hash algorithm and add no replay protection.
+- Only inputs spending native P2WSH outputs. `OP_CHECKSIG` and
+  `OP_CHECKSIGVERIFY` verify ML-DSA-65 (FIPS 204, pure interface, empty
+  context) for a 1952-byte public key and a 3310-byte signature element whose
+  last byte is one of the six existing hash types; the message is the BIP143
+  digest. A failed check fails the script.
+- The witness stack may hold oversized elements only as exactly one such key
+  and one such signature, and at most one ML-DSA-65 check runs per input; with
+  the oversized pair present exactly one must run. `OP_CHECKMULTISIG`, sigop
+  counting, block weight and the witness discount are unchanged. Keep general
+  script functionality; multisignature is by off-chain threshold signing.
+- Mempool rules follow the height of the next block. After a reorganization
+  below the activation height, remove transactions carrying the oversized
+  pair. Standardness deducts the serialized pair (5268 bytes) from the
+  `-maxscriptsize` witness limit and exempts the pair from the 80-byte witness
+  element limit; other limits are unchanged. No separate relay switch.
+- Verify with an unmodified copy of the `mldsa` directory of mldsa-native
+  v2.1.0, built without native backends so all platforms run the portable C
+  code. Add a pure-Python ML-DSA-65 to the functional test framework as an
+  independent implementation.
+- Use TDD and reviewable commits under TASK-20261222-0557-01 through -08.
+  Wallet support, signet or mainnet activation, threshold signing, an ECDSA
+  sunset and optimized backends are out of scope.
+
 ## Purity Signet chain check of pruned peers (2026-12-26)
 
 On Purity Signet a node asks each peer once, after a headers message from that

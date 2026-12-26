@@ -214,6 +214,7 @@ fn get_subtrees() -> Vec<&'static str> {
 fn get_vendored_dirs() -> Vec<&'static str> {
     vec![
         "src/datum",   // OCEAN-xyz/datum_gateway, see src/datum/NOTICE.md
+        "src/mldsa-native", // pq-code-package/mldsa-native, see src/mldsa-native/README.md
         "src/qt/quirc", // dlbeer/quirc, see src/qt/quirc/LICENSE
         "src/secp256k1", // subtree with cherry-picked upstream fixes, not subtree-checked
     ]
