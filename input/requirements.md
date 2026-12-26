@@ -66,6 +66,22 @@ The normative rules are in [doc/purity-pqc-consensus.md](../doc/purity-pqc-conse
   Wallet support, signet or mainnet activation, threshold signing, an ECDSA
   sunset and optimized backends are out of scope.
 
+## Block requests to limited peers after a headers message (2026-12-25)
+
+A peer that announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK` keeps only
+its most recent blocks and disconnects a peer that asks for an older one. Since
+Bitcoin Core [#28120](https://github.com/bitcoin/bitcoin/pull/28120) the
+regular block download leaves such blocks out when it asks a limited peer. The
+fetch that follows a headers message must follow the same rule: a node that is
+more than that range behind must not ask a limited peer for the blocks below
+it, however many headers messages the peer sends. Blocks within the range are
+still fetched at once. No option, RPC or message changes. The single request
+by which a node on Purity Signet checks a peer's chain is not part of this.
+
+The functional test `p2p_node_network_limited.py` must show it: after the node
+has downloaded the recent blocks from a pruned peer, a further headers message
+from that peer leaves the two connected.
+
 ## HTTP request completion deadline (Core #36204)
 
 Bring the behavior of Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204)

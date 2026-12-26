@@ -42,6 +42,22 @@ element limit.
 Wallet support, public-network activation, threshold signing and an ECDSA
 sunset are not part of this change.
 
+## Block requests to limited peers
+
+- A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`. It
+  has to keep its last 288 blocks and disconnects a peer that asks for a block
+  more than 290 below its tip.
+- The block download never asks a limited peer for a block 286 or more below
+  the best block it knows that peer to have. This holds for the regular
+  download and for the fetch that follows a headers message.
+- Blocks within that range are requested from a limited peer as before. Older
+  blocks come from peers that announce `NODE_NETWORK`.
+- Not restricted: `getblockfrompeer`, which is the operator's own request, and
+  the one request for the activation block by which a node on Purity Signet
+  checks the chain of each peer.
+- See the [architecture](../architecture/limited-peer-block-requests.md) and
+  the [compatibility contract](../api/limited-peer-block-requests.md).
+
 ## HTTP request completion deadline
 
 A client of the RPC and REST server has `-rpcservertimeout` seconds (default
