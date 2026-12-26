@@ -1,5 +1,29 @@
 # Bitcoin Purity Product Specification
 
+## Purity Signet chain check of limited peers
+
+- On Purity Signet a peer is verified once it has supplied a block at or above
+  the activation height that this node has fully validated. Service bits verify
+  nothing.
+- When the headers of a peer reach the activation height, the node asks that
+  peer once for such a block: the block at the activation height.
+- A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`, has to
+  keep only its last 288 blocks and disconnects a peer that asks for a block
+  more than 290 below its tip. The node asks it for the most recent block of
+  its chain that the node itself has validated, if that block is less than 286
+  below the last header the peer sent, the range the block download uses for
+  such a peer. It does not ask after a full headers message, which more
+  headers can follow. If it cannot ask, it does so after a later headers
+  message of that peer.
+- The block that verifies a peer is checked in the same way whatever its
+  height, and a peer that is not verified is treated as before, limited or not:
+  as an outbound peer it is not protected from eviction, and an automatic
+  outbound connection to it ends after 20 minutes.
+- No option, RPC, message or service bit is added. See the
+  [architecture](../architecture/purity-signet.md#chain-check-of-peers), the
+  [contract](../api/purity-signet.md#chain-check-of-peers) and
+  [TASK-20261226-0110-01](../tasks/TASK-20261226-0110-01.md).
+
 ## Block requests to limited peers
 
 - A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`. It
@@ -10,9 +34,10 @@
   download and for the fetch that follows a headers message.
 - Blocks within that range are requested from a limited peer as before. Older
   blocks come from peers that announce `NODE_NETWORK`.
-- Not restricted: `getblockfrompeer`, which is the operator's own request, and
-  the one request for the activation block by which a node on Purity Signet
-  checks the chain of each peer.
+- Not restricted: `getblockfrompeer`, which is the operator's own request. The
+  one request by which a node on Purity Signet checks the chain of a peer has
+  its own rule for limited peers, see
+  [Purity Signet chain check of limited peers](#purity-signet-chain-check-of-limited-peers).
 - See the [architecture](../architecture/limited-peer-block-requests.md) and
   the [compatibility contract](../api/limited-peer-block-requests.md).
 

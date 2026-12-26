@@ -1,5 +1,28 @@
 # Embedded DATUM Solo Mining
 
+## Purity Signet chain check of pruned peers (2026-12-26)
+
+On Purity Signet a node asks each peer once, after a headers message from that
+peer, for the block at the activation height, to check that the peer is on the
+Purity chain. It asks whatever the peer keeps. A peer that announces
+`NODE_NETWORK_LIMITED` without `NODE_NETWORK` (a pruned node) only has to keep
+its last 288 blocks and disconnects a peer that asks for an older one. Pruning
+is not forbidden on Signet, so once the tip is more than 290 blocks above the
+activation height, every pruned peer disconnects the node right after the
+handshake.
+
+The chain check must not ask a limited peer for a block outside the range that
+peer has to keep. Not asking is not enough: an outbound peer that is not
+verified is not protected from eviction and is dropped after 20 minutes, so a
+limited peer must still be able to pass the check, by a block it can serve.
+The check must not become weaker for peers that can serve the activation
+block, and service bits alone must still verify nothing. No option, RPC or
+message is added.
+
+A functional test, written before the fix, must show a full node that stays
+connected to a pruned Signet peer whose tip is more than 290 blocks past the
+activation height. Track in TASK-20261226-0110-01.
+
 ## Block requests to limited peers after a headers message (2026-12-25)
 
 A peer that announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK` keeps only
