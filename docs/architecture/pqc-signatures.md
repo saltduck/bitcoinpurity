@@ -157,3 +157,64 @@ transaction that cannot be replayed; give out T2 addresses for receiving
 payments, because a payment can be replayed on such a chain and only an output
 with an EC branch can be spent there; classify each output by chain attribution
 and authorization type, with unknown scripts in a class of their own.
+
+## Shared authorization (version 4, regtest prototype)
+
+Rules: [doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
+
+Shared authorization is the one place where consensus recognizes a template
+and where a rule spans the inputs of a transaction. It is limited to the
+single-signature script so that grouping is a byte comparison of scripts and
+no script runs for a shared input. Everything else stays with approach C.
+
+`SCRIPT_VERIFY_PQC_SHARED` enables the rules; like `SCRIPT_VERIFY_PQC` it
+relaxes validation and is added by height only.
+
+- `PrecomputedTransactionData::Init` decides the transaction-level part once,
+  when it has the spent outputs: `m_pqc_shared` is `NONE` (no input whose
+  witness is the script alone), `INVALID` (such an input exists and the
+  structure rules are broken) or `VALID`, with `m_pqc_shared_primary` marking
+  the first input of each script and `m_pqc_shared_spent_outputs_hash` holding
+  U. The decision does not depend on flags; without the flag it is not read.
+- `BaseSignatureChecker::GetPQCSharedRole` exposes the role of the checker's
+  input, and `CheckPQCSharedSignature` verifies a primary signature: hash type
+  `SIGHASH_ALL` only, the existing BIP143 digest, and the context
+  `tag || U || LE32(input index)`. A checker without the spent outputs of the
+  whole transaction reports no role, so the input follows version 3 and a
+  script-only input fails.
+- `VerifyWitnessProgram` asks for the role of a native P2WSH input before it
+  would run the script. `INVALID` fails with `SCRIPT_ERR_PQC_SHARED`. A
+  secondary input passes on the structure. A primary input checks the key
+  against the script and then the signature. The transaction is valid when
+  every input passes, so a secondary input depends on the primary input of
+  its script without any ordering between the per-input checks, which may run
+  in parallel as before.
+- `VerifyPQCSignature` and the signature cache entry take the context, so a
+  signature made with a context and an ordinary one never share an entry. The
+  script execution cache needs no change: its key covers the wtxid and the
+  flags.
+- `nPQCSharedActivationHeight` defaults to never. `GetBlockScriptFlags` adds
+  the flag by the block's height, the mempool by the height of the next block.
+  `MaybeUpdateMempoolForReorg` removes, when the next block is below the
+  height, every transaction with a native P2WSH input whose only witness
+  element is the single-signature script; such an input is never valid without
+  the rules.
+- Relay policy and signature operation counting are unchanged.
+
+Tests: `src/test/pqc_shared_tests.cpp` and
+`test/functional/feature_pqc_shared.py`.
+
+## Witness storage candidate
+
+Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+Not implemented, local to a node and independent of the consensus rules.
+
+| Area | Today | Needed |
+|---|---|---|
+| Validation | Nothing records which witness elements were verified | A persistent record written when a block is connected with script checks; blocks below the assumevalid block have none |
+| Block files | `blkNNNNN.dat`, obfuscated with `xor.dat` | A separate directory with kept records (`PQB1`) and body records (`PQW1`), written beside the original and switched atomically |
+| Block index | `BLOCK_HAVE_DATA`, and `BLOCK_HAVE_UNDO` implies it | A new database version that separates complete, split, pruned and undo availability |
+| Reading | `ReadBlock` returns a complete block or fails | Reassemble and verify a split block; report missing data for a pruned one |
+| Services | `NODE_NETWORK`, or `NODE_NETWORK_LIMITED` with `-prune` | Announce only what can be served; limited service needs the last 288 complete blocks |
+| Indexes | `txindex` stores an offset into the original serialization | Adapt or exclude |
+| Reorganization | Needs block and undo data of the disconnected blocks | Check availability before switching and refill from an archive source |

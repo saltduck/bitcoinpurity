@@ -64,3 +64,47 @@ T3 2-of-3 inputs, or 3 T3 20-of-20 inputs.
 Exact bytes, sizes and witness layouts of T1, T2 and T3 are in sections 11 to
 13 of the consensus document. They are wallet standards and are not recognized
 by consensus or by relay policy.
+
+## Shared authorization (version 4, regtest prototype)
+
+Rules: [doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
+
+`-testactivationheight=pqcshared@<height>` (regtest only) sets the height.
+The node refuses to start unless `pqc@<height>` is also given, at or below it:
+`-testactivationheight=pqcshared@height needs -testactivationheight=pqc@height at or below it.`
+
+| Error | Message | Rule |
+|---|---|---|
+| `SCRIPT_ERR_PQC_SHARED` | Invalid shared ML-DSA authorization | SA5, SA6: reported for every input of a transaction with a script-only input and a broken structure |
+| `SCRIPT_ERR_PQC_PUBKEY` (existing) | ML-DSA public key does not match its hash | SA6, primary input |
+| `SCRIPT_ERR_PQC_SIG` (existing) | Invalid ML-DSA signature | SA7, SA8, primary input: hash type other than `SIGHASH_ALL`, or the signature does not verify with the group context |
+| `SCRIPT_ERR_WITNESS_MALLEATED` (existing) | Witness requires empty scriptSig | An input with a scriptSig, as for any native witness input |
+
+The structure is checked before any key or signature. Block validation
+checks inputs in parallel and reports the error of one failing input.
+
+A shared transaction is accepted to the mempool once the next block is at or
+above the height. After a reorganization that leaves the next block below it,
+transactions with a native P2WSH input whose only witness element is the
+single-signature script are removed with reason `reorg`, together with their
+descendants.
+
+Standardness has no new exemption: the witness of a secondary input is one
+34-byte element, and a primary input has the one pair that is already
+deducted.
+
+## Witness storage candidate
+
+Not implemented. The candidate rules are in
+[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md);
+all names are proposals. An implementation has to add to this contract:
+
+- a regtest option with the modes `off`, `split` and `prune`, a retention
+  depth with default 2016 and a lower bound of 291, and refusal to start
+  together with `-prune` or an unadapted `-txindex`;
+- for a block whose bodies were deleted, an error from `getblock`,
+  `getrawtransaction` and the REST block interfaces that says the data is
+  unavailable, distinct from "not found";
+- an optional `getpqblockview` that returns txid, stored wtxid, scripts,
+  missing ranges, original size and integrity state, and no broadcastable hex;
+- service bits that match what the node can serve.

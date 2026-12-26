@@ -1,5 +1,63 @@
 # Embedded DATUM Solo Mining
 
+## Shared authorization: regtest prototype (2026-12-23)
+
+Implement the shared authorization rules of
+[doc/purity-pqc-v4-shared-authorization.md](../doc/purity-pqc-v4-shared-authorization.md)
+as a regtest prototype, tests first. The witness storage candidate is not part
+of this.
+
+- A second activation height, unset on every network. Regtest sets it with
+  `-testactivationheight=pqcshared@<height>`; the node refuses to start unless
+  `pqc@<height>` is set at or below it.
+- Rules SA1 to SA12 in consensus, limited to the exact single-signature
+  script. Version 3 behaviour is unchanged for every transaction without a
+  script-only input.
+- The mempool applies the rules of the next block and, after a reorganization
+  that leaves the next block below the height, removes shared transactions
+  and their descendants.
+- The signature cache keeps signatures made with a context apart from
+  ordinary ones. Relay policy needs no new exemption.
+- Unit tests and a functional test with signatures from the independent
+  Python implementation. Tracked in TASK-20261223-0928-03.
+
+## Post-quantum signatures, version 4 candidate: shared authorization (2026-12-23)
+
+Record the owner's draft "Bitcoin Purity PQC v4, 4.0-draft.1" as a candidate
+specification, documents only. The rules are in
+[doc/purity-pqc-v4-shared-authorization.md](../doc/purity-pqc-v4-shared-authorization.md).
+Version 3 stays the specification the code must match. No code change and no
+activation on any network.
+
+Owner decisions for version 4:
+
+- From a second height H4 ≥ H3, a transaction whose inputs all spend the exact
+  single-signature script T1 may authorize the inputs that share one script
+  with one ML-DSA-65 key and one signature, carried by the first of them; the
+  others carry only the script.
+- Shared authorization is open to exact T1 only. The ML-DSA branch of the
+  dual-path script T2 is not included (2026-12-23).
+- The shared path is an exact consensus template, allows `SIGHASH_ALL` only and
+  signs with the context `"P2WSH/ML-DSA-65/group/v1" || U || LE32(a)`, where U
+  commits to every spent output. This departs from version 3 on the shared
+  path only; the ordinary path keeps general script, six hash types and the
+  empty context.
+- Hard fork, regtest only. No new opcode, witness version, output type,
+  address format, transaction version or serialization, no chain identifier,
+  no replay protection. Block weight, witness discount and static signature
+  operation counting are unchanged.
+- Wallets apply strict isolation checks before creating post-quantum-only
+  outputs and keep giving out T2 addresses for receiving.
+- The local witness storage scheme of the same draft is a separate candidate
+  specification, [doc/purity-pqc-witness-storage.md](../doc/purity-pqc-witness-storage.md):
+  after full validation and burial, a node may store apart and later delete
+  the bodies of verified ML-DSA-65 keys and signatures, keeping every other
+  byte of the block, and must then stop announcing or serving complete
+  history. It is local, changes no consensus rule and is independent of
+  shared authorization.
+- Tracked in TASK-20261223-0928-01 (shared authorization) and
+  TASK-20261223-0928-02 (storage).
+
 ## Post-quantum signatures, version 3 design (2026-12-22)
 
 Revise the post-quantum design from version 2 to version 3, first as documents

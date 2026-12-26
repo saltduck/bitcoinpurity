@@ -1,5 +1,60 @@
 # Bitcoin Purity Product Specification
 
+## Post-quantum signatures, version 4: shared authorization (regtest prototype)
+
+Specified in
+[doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md)
+and implemented as a regtest prototype on top of version 3, which is described
+in the next section and unchanged for every transaction that does not use it.
+
+From a second height H4, at or above the version 3 height, a transaction whose
+inputs all spend the exact 34-byte single-signature script may share
+authorization among inputs with the same script. The first input of each
+script carries the 1952-byte public key and the 3310-byte signature element;
+every other input of that script carries the script alone. The signature is
+ML-DSA-65 over the BIP143 `SIGHASH_ALL` digest of that first input with the
+context `"P2WSH/ML-DSA-65/group/v1" || U || LE32(index)`, where U is the
+SHA-256 of all spent outputs. A transaction with such a script-only input must
+satisfy these rules completely; there is no fallback to version 3. Every other
+transaction, including the dual-path and multisignature scripts, follows
+version 3.
+
+A transaction of N inputs over G scripts weighs 386 + 200N + 5268G weight
+units with two outputs: 25,654 for 100 inputs of one script instead of
+547,186. Inputs with different scripts gain nothing. The change is a hard
+fork with no activation height on any public network, adds no replay
+protection and leaves block weight, the witness discount and signature
+operation counting as they are. Regtest activates it with
+`-testactivationheight=pqcshared@<height>`, which needs `pqc@<height>` at or
+below it. The mempool applies the rules of the next block and drops shared
+transactions and their descendants after a reorganization below the height.
+
+Wallets are expected to keep giving out dual-path addresses for receiving
+and to create post-quantum-only outputs only from transactions shown to be
+impossible on a chain without these rules. No wallet support exists.
+
+## Post-quantum witness storage (candidate)
+
+Candidate specification, not implemented:
+[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+
+A local storage mode with three settings: original files, split, and split
+with deletion. For a fully validated block buried at least 2016 blocks by
+default, the node moves the bodies of the ML-DSA-65 public keys and signatures
+that validation verified into a separate file and may later delete that file.
+Headers, transactions without witness, scripts, ordinary witness elements,
+length prefixes, hash type bytes and the original wtxids stay. Only the
+single-signature script, the ML-DSA branch of the dual-path script and the
+multisignature script are recognized; anything else is kept whole. Deleting
+one pair saves about 5227 bytes.
+
+A node that has deleted bodies cannot return those blocks or transactions in
+full and reports the data as unavailable; it does not announce full history,
+cannot be combined with `-prune` or an unadapted `-txindex`, and needs a
+complete archive source for deep reorganizations, reindexing and initial
+download by others. The mode changes no consensus rule and no network
+message, and does not reduce what a node first downloads.
+
 ## Post-quantum signatures (regtest prototype)
 
 Consensus rules are specified in

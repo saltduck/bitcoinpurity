@@ -127,6 +127,8 @@ std::string ScriptErrorString(const ScriptError serror)
             return "ML-DSA public key hash is not a literal of the script";
         case SCRIPT_ERR_PQC_DUPLICATE:
             return "ML-DSA public key or signature used twice";
+        case SCRIPT_ERR_PQC_SHARED:
+            return "Invalid shared ML-DSA authorization";
         case SCRIPT_ERR_UNKNOWN_ERROR:
         case SCRIPT_ERR_ERROR_COUNT:
         default: break;

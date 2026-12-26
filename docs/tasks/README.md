@@ -21,6 +21,10 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261223-0928-01: Post-quantum signatures, version 4 candidate (shared authorization)](TASK-20261223-0928-01.md)
+- [TASK-20261223-0928-02: Post-quantum witness storage candidate](TASK-20261223-0928-02.md)
+- [TASK-20261223-0928-03: Shared authorization regtest prototype](TASK-20261223-0928-03.md)
+
 - [TASK-20261222-0557-01: Post-quantum consensus specification and documents](TASK-20261222-0557-01.md)
 - [TASK-20261222-0557-02: Vendor mldsa-native and wrap ML-DSA-65](TASK-20261222-0557-02.md)
 - [TASK-20261222-0557-03: Pure-Python ML-DSA-65 for functional tests](TASK-20261222-0557-03.md)
@@ -31,6 +35,7 @@ numbers.
 - [TASK-20261222-0557-08: Benchmarks and fuzz target](TASK-20261222-0557-08.md)
 - [TASK-20261222-0557-09: Post-quantum signatures, version 3 design](TASK-20261222-0557-09.md)
 - [TASK-20261222-0557-10: Implement version 3 of the post-quantum signature rules](TASK-20261222-0557-10.md)
+
 - [TASK-20261225-0932-01: Block requests to limited peers after a headers message](TASK-20261225-0932-01.md)
 
 - [TASK-20261222-0010-01: HTTP request completion deadline (Core #36204)](TASK-20261222-0010-01.md)

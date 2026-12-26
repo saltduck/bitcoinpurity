@@ -151,6 +151,13 @@ struct Params {
      */
     int nPQCActivationHeight{std::numeric_limits<int>::max()};
     /**
+     * Height from which inputs with the same single-signature script may share
+     * one ML-DSA-65 signature (doc/purity-pqc-v4-shared-authorization.md).
+     * Never below nPQCActivationHeight. Unset on all public chains; only
+     * regtest can set it.
+     */
+    int nPQCSharedActivationHeight{std::numeric_limits<int>::max()};
+    /**
      * Hash of the Purity activation block (the block at nPurityActivationHeight).
      * When non-null, any block at that height with a different hash is invalid
      * by consensus. Unlike checkpoints, this cannot be disabled at runtime.
