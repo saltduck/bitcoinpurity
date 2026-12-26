@@ -7,10 +7,13 @@
 #include <chainparams.h>
 #include <common/run_command.h>
 #include <core_io.h>
+#include <primitives/transaction.h>
 #include <psbt.h>
+#include <util/result.h>
 #include <util/strencodings.h>
 
 #include <algorithm>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -117,14 +120,39 @@ bool ExternalSigner::SignTransaction(PartiallySignedTransaction& psbtx, std::str
         return false;
     }
 
-    PartiallySignedTransaction signer_psbtx;
-    std::string signer_psbt_error;
-    if (!DecodeBase64PSBT(signer_psbtx, signer_result.find_value("psbt").get_str(), signer_psbt_error)) {
+    util::Result<PartiallySignedTransaction> signer_psbtx = DecodeBase64PSBT(signer_result.find_value("psbt").get_str());
+    if (!signer_psbtx) {
         error = "External signer returned an invalid PSBT";
         return false;
     }
 
-    if (!psbtx.Merge(signer_psbtx)) {
+    // The signer must return the transaction it was asked to sign. Compare the
+    // whole unsigned transaction: the unique ID of a version 2 PSBT ignores the
+    // sequence numbers.
+    const std::optional<CMutableTransaction> tx{psbtx.GetUnsignedTx()};
+    const std::optional<CMutableTransaction> signer_tx{signer_psbtx->GetUnsignedTx()};
+    if (!tx || !signer_tx || tx->GetHash() != signer_tx->GetHash()) {
+        error = "Signer returned a different transaction";
+        return false;
+    }
+
+    // Some signers (e.g. HWI with a Coldcard) return a version 0 PSBT when given
+    // a version 2 one, but only PSBTs of the same version can be merged. Global
+    // fields don't carry signatures, so only take over inputs and outputs then.
+    bool merged{true};
+    if (signer_psbtx->GetVersion() == psbtx.GetVersion()) {
+        merged = psbtx.Merge(*signer_psbtx);
+    } else {
+        PartiallySignedTransaction converted{*signer_tx, psbtx.GetVersion()};
+        for (size_t i{0}; i < converted.inputs.size(); ++i) {
+            merged &= converted.inputs[i].Merge(signer_psbtx->inputs[i]);
+        }
+        for (size_t i{0}; i < converted.outputs.size(); ++i) {
+            merged &= converted.outputs[i].Merge(signer_psbtx->outputs[i]);
+        }
+        merged = merged && psbtx.Merge(converted);
+    }
+    if (!merged) {
         error = "Signer returned a different transaction";
         return false;
     }
