@@ -97,6 +97,38 @@ element limit.
 Wallet support, public-network activation, threshold signing and an ECDSA
 sunset are not part of this change.
 
+## Block requests to limited peers
+
+- A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`. It
+  has to keep its last 288 blocks and disconnects a peer that asks for a block
+  more than 290 below its tip.
+- The block download never asks a limited peer for a block 286 or more below
+  the best block it knows that peer to have. This holds for the regular
+  download and for the fetch that follows a headers message.
+- Blocks within that range are requested from a limited peer as before. Older
+  blocks come from peers that announce `NODE_NETWORK`.
+- Not restricted: `getblockfrompeer`, which is the operator's own request, and
+  the one request for the activation block by which a node on Purity Signet
+  checks the chain of each peer.
+- See the [architecture](../architecture/limited-peer-block-requests.md) and
+  the [compatibility contract](../api/limited-peer-block-requests.md).
+
+## HTTP request completion deadline
+
+A client of the RPC and REST server has `-rpcservertimeout` seconds (default
+30) to send a complete request, counted from the first bytes of that request.
+The node closes the connection of a client that is still sending the request
+when that time has passed, however regularly its bytes arrive, and does not
+handle a request that is completed later. Once a request is complete in time,
+the time the node takes to answer it is not limited, and the next request on
+the same connection gets a new deadline. Idle connections are closed after the
+same time, as before. With `-rpcservertimeout=0` neither limit applies. This
+follows Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204).
+See the
+[architecture](../architecture/http-request-deadline.md), the
+[compatibility contract](../api/http-request-deadline.md) and
+[TASK-20261222-0010-01](../tasks/TASK-20261222-0010-01.md).
+
 ## IPC message contents in debug.log
 
 With `-debug=ipc`, `debug.log` names the type of each IPC call. No log level

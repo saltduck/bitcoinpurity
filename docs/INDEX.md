@@ -19,6 +19,10 @@
 - [Wallet transaction-removal RPC contract](api/wallet-transaction-removal.md)
 - [Wallet transaction rebroadcast architecture](architecture/wallet-transaction-rebroadcast.md)
 - [Wallet transaction rebroadcast RPC contract](api/wallet-transaction-rebroadcast.md)
+- [Block requests to limited peers architecture](architecture/limited-peer-block-requests.md)
+- [Block requests to limited peers compatibility contract](api/limited-peer-block-requests.md)
+- [HTTP request completion deadline architecture](architecture/http-request-deadline.md)
+- [HTTP request completion deadline compatibility contract](api/http-request-deadline.md)
 
 
 - [Purity peer discovery architecture](architecture/purity-peer-discovery.md)
