@@ -5,9 +5,11 @@
 #include <node/blockmanager_args.h>
 
 #include <common/args.h>
+#include <kernel/chainparams.h>
 #include <node/blockstorage.h>
 #include <node/database_args.h>
 #include <tinyformat.h>
+#include <util/chaintype.h>
 #include <util/result.h>
 #include <util/translation.h>
 #include <validation.h>
@@ -62,6 +64,33 @@ util::Result<void> ApplyArgsManOptions(const ArgsManager& args, BlockManager::Op
     }
 
     if (auto value{args.GetBoolArg("-fastprune")}) opts.fast_prune = *value;
+
+    // Post-quantum witness storage (doc/purity-pqc-witness-storage.md)
+    if (const auto mode{args.GetArg("-pqwitnessstorage")}) {
+        if (*mode == "off") {
+            opts.pq_storage_mode = kernel::PQStorageMode::OFF;
+        } else if (*mode == "split") {
+            opts.pq_storage_mode = kernel::PQStorageMode::SPLIT;
+        } else if (*mode == "prune") {
+            opts.pq_storage_mode = kernel::PQStorageMode::PRUNE;
+        } else {
+            return util::Error{Untranslated(strprintf("Invalid value (%s) for -pqwitnessstorage: use off, split or prune.", *mode))};
+        }
+    }
+    if (opts.pq_storage_mode != kernel::PQStorageMode::OFF) {
+        if (opts.chainparams.GetChainType() != ChainType::REGTEST) {
+            return util::Error{Untranslated("-pqwitnessstorage is available on regtest only.")};
+        }
+        if (opts.prune_target != 0) {
+            return util::Error{Untranslated("-pqwitnessstorage cannot be combined with -prune.")};
+        }
+    }
+    opts.pq_storage_keep = args.GetIntArg("-pqwitnesskeep", opts.pq_storage_keep);
+    if (opts.pq_storage_keep < kernel::MIN_PQ_STORAGE_KEEP) {
+        return util::Error{Untranslated(strprintf("-pqwitnesskeep cannot be below %d.", kernel::MIN_PQ_STORAGE_KEEP))};
+    }
+    opts.pq_storage_crash_point = args.GetIntArg("-pqstoragecrashpoint", 0);
+    opts.pq_storage_crash_file = args.GetIntArg("-pqstoragecrashfile", -1);
 
     ReadDatabaseArgs(args, opts.block_tree_db_params.options);
 

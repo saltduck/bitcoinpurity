@@ -204,17 +204,66 @@ relaxes validation and is added by height only.
 Tests: `src/test/pqc_shared_tests.cpp` and
 `test/functional/feature_pqc_shared.py`.
 
-## Witness storage candidate
+## Witness storage (regtest prototype)
 
 Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
-Not implemented, local to a node and independent of the consensus rules.
+Local to a node and independent of the consensus rules.
 
-| Area | Today | Needed |
+| Part | Where | What it does |
 |---|---|---|
-| Validation | Nothing records which witness elements were verified | A persistent record written when a block is connected with script checks; blocks below the assumevalid block have none |
-| Block files | `blkNNNNN.dat`, obfuscated with `xor.dat` | A separate directory with kept records (`PQB1`) and body records (`PQW1`), written beside the original and switched atomically |
-| Block index | `BLOCK_HAVE_DATA`, and `BLOCK_HAVE_UNDO` implies it | A new database version that separates complete, split, pruned and undo availability |
-| Reading | `ReadBlock` returns a complete block or fails | Reassemble and verify a split block; report missing data for a pruned one |
-| Services | `NODE_NETWORK`, or `NODE_NETWORK_LIMITED` with `-prune` | Announce only what can be served; limited service needs the last 288 complete blocks |
-| Indexes | `txindex` stores an offset into the original serialization | Adapt or exclude |
-| Reorganization | Needs block and undo data of the disconnected blocks | Check availability before switching and refill from an archive source |
+| Record formats | `src/node/pqstorage.{h,cpp}` | Candidate scan of a witness stack for the three wallet scripts; locating fields in a serialized block; the `PQB1` and `PQW1` records; reassembly with all checks; the body record from a complete block; the zero-filled layout for viewing. No disk or chain access |
+| Manifest and files | `src/node/blockstorage_pq.cpp` | `BlockManager` methods: loading and repairing at startup, the pass that splits and deletes, reading, restoring, exporting, figures for monitoring. `BlockTreeDB` keys `q` (validation record) and `Q` (manifest entry) |
+| Reading | `BlockManager::ReadRawBlock` | Looks the position up in the manifest first; every caller that reads a block by index or position is served through it |
+| Validation record | `Chainstate::ConnectBlock` | With script checks and the mode on, collects the fields of inputs that spend a native P2WSH output committing to a recognized script |
+| The pass | `Chainstate::FlushStateToDisk` | Runs after a complete flush on the active chainstate |
+| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs an unreadable block disconnected or connected waits in `m_pq_waiting_candidates`; nothing is marked invalid. `BlockManager::PQPassBlocker` keeps a pass from running while blocks are disconnected |
+| Restore and repair | `ChainstateManager::AcceptBlock` | A requested complete block for a block with deleted bodies, or for one marked corrupt, is checked with `CheckBlock` and `ContextualCheckBlock` and goes to `RestorePQBlock` instead of a block file |
+| Verification | `CVerifyDB::VerifyDB` | Stops at a block with deleted bodies |
+| Startup | `src/init.cpp`, `src/node/blockmanager_args.cpp` | Options, the combinations refused, and the announced services. The marker `blocks/pqv1/PRUNED` lets startup refuse `-reindex-chainstate` before any database is open |
+| RPC | `src/rpc/blockchain.cpp` | `getpqstorageinfo`, `getpqblockview`, `processpqstorage`, `exportpqstorage` |
+
+Design choices:
+
+- **Original positions stay the key.** A converted block keeps `nFile` and
+  `nDataPos` in the block index. The undo file of that number is untouched, so
+  undo data needs no second location, and export can rebuild the original
+  file with every block at its old position.
+- **A block with deleted bodies looks pruned to the rest of the node**
+  (`BLOCK_HAVE_DATA` cleared, `m_have_pruned` set in memory), which reuses the
+  existing handling of missing blocks in RPC, peer serving and index checks.
+  It differs in keeping `BLOCK_HAVE_UNDO` and in being restorable in place.
+  The database flag of `-prune` is kept apart as `m_have_pruned_files`: the
+  mode never writes it, and that data is missing is derived from the manifest
+  at every start. A datadir whose blocks were all restored therefore starts
+  in any mode again.
+- **A complete copy is identified by the block itself.** The header fixes the
+  transactions and the witness commitment fixes every witness, so the restore
+  path does not depend on the kept record being intact. With a good kept
+  record only the bodies are written; otherwise the records are made again.
+- **Restored means kept.** The manifest entry remembers that a block was
+  restored, and a pass does not delete it again, in this run or a later one.
+- **Nothing is read on trust.** The manifest entry holds the SHA-256 of the
+  complete block, and every read from `pqv1` is compared with it, for a
+  copied block as for a reassembled one. Without that a repair that writes
+  into a file other entries still point into would hand out one block's bytes
+  as another's. A block found unreadable is marked so in the manifest: at
+  once when startup finds it, otherwise with the next block index write and
+  before any repair changes a file. A later start reads marked blocks again
+  and clears the mark if they are fine. `BlockManager::CheckPQReadable` reads
+  the converted blocks a chain switch is about to disconnect or connect, and
+  tells a damaged block from a file that could not be opened just then.
+- **The manifest wins at startup.** Whatever step an operation stopped at, the
+  committed manifest says which files count; everything else is removed or
+  set aside. The test option `-pqstoragecrashpoint=<n>` exits the process at
+  nine steps: after the temporary files (1), after the renames (2), after the
+  manifest batch (3), after releasing the original (4), after `PRUNED` is on
+  disk (5), after the body file is removed (6), after an exported file is in
+  place (7), after its manifest entries are erased (8), and after restored
+  bodies are written (9). `-pqstoragecrashfile=<n>` limits the exit to one
+  block file, so that it can be placed in a file that has kept and body
+  records. Step 10 exits nowhere: it makes `invalidateblock` flush completely
+  after the first block, the moment at which a pass must not run. Step 11
+  exits between the marker of deleted bodies and the manifest batch.
+
+Tests: `src/test/pqstorage_tests.cpp` and
+`test/functional/feature_pqc_storage.py`.

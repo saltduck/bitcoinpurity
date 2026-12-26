@@ -637,6 +637,13 @@ public:
      */
     std::set<CBlockIndex*, node::CBlockIndexWorkComparator> setBlockIndexCandidates;
 
+    //! Candidates that cannot be switched to until blocks of the active chain with deleted
+    //! post-quantum witness data are restored (doc/purity-pqc-witness-storage.md, ST12).
+    std::set<CBlockIndex*> m_pq_waiting_candidates;
+    //! Blocks of post-quantum witness storage that FindMostWorkChain has read successfully
+    //! during the current ActivateBestChain.
+    std::set<const CBlockIndex*> m_pq_readable_checked GUARDED_BY(::cs_main);
+
     //! @returns A reference to the in-memory cache of the UTXO set.
     CCoinsViewCache& CoinsTip() EXCLUSIVE_LOCKS_REQUIRED(::cs_main)
     {

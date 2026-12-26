@@ -93,18 +93,57 @@ Standardness has no new exemption: the witness of a secondary input is one
 34-byte element, and a primary input has the one pair that is already
 deducted.
 
-## Witness storage candidate
+## Witness storage (regtest prototype)
 
-Not implemented. The candidate rules are in
-[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md);
-all names are proposals. An implementation has to add to this contract:
+Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
 
-- a regtest option with the modes `off`, `split` and `prune`, a retention
-  depth with default 2016 and a lower bound of 291, and refusal to start
-  together with `-prune` or an unadapted `-txindex`;
-- for a block whose bodies were deleted, an error from `getblock`,
-  `getrawtransaction` and the REST block interfaces that says the data is
-  unavailable, distinct from "not found";
-- an optional `getpqblockview` that returns txid, stored wtxid, scripts,
-  missing ranges, original size and integrity state, and no broadcastable hex;
-- service bits that match what the node can serve.
+### Options
+
+| Option | Meaning |
+|---|---|
+| `-pqwitnessstorage=<off\|split\|prune>` | Regtest only, default `off`. `split` stores verified keys and signatures of buried block files apart; `prune` deletes them afterwards |
+| `-pqwitnesskeep=<n>` | Most recent blocks left untouched. Default 2016, minimum 291 |
+| `-pqstoragecrashpoint=<n>` | Test only: exit at step n (1 to 9, and 11) of an operation; 10 makes `invalidateblock` flush completely after the first block it disconnects |
+| `-pqstoragecrashfile=<n>` | Test only: apply the exit only while block file n is worked on |
+
+Refused at startup:
+
+- the mode on another chain than regtest, an unknown mode, a retention depth
+  below 291;
+- the mode together with `-prune` or `-txindex`;
+- with files of the mode in `blocks/pqv1`, whatever the mode: `-txindex`,
+  `-prune`, `-reindex` and `-reindex=auto`. The quarantine directory inside
+  `pqv1` does not count as such a file;
+- `-reindex-chainstate` when bodies were deleted.
+
+When loading the databases fails and such files exist, the node stops with
+the error instead of offering or starting a rebuild.
+
+### RPC
+
+| RPC | Result |
+|---|---|
+| `getpqstorageinfo` | `mode`, `keep`, `split_blocks`, `pruned_blocks`, `copied_blocks`, `split_bytes`, `released_bytes`, `earliest_complete_height`, `corrupt` (block hashes), `refill` (height and hash of blocks a chain switch waits for) |
+| `processpqstorage` | Flushes and runs a pass now. `converted_blocks`, `pruned_blocks`. Error when the mode is off |
+| `getpqblockview "blockhash"` | `version`, `hash`, `height`, `state`: `full` (complete, in the original or a copied file), `split`, `pruned`, or `missing` (the node has no data of the block). `corrupt: true` when the stored records failed a check or lack a file. For a split or pruned block also `integrity`, `original_size`, `kept_size` and per transaction `txid`, `wtxid` (the original one) and `moved`: `vin`, `witness_index`, `kind`, `offset`, `size`, `witness_script`. No hex that could be broadcast |
+| `exportpqstorage` | With the mode off: rebuilds original block files. `exported_files`, `incomplete_files` (those with deleted bodies or an unreadable block) |
+
+### Behaviour of existing interfaces
+
+| Interface | Behaviour |
+|---|---|
+| `getblock` | For a block with deleted bodies: error "Block not available (post-quantum witness data deleted)" |
+| REST block | For such a block: HTTP 404 "<block hash> not available (post-quantum witness data deleted)" |
+| `getrawtransaction` with a block hash | For such a block: error "Block not available" |
+| `getblockheader`, UTXO queries | Unchanged |
+| `getblocklocations`, `getblockfileinfo` | Error for a block that is not in a block file any more, and for a block file that was replaced |
+| `getblockchaininfo` `size_on_disk` | Counts the files in `blocks/pqv1` in place of the removed block files |
+| `verifychain`, `-checkblocks` | Stop at a block with deleted bodies or with unreadable records, as at a pruned block |
+| `invalidateblock` at or below a block with deleted bodies or damaged records | Error "blocks to disconnect have deleted or damaged post-quantum witness data; restore them from an archive source first"; nothing is disconnected. When a file merely cannot be opened: "a file of post-quantum witness storage could not be read; nothing was disconnected, try again" |
+| `reconsiderblock`, and any switch to another chain | Converted blocks to disconnect or connect are read first. With one unreadable the node follows the best chain it can read and lists the block under `refill` |
+| `submitblock`, `getblockfrompeer` | For a block with deleted bodies or one listed as corrupt: stored again if it is the block of that hash, witness commitment included. `getblockfrompeer` accepts a corrupt block although the index says its data is there. `submitblock` answers `duplicate`; the result shows in `getpqblockview`. A block that is not the original is rejected like any mutated block; a failure to write is logged and changes nothing |
+| Announced services | `NODE_NETWORK_LIMITED` without `NODE_NETWORK`: from startup in prune mode, whenever a block has deleted bodies, and when a block is known to be unreadable at startup |
+| Peer requests | A split or copied block is served exactly as before. A block with deleted bodies or a corrupt one is not served and the peer is disconnected, as for any block a node cannot provide. `getblocks` is answered as by a pruned node |
+
+A restored block is not deleted again; the body file of its block file stays
+with it.
