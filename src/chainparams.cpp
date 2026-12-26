@@ -14,7 +14,9 @@
 #include <kernel/official_packages.h>
 #include <netbase.h>
 #include <arith_uint256.h>
+#include <pow.h>
 #include <protocol.h>
+#include <util/readwritefile.h>
 #include <pubkey.h>
 #include <script/script.h>
 #include <streams.h>
@@ -233,6 +235,139 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
     }
 }
 
+namespace {
+void CheckFields(const UniValue& object, std::set<std::string> required)
+{
+    if (!object.isObject()) throw std::runtime_error("Expected a JSON object");
+    for (const auto& key : object.getKeys()) {
+        if (!required.erase(key)) throw std::runtime_error("Unknown field: " + key);
+    }
+    if (!required.empty()) throw std::runtime_error("Missing field: " + *required.begin());
+}
+
+MessageStartChars ReadFourBytes(const UniValue& value)
+{
+    const auto& hex{value.get_str()};
+    if (hex.size() != 8 || !IsHex(hex)) throw std::runtime_error("Expected eight hexadecimal digits");
+    const auto bytes{ParseHex(hex)};
+    return {bytes[0], bytes[1], bytes[2], bytes[3]};
+}
+
+uint256 ReadTestNetHash(const UniValue& value)
+{
+    const auto hash{uint256::FromHex(value.get_str())};
+    if (!hash || hash->IsNull()) throw std::runtime_error("Expected a nonzero 256-bit hexadecimal value");
+    return *hash;
+}
+
+CChainParams::TestNetOptions ParseTestNet(const std::string& name, const UniValue& json)
+{
+    if (name.empty() || name.size() > 48 || name.front() < 'a' || name.front() > 'z' ||
+        name.find_first_not_of("abcdefghijklmnopqrstuvwxyz0123456789_-") != std::string::npos ||
+        ChainTypeFromString(name) || name == "testnet" || name == "testnet3" || name == "mainnet") {
+        throw std::runtime_error("Invalid or reserved network name");
+    }
+    std::set<std::string> fields{"magic", "p2p_port", "rpc_port", "genesis", "consensus", "dns_seeds", "fixed_seed_nodes"};
+    CChainParams::TestNetOptions opts{};
+    opts.name = name;
+    if (json.exists("branch")) {
+        fields.insert("branch");
+        opts.branch = json["branch"].get_str();
+        if (opts.branch.empty() || opts.branch.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./+-") != std::string::npos) {
+            throw std::runtime_error("Invalid Git branch");
+        }
+    }
+    CheckFields(json, std::move(fields));
+    opts.magic = ReadFourBytes(json["magic"]);
+    if (opts.magic == MessageStartChars{} || GetNetworkForMagic(opts.magic)) throw std::runtime_error("Reserved network magic");
+    opts.p2p_port = json["p2p_port"].getInt<uint16_t>();
+    opts.rpc_port = json["rpc_port"].getInt<uint16_t>();
+    if (!opts.p2p_port || opts.p2p_port == 65535 || !opts.rpc_port) throw std::runtime_error("Invalid P2P or RPC port");
+
+    const auto& genesis{json["genesis"]};
+    CheckFields(genesis, {"timestamp", "time", "nonce", "bits", "hash"});
+    opts.timestamp = genesis["timestamp"].get_str();
+    if (opts.timestamp.empty() || opts.timestamp.size() > 90 || opts.timestamp.find('\0') != std::string::npos) {
+        throw std::runtime_error("Invalid genesis timestamp text");
+    }
+    opts.time = genesis["time"].getInt<uint32_t>();
+    opts.nonce = genesis["nonce"].getInt<uint32_t>();
+    for (const auto byte : ReadFourBytes(genesis["bits"])) opts.bits = (opts.bits << 8) | byte;
+    opts.genesis_hash = ReadTestNetHash(genesis["hash"]);
+
+    const auto& consensus{json["consensus"]};
+    CheckFields(consensus, {"activation_height", "target_spacing", "half_life", "halving_interval", "pow_limit"});
+    opts.activation_height = consensus["activation_height"].getInt<int>();
+    opts.spacing = consensus["target_spacing"].getInt<int>();
+    opts.half_life = consensus["half_life"].getInt<int>();
+    opts.halving_interval = consensus["halving_interval"].getInt<int>();
+    opts.pow_limit = ReadTestNetHash(consensus["pow_limit"]);
+    // Maintain the bounds used by both legacy retargeting and wide ASERT.
+    constexpr int timespan{86400};
+    const auto limit{UintToArith256(opts.pow_limit)};
+    if (opts.activation_height < 1 || opts.activation_height == std::numeric_limits<int>::max() ||
+        opts.spacing < 1 || opts.spacing > 3600 || timespan % opts.spacing != 0 ||
+        opts.half_life < 60 || opts.halving_interval < 1 ||
+        limit > (~arith_uint256{} / (4 * timespan)) || !DeriveTarget(opts.bits, opts.pow_limit)) {
+        throw std::runtime_error("Invalid consensus parameters or genesis target");
+    }
+
+    for (const auto& seed : json["dns_seeds"].get_array().getValues()) {
+        const auto& host{seed.get_str()};
+        if (host.empty() || host.size() > 253 || host.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-") != std::string::npos) {
+            throw std::runtime_error("Invalid DNS seed");
+        }
+        opts.dns_seeds.push_back(host);
+    }
+    VectorWriter seeds{opts.fixed_seeds, 0};
+    ParamsStream writer{seeds, CAddress::V2_NETWORK};
+    const auto& fixed{json["fixed_seed_nodes"].get_array()};
+    if (!fixed.empty() && !SetupNetworking()) throw std::runtime_error("Cannot initialize networking for fixed seeds");
+    for (const auto& seed : fixed.getValues()) {
+        const auto endpoint{LookupNumeric(seed.get_str())};
+        if (!endpoint.IsValid() || !endpoint.GetPort()) throw std::runtime_error("Fixed seed must be a numeric address with a port");
+        writer << endpoint;
+    }
+    return opts;
+}
+
+std::unique_ptr<const CChainParams> ReadCustomTestNet(const ArgsManager& args)
+{
+    const auto name{args.GetChainTypeString()};
+    const auto path{AbsPathForConfigVal(args, args.GetPathArg("-testnetparams", "testnets.json"), false)};
+    constexpr size_t max_size{1024 * 1024};
+    const auto [ok, contents]{ReadBinaryFile(path, max_size + 1)};
+    if (!ok || contents.size() > max_size) throw std::runtime_error("Cannot read testnet file (maximum 1 MiB): " + fs::PathToString(path));
+    UniValue json;
+    if (!json.read(contents) || JsonHasDuplicateKeys(json)) throw std::runtime_error("Invalid testnet JSON or duplicate keys");
+    CheckFields(json, {"schema_version", "networks"});
+    if (json["schema_version"].getInt<int>() != 1) throw std::runtime_error("Unsupported testnet schema version");
+    const auto& networks{json["networks"].get_obj()};
+    std::set<MessageStartChars> magics;
+    std::set<uint256> genesis_hashes;
+    std::set<int> ports;
+    std::unique_ptr<const CChainParams> selected;
+    for (const auto& id : networks.getKeys()) {
+        try {
+            const auto opts{ParseTestNet(id, networks[id])};
+            if (!magics.insert(opts.magic).second || !genesis_hashes.insert(opts.genesis_hash).second) {
+                throw std::runtime_error("Duplicate magic or genesis block");
+            }
+            // P2P + 1 is the default onion listener.
+            if (!ports.insert(opts.p2p_port).second || !ports.insert(opts.p2p_port + 1).second || !ports.insert(opts.rpc_port).second) {
+                throw std::runtime_error("Conflicting P2P, onion or RPC port");
+            }
+            auto params{CChainParams::CustomTestNet(opts)};
+            if (id == name) selected = std::move(params);
+        } catch (const std::runtime_error& e) {
+            throw std::runtime_error("Testnet " + id + ": " + e.what());
+        }
+    }
+    if (!selected) throw std::runtime_error("Unknown testnet " + name + " in " + fs::PathToString(path));
+    return selected;
+}
+} // namespace
+
 static std::unique_ptr<const CChainParams> globalChainParams;
 
 const CChainParams &Params() {
@@ -252,6 +387,8 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
         return CChainParams::TestNet();
     case ChainType::TESTNET4:
         return CChainParams::TestNet4();
+    case ChainType::CUSTOM:
+        return ReadCustomTestNet(args);
     case ChainType::SIGNET: {
         auto opts = CChainParams::SigNetOptions{};
         ReadSigNetArgs(args, opts);
@@ -268,6 +405,13 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
 
 void SelectParams(const ChainType chain)
 {
+    if (chain == ChainType::CUSTOM) {
+        gArgs.SelectConfigNetwork(gArgs.GetChainTypeString());
+        auto params = CreateChainParams(gArgs, chain);
+        SelectBaseParams(chain, params->TestNetRPCPort());
+        globalChainParams = std::move(params);
+        return;
+    }
     if (chain == ChainType::SIGNET) {
         gArgs.SelectConfigNetwork("signet");
         auto params = CreateChainParams(gArgs, chain);

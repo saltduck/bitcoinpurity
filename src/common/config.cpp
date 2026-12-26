@@ -220,6 +220,8 @@ bool ArgsManager::ReadConfigFiles(std::string& error, bool ignore_invalid_keys)
         }
     }
 
+    // Resolve a relative testnet parameter file under the configured datadir.
+    ClearPathCache();
     // Check for chain settings (BaseParams() calls are only valid after this clause)
     try {
         SelectBaseParams(gArgs.GetChainType());

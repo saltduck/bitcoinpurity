@@ -326,8 +326,8 @@ bool HeadersSyncState::PermittedNextHeader(std::optional<AsertAnchor>& anchor, i
     const int64_t time_diff{prev_time - anchor->parent_time};
     const int64_t height_diff{next_height - 1 - params.nAsertAnchorHeight};
     const arith_uint256 pow_limit{UintToArith256(params.powLimit)};
-    const arith_uint256 required{params.signet_blocks ?
-        CalculateSignetASERT(anchor_target, params.nPowTargetSpacing, time_diff, height_diff, pow_limit, params.nDAAHalfLife) :
+    const arith_uint256 required{params.use_wide_asert ?
+        CalculateWideASERT(anchor_target, params.nPowTargetSpacing, time_diff, height_diff, pow_limit, params.nDAAHalfLife) :
         CalculateASERT(anchor_target, params.nPowTargetSpacing, time_diff, height_diff, pow_limit, params.nDAAHalfLife)};
     return CheckDifficultyBits(next.nBits, required.GetCompact(), next_height, params);
 }

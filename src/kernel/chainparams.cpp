@@ -14,6 +14,7 @@
 #include <hash.h>
 #include <kernel/messagestartchars.h>
 #include <logging.h>
+#include <pow.h>
 #include <primitives/block.h>
 #include <primitives/transaction.h>
 #include <script/interpreter.h>
@@ -469,6 +470,80 @@ public:
     }
 };
 
+namespace {
+class CPurityTestParams : public CChainParams
+{
+public:
+    explicit CPurityTestParams(const TestNetOptions& profile)
+    {
+        m_chain_type = ChainType::CUSTOM;
+        m_testnet_name = profile.name;
+        m_testnet_branch = profile.branch;
+        m_testnet_rpc_port = profile.rpc_port;
+        pchMessageStart = profile.magic;
+        nDefaultPort = profile.p2p_port;
+        vSeeds = profile.dns_seeds;
+        vFixedSeeds = profile.fixed_seeds;
+
+        consensus.nSubsidyHalvingInterval = profile.halving_interval;
+        consensus.BIP34Height = 1;
+        consensus.BIP65Height = 1;
+        consensus.BIP66Height = 1;
+        consensus.CSVHeight = 1;
+        consensus.SegwitHeight = 1;
+        consensus.MinBIP9WarningHeight = 0;
+        consensus.powLimit = profile.pow_limit;
+        consensus.nPowTargetTimespan = 24 * 60 * 60;
+        consensus.nPowTargetSpacing = profile.spacing;
+        consensus.fPowAllowMinDifficultyBlocks = false;
+        consensus.enforce_BIP94 = false;
+        consensus.fPowNoRetargeting = false;
+        consensus.use_wide_asert = true;
+        consensus.nDAAHalfLife = profile.half_life;
+        consensus.nPurityActivationHeight = profile.activation_height;
+        consensus.nReducedDataGrandfatherHeight = profile.activation_height;
+        consensus.nReducedDataGrandfatherFixHeight = profile.activation_height;
+        // Use the last pre-fork block as the ASERT anchor.
+        consensus.nAsertAnchorHeight = profile.activation_height - 1;
+        consensus.nMinerConfirmationWindow = consensus.DifficultyAdjustmentInterval();
+        consensus.nRuleChangeActivationThreshold = consensus.nMinerConfirmationWindow * 3 / 4;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY] = {28, Consensus::BIP9Deployment::NEVER_ACTIVE, Consensus::BIP9Deployment::NO_TIMEOUT};
+        consensus.vDeployments[Consensus::DEPLOYMENT_TAPROOT] = {2, Consensus::BIP9Deployment::ALWAYS_ACTIVE, Consensus::BIP9Deployment::NO_TIMEOUT};
+        consensus.vDeployments[Consensus::DEPLOYMENT_REDUCED_DATA] = {4, Consensus::BIP9Deployment::NEVER_ACTIVE, Consensus::BIP9Deployment::NO_TIMEOUT};
+
+        genesis = CreateGenesisBlock(profile.timestamp.c_str(), CScript{} << OP_RETURN, profile.time, profile.nonce, profile.bits, 1, 50 * COIN);
+        consensus.hashGenesisBlock = genesis.GetHash();
+        if (consensus.hashGenesisBlock != profile.genesis_hash || !CheckProofOfWork(consensus.hashGenesisBlock, profile.bits, consensus)) {
+            throw std::runtime_error("Invalid genesis hash or proof of work for testnet " + profile.name);
+        }
+        checkpointData.mapCheckpoints.emplace(0, consensus.hashGenesisBlock);
+        // Operational settings (peers, ports and branch) can change on restart.
+        HashWriter identity;
+        identity << pchMessageStart << consensus.hashGenesisBlock << profile.pow_limit
+                 << profile.activation_height << profile.spacing << profile.half_life << profile.halving_interval;
+        m_testnet_identity = identity.GetHash();
+
+        base58Prefixes[PUBKEY_ADDRESS] = {111};
+        base58Prefixes[SCRIPT_ADDRESS] = {196};
+        base58Prefixes[SECRET_KEY] = {239};
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x35, 0x87, 0xCF};
+        base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x35, 0x83, 0x94};
+        bech32_hrp = "tb";
+        nPruneAfterHeight = 1000;
+        m_assumed_blockchain_size = 0;
+        m_assumed_chain_state_size = 0;
+        fDefaultConsistencyChecks = false;
+        m_is_mockable_chain = false;
+        chainTxData = {};
+    }
+};
+} // namespace
+
+std::unique_ptr<const CChainParams> CChainParams::CustomTestNet(const TestNetOptions& options)
+{
+    return std::make_unique<const CPurityTestParams>(options);
+}
+
 /**
  * Signet: test network with an additional consensus parameter (see BIP325).
  */
@@ -515,6 +590,7 @@ public:
 
         m_chain_type = ChainType::SIGNET;
         consensus.signet_blocks = true;
+        consensus.use_wide_asert = true;
         consensus.signet_challenge.assign(bin.begin(), bin.end());
         consensus.nSubsidyHalvingInterval = 210000;
         consensus.BIP34Height = 1;

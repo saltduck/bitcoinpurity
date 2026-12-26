@@ -127,7 +127,7 @@ public:
     /** Whether it is possible to mine blocks on demand (no retargeting) */
     bool MineBlocksOnDemand() const { return consensus.fPowNoRetargeting; }
     /** Return the chain type string */
-    std::string GetChainTypeString() const { return ChainTypeToString(m_chain_type); }
+    std::string GetChainTypeString() const { return m_chain_type == ChainType::CUSTOM ? m_testnet_name : ChainTypeToString(m_chain_type); }
     /** Return the chain type */
     ChainType GetChainType() const { return m_chain_type; }
     /** Return the list of hostnames to look up for DNS seeds */
@@ -212,6 +212,29 @@ public:
     static std::unique_ptr<const CChainParams> Main(const MainOptions& options);
     static std::unique_ptr<const CChainParams> TestNet();
     static std::unique_ptr<const CChainParams> TestNet4();
+    struct TestNetOptions {
+        std::string name;
+        std::string branch;
+        MessageStartChars magic;
+        uint16_t p2p_port;
+        uint16_t rpc_port;
+        std::string timestamp;
+        uint32_t time;
+        uint32_t nonce;
+        uint32_t bits;
+        uint256 genesis_hash;
+        uint256 pow_limit;
+        int activation_height;
+        int spacing;
+        int half_life;
+        int halving_interval;
+        std::vector<std::string> dns_seeds;
+        std::vector<uint8_t> fixed_seeds;
+    };
+    static std::unique_ptr<const CChainParams> CustomTestNet(const TestNetOptions& options);
+    uint16_t TestNetRPCPort() const { return m_testnet_rpc_port; }
+    const std::string& TestNetBranch() const { return m_testnet_branch; }
+    const uint256& TestNetIdentity() const { return m_testnet_identity; }
 
 protected:
     CChainParams() = default;
@@ -228,6 +251,10 @@ protected:
     std::vector<unsigned char> base58Prefixes[MAX_BASE58_TYPES];
     std::string bech32_hrp;
     ChainType m_chain_type;
+    std::string m_testnet_name;
+    std::string m_testnet_branch;
+    uint16_t m_testnet_rpc_port{0};
+    uint256 m_testnet_identity;
     CBlock genesis;
     std::vector<uint8_t> vFixedSeeds;
     bool fDefaultConsistencyChecks;

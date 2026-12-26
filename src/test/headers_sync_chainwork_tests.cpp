@@ -7,6 +7,7 @@
 #include <consensus/params.h>
 #include <headerssync.h>
 #include <pow.h>
+#include <test/util/custom_testnet.h>
 #include <test/util/setup_common.h>
 #include <util/time.h>
 #include <validation.h>
@@ -182,7 +183,7 @@ BOOST_AUTO_TEST_CASE(headers_sync_state)
 }
 
 namespace {
-// Synthetic mainnet block index around the ASERT anchor. Presync does not check
+// Synthetic block index around the ASERT anchor. Presync does not check
 // proof of work, so headers only need correct links, times and nBits.
 struct AsertIndexChain {
     const Consensus::Params& params;
@@ -211,7 +212,7 @@ struct AsertIndexChain {
         CBlockIndex& entry = index.emplace_back(header);
         entry.phashBlock = &hashes.back();
         entry.pprev = index.size() > 1 ? &index[index.size() - 2] : nullptr;
-        entry.nHeight = entry.pprev ? entry.pprev->nHeight + 1 : Consensus::MAINNET_ASERT_ANCHOR_HEIGHT - 2;
+        entry.nHeight = entry.pprev ? entry.pprev->nHeight + 1 : params.nAsertAnchorHeight - 2;
         entry.nChainWork = (entry.pprev ? entry.pprev->nChainWork : arith_uint256{1} << 80) + GetBlockProof(entry);
     }
 };
@@ -229,6 +230,25 @@ bool Presync(const Consensus::Params& params, const CBlockIndex& start, const st
     return sync.ProcessNextHeaders(headers, true).success;
 }
 } // namespace
+
+BOOST_AUTO_TEST_CASE(presync_purity_testnets)
+{
+    for (const int activation : {3, 144}) {
+        const auto network{CustomTestParams(activation)};
+        const auto& params{network->GetConsensus()};
+        AsertIndexChain chain{params};
+        CBlockHeader first{network->GenesisBlock().GetBlockHeader()};
+        chain.Append(first);
+        while (chain.Tip().nHeight <= params.nPurityActivationHeight) {
+            chain.Append(chain.Next(chain.Tip(), chain.Tip().nTime + 1));
+        }
+        const auto& start{chain.index.front()};
+        auto headers{HeadersAfter(chain, start.nHeight)};
+        BOOST_CHECK(Presync(params, start, headers));
+        headers.back().nBits = first.nBits;
+        BOOST_CHECK(!Presync(params, start, headers));
+    }
+}
 
 BOOST_AUTO_TEST_CASE(presync_requires_exact_asert_bits)
 {
