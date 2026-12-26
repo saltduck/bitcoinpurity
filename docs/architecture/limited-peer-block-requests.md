@@ -69,9 +69,8 @@ The block download has no other place that asks a limited peer for old
 blocks: block inventory leads to a headers request, and the compact block
 paths ask for the announced block near the tip.
 
-Two requests outside the block download are not covered. `getblockfrompeer`
-sends what the operator asks for. On a signet with the Purity rules,
-`UpdatePeerStateForReceivedHeaders` asks each peer once for the block at the
-activation height, to check which chain the peer is on, whatever that peer
-keeps; a pruned peer more than 290 blocks beyond that height refuses and
-disconnects.
+Two requests are outside the block download. `getblockfrompeer` sends what
+the operator asks for and is not covered. On a signet with the Purity rules,
+`UpdatePeerStateForReceivedHeaders` asks each peer once for a block, to check
+which chain the peer is on. That request has its own rule for a limited peer:
+see [Chain check of peers](purity-signet.md#chain-check-of-peers).

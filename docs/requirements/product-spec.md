@@ -34,9 +34,10 @@
   download and for the fetch that follows a headers message.
 - Blocks within that range are requested from a limited peer as before. Older
   blocks come from peers that announce `NODE_NETWORK`.
-- Not restricted: `getblockfrompeer`, which is the operator's own request, and
-  the one request for the activation block by which a node on Purity Signet
-  checks the chain of each peer.
+- Not restricted: `getblockfrompeer`, which is the operator's own request. The
+  one request by which a node on Purity Signet checks the chain of a peer has
+  its own rule for limited peers, see
+  [Purity Signet chain check of limited peers](#purity-signet-chain-check-of-limited-peers).
 - See the [architecture](../architecture/limited-peer-block-requests.md) and
   the [compatibility contract](../api/limited-peer-block-requests.md).
 
