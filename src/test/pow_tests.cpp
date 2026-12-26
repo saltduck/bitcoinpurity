@@ -5,8 +5,10 @@
 #include <chain.h>
 #include <chainparams.h>
 #include <consensus/params.h>
+#include <deploymentstatus.h>
 #include <pow.h>
 #include <test/util/random.h>
+#include <test/util/custom_testnet.h>
 #include <test/util/setup_common.h>
 #include <uint256.h>
 #include <util/chaintype.h>
@@ -208,6 +210,44 @@ BOOST_AUTO_TEST_CASE(ChainParams_TESTNET4_sanity)
     sanity_check_chainparams(*m_node.args, ChainType::TESTNET4);
 }
 
+BOOST_AUTO_TEST_CASE(purity_testnet_profiles)
+{
+    for (const int activation : {3, 144}) {
+        const auto network{CustomTestParams(activation)};
+        const auto& params{network->GetConsensus()};
+        BOOST_CHECK(network->IsTestChain());
+        BOOST_CHECK(!network->IsMockableChain());
+        BOOST_CHECK_EQUAL(network->GetChainTypeString(), "example");
+        BOOST_CHECK_EQUAL(network->TestNetRPCPort(), 28332);
+        BOOST_CHECK_EQUAL(network->GetDefaultPort(), 28333);
+        BOOST_CHECK(CheckProofOfWork(params.hashGenesisBlock, network->GenesisBlock().nBits, params));
+        BOOST_REQUIRE_EQUAL(params.nPurityActivationHeight, activation);
+        BOOST_REQUIRE_EQUAL(params.nAsertAnchorHeight, activation - 1);
+
+        // A fast block just before activation changes the next target only
+        // when ASERT starts. The same boundary enables permanent RDTS.
+        VersionBitsCache cache;
+        CBlockIndex parent;
+        parent.nHeight = activation - 2;
+        parent.nTime = 1767225700;
+        parent.nBits = network->GenesisBlock().nBits;
+        CBlockHeader header;
+        header.nTime = parent.nTime + 1;
+        header.nBits = GetNextWorkRequired(&parent, &header, params);
+        BOOST_CHECK_EQUAL(header.nBits, parent.nBits);
+        BOOST_CHECK(!DeploymentActiveAfter(&parent, params, Consensus::DEPLOYMENT_REDUCED_DATA, cache));
+        CBlockIndex anchor{header};
+        anchor.nHeight = activation - 1;
+        anchor.pprev = &parent;
+        ++header.nTime;
+        const auto bits{GetNextWorkRequired(&anchor, &header, params)};
+        BOOST_CHECK_LT(bits, anchor.nBits);
+        BOOST_CHECK(!CheckDifficultyBits(anchor.nBits, bits, activation, params));
+        BOOST_CHECK(DeploymentActiveAfter(&anchor, params, Consensus::DEPLOYMENT_REDUCED_DATA, cache));
+        BOOST_CHECK_EQUAL(GetReducedDataGrandfatherHeight(&anchor, params, cache), activation);
+    }
+}
+
 BOOST_AUTO_TEST_CASE(ChainParams_SIGNET_sanity)
 {
     sanity_check_chainparams(*m_node.args, ChainType::SIGNET);
@@ -396,7 +436,7 @@ BOOST_AUTO_TEST_CASE(signet_asert_integer_reference)
         {30000000, "00000377ae000000000000000000000000000000000000000000000000000000"},
     };
     for (const auto& v : vectors) {
-        BOOST_CHECK_EQUAL(CalculateSignetASERT(ref, 600, 3000 + v.extra_time, 4, limit, 86400),
+        BOOST_CHECK_EQUAL(CalculateWideASERT(ref, 600, 3000 + v.extra_time, 4, limit, 86400),
                           UintToArith256(*uint256::FromHex(v.target)));
     }
 }
@@ -409,7 +449,7 @@ BOOST_AUTO_TEST_CASE(signet_asert_matches_original_on_mainnet_domain)
         for (int64_t height : {0, 4, 2016}) {
             for (int64_t extra : {-30000000, -86401, -12345, 0, 12345, 86401, 30000000}) {
                 const int64_t time = 600 * (height + 1) + extra;
-                BOOST_CHECK_EQUAL(CalculateSignetASERT(ref, 600, time, height, limit, 86400),
+                BOOST_CHECK_EQUAL(CalculateWideASERT(ref, 600, time, height, limit, 86400),
                                   CalculateASERT(ref, 600, time, height, limit, 86400));
             }
         }
@@ -422,9 +462,9 @@ BOOST_AUTO_TEST_CASE(signet_asert_239_bit_multiply_and_shift_boundaries)
     BOOST_REQUIRE_EQUAL(limit.bits(), 239U);
     const auto ref = limit >> 1;
     // exponent's fractional part is 65535: the largest polynomial factor.
-    BOOST_CHECK_EQUAL(CalculateSignetASERT(ref, 600, 86999, 0, limit, 86400), (ref * 131071U) >> 16);
-    BOOST_CHECK_EQUAL(CalculateSignetASERT(limit, 600, 30000000, 0, limit, 86400), limit);
-    BOOST_CHECK_EQUAL(CalculateSignetASERT(arith_uint256{1}, 600, -30000000, 0, limit, 86400), arith_uint256{1});
+    BOOST_CHECK_EQUAL(CalculateWideASERT(ref, 600, 86999, 0, limit, 86400), (ref * 131071U) >> 16);
+    BOOST_CHECK_EQUAL(CalculateWideASERT(limit, 600, 30000000, 0, limit, 86400), limit);
+    BOOST_CHECK_EQUAL(CalculateWideASERT(arith_uint256{1}, 600, -30000000, 0, limit, 86400), arith_uint256{1});
 }
 
 BOOST_AUTO_TEST_SUITE_END()

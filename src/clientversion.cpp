@@ -50,6 +50,15 @@ const std::string UA_NAME("Satoshi");
 
 static const std::string CLIENT_BUILD(BUILD_DESC BUILD_SUFFIX);
 
+std::string BuildGitBranch()
+{
+#ifdef BUILD_GIT_BRANCH
+    return BUILD_GIT_BRANCH;
+#else
+    return {};
+#endif
+}
+
 std::string FormatFullVersion()
 {
     return CLIENT_BUILD;

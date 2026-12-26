@@ -169,7 +169,7 @@ std::list<SectionInfo> ArgsManager::GetUnrecognizedSections() const
 
     LOCK(cs_args);
     std::list<SectionInfo> unrecognized = m_config_sections;
-    unrecognized.remove_if([](const SectionInfo& appeared){ return available_sections.find(appeared.m_name) != available_sections.end(); });
+    unrecognized.remove_if([network = m_network](const SectionInfo& section) { return section.m_name == network || available_sections.contains(section.m_name); });
     return unrecognized;
 }
 
@@ -837,7 +837,11 @@ fs::path ArgsManager::GetRWConfigFilePath() const
 ChainType ArgsManager::GetChainType() const
 {
     std::variant<ChainType, std::string> arg = GetChainArg();
-    if (auto* parsed = std::get_if<ChainType>(&arg)) return *parsed;
+    if (auto* parsed = std::get_if<ChainType>(&arg)) {
+        if (IsArgSet("-testnetparams")) throw std::runtime_error("-testnetparams requires -chain=<custom network name>");
+        return *parsed;
+    }
+    if (IsArgSet("-testnetparams") || fs::exists(GetDataDirBase() / "testnets.json")) return ChainType::CUSTOM;
     throw std::runtime_error(strprintf("Unknown chain %s.", std::get<std::string>(arg)));
 }
 

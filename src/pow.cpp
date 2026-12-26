@@ -20,7 +20,7 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
     if (pindexLast->nHeight + 1 >= params.nPurityActivationHeight) {
         // Regtest can exercise permanent RDTS while retaining fixed difficulty.
         if (params.fPowNoRetargeting) return pindexLast->nBits;
-        if (params.signet_blocks) return GetNextSignetASERTWorkRequired(pindexLast, pblock, params);
+        if (params.use_wide_asert) return GetNextWideASERTWorkRequired(pindexLast, pblock, params);
         return GetNextASERTWorkRequired(pindexLast, pblock, params);
     }
 
@@ -222,7 +222,7 @@ unsigned int GetNextASERTWorkRequired(const CBlockIndex* pindexPrev, const CBloc
     return nextTarget.GetCompact();
 }
 
-arith_uint256 CalculateSignetASERT(const arith_uint256& refTarget, const int64_t nPowTargetSpacing,
+arith_uint256 CalculateWideASERT(const arith_uint256& refTarget, const int64_t nPowTargetSpacing,
                              const int64_t nTimeDiff, const int64_t nHeightDiff,
                              const arith_uint256& powLimit, const int64_t nHalfLife)
 {
@@ -268,10 +268,10 @@ arith_uint256 CalculateSignetASERT(const arith_uint256& refTarget, const int64_t
     return nextTarget;
 }
 
-unsigned int GetNextSignetASERTWorkRequired(const CBlockIndex* pindexPrev, const CBlockHeader* pblock, const Consensus::Params& params)
+unsigned int GetNextWideASERTWorkRequired(const CBlockIndex* pindexPrev, const CBlockHeader* pblock, const Consensus::Params& params)
 {
     Assert(pindexPrev != nullptr);
-    Assert(params.signet_blocks);
+    Assert(params.use_wide_asert);
     const CBlockIndex* pindexAnchorBlock = pindexPrev->GetAncestor(params.nAsertAnchorHeight);
     Assert(pindexAnchorBlock != nullptr);
     Assert(pindexPrev->nHeight >= pindexAnchorBlock->nHeight);
@@ -289,7 +289,7 @@ unsigned int GetNextSignetASERTWorkRequired(const CBlockIndex* pindexPrev, const
     const int64_t nHeightDiff = pindexPrev->nHeight - pindexAnchorBlock->nHeight;
     arith_uint256 refBlockTarget;
     refBlockTarget.SetCompact(pindexAnchorBlock->nBits);
-    const arith_uint256 nextTarget = CalculateSignetASERT(refBlockTarget, params.nPowTargetSpacing, nTimeDiff,
+    const arith_uint256 nextTarget = CalculateWideASERT(refBlockTarget, params.nPowTargetSpacing, nTimeDiff,
                                                     nHeightDiff, powLimit, params.nDAAHalfLife);
     return nextTarget.GetCompact();
 }

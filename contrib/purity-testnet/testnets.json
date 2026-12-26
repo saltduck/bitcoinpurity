@@ -1,0 +1,70 @@
+{
+  "schema_version": 1,
+  "networks": {
+    "puritytest": {
+      "magic": "d6a3f19c",
+      "p2p_port": 28333,
+      "rpc_port": 28332,
+      "genesis": {
+        "timestamp": "Bitcoin Purity testnet 1",
+        "time": 1767225600,
+        "nonce": 572480,
+        "bits": "1e1fffff",
+        "hash": "000007575d95051f42143e01a8c7987be2d2e0ada2254509bc00aa0bebe1eb2b"
+      },
+      "consensus": {
+        "activation_height": 3,
+        "target_spacing": 600,
+        "half_life": 86400,
+        "halving_interval": 210000,
+        "pow_limit": "00001fffff000000000000000000000000000000000000000000000000000000"
+      },
+      "dns_seeds": [],
+      "fixed_seed_nodes": []
+    },
+    "puritytest2": {
+      "magic": "c792ebb4",
+      "p2p_port": 58333,
+      "rpc_port": 58332,
+      "genesis": {
+        "timestamp": "Bitcoin Purity testnet 2",
+        "time": 1767225600,
+        "nonce": 348244,
+        "bits": "1e1fffff",
+        "hash": "000018ec161180293db85c40dabc8e66b38b18b93451841ec2f8bd9073ce4fd5"
+      },
+      "consensus": {
+        "activation_height": 144,
+        "target_spacing": 60,
+        "half_life": 8640,
+        "halving_interval": 210000,
+        "pow_limit": "00001fffff000000000000000000000000000000000000000000000000000000"
+      },
+      "dns_seeds": [],
+      "fixed_seed_nodes": [],
+      "branch": "labs/fast"
+    },
+    "branchlab": {
+      "magic": "b2f399d6",
+      "p2p_port": 29333,
+      "rpc_port": 29332,
+      "genesis": {
+        "timestamp": "Bitcoin Purity branch lab",
+        "time": 1767225601,
+        "nonce": 152890,
+        "bits": "1e1fffff",
+        "hash": "00001e2e4822a479ffa4abd3dec4695cc5b892bfa601aa039fa66a45d03e39fb"
+      },
+      "consensus": {
+        "activation_height": 5,
+        "target_spacing": 120,
+        "half_life": 17280,
+        "halving_interval": 210000,
+        "pow_limit": "00001fffff000000000000000000000000000000000000000000000000000000"
+      },
+      "dns_seeds": [],
+      "fixed_seed_nodes": [],
+      "branch": "work"
+    }
+  }
+}

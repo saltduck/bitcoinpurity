@@ -130,6 +130,8 @@ struct Params {
       */
     bool enforce_BIP94;
     bool fPowNoRetargeting;
+    /** Use the 239-bit ASERT path for low-difficulty test networks. */
+    bool use_wide_asert{false};
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
     /**
