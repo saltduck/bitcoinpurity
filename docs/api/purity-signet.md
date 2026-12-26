@@ -73,6 +73,8 @@ the all-zero RPC hash; JSON configuration represents it as null.
 getpeerinfo.signet_chain_verified records whether a peer supplied a fully
 validated H-or-later block. It does not derive membership from services or
 user-agent text. Expected fork announcements do not add peers to the ban list.
+See [Chain check of peers](#chain-check-of-peers) for the request that obtains
+such a block.
 
 The standalone miner-simulation.json selects node/signer CLI argument arrays,
 chain_params, bitcoin_util, reward_script and poll_seconds (1..60). Signer
@@ -154,3 +156,26 @@ remain checked. Conflicting inactive branches are excluded. A legacy index
 without a fingerprint and active H+ state requires -reindex-chainstate; changing
 H/keys/anchor requires restoration or -reindex. Defaults remain signet/ and
 38333/38332. No Mainnet JSON or database migration is introduced.
+
+## Chain check of peers
+
+- **P2P.** No message, service bit or protocol version changes. After a headers
+  message whose last header is at H or above, a node sends a peer it has not
+  verified one `getdata` for a witness block, once per connection. A peer that
+  announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK` is asked for the most
+  recent block of its chain that the asking node has validated, if that block
+  is at H or above and less than 286 below that last header, and not after a
+  full headers message. A node that cannot ask then asks after a later headers
+  message. Every other peer is asked for the block at H, as before.
+- **Peers.** A pruned node at a steady tip no longer disconnects a Purity
+  Signet node for this request once that tip is more than 290 blocks above H.
+  A pruned node that is still syncing can still do so; see the limits in the
+  [architecture](../architecture/purity-signet.md#limits). Serving is
+  unchanged: a pruned node still refuses a block more than 290 below its tip
+  and disconnects the peer that asked.
+- **RPC and options.** None added or changed. `signet_chain_verified` keeps its
+  meaning: the peer supplied a fully validated H-or-later block.
+- **Logs.** With the `net` category, `Verified Signet full-block peer=N
+  height=M` names the height of the block that verified a peer. For a limited
+  peer M is usually near the tip.
+- **Data.** No change to stored data.
