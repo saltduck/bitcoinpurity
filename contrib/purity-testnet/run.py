@@ -32,7 +32,7 @@ def read_json(path):
 
 
 def git(*args, cwd=None):
-    return subprocess.check_output(["git", *args], cwd=cwd, text=True).strip()
+    return subprocess.check_output(["git", *args], cwd=cwd, encoding="utf-8").strip()
 
 
 def repository(source):

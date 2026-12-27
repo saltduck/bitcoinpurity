@@ -9,8 +9,11 @@
 // Exercise both fork schedules with the same synthetic history.
 inline std::unique_ptr<const CChainParams> CustomTestParams(int activation)
 {
+    constexpr uint256 genesis_hash{"000007575d95051f42143e01a8c7987be2d2e0ada2254509bc00aa0bebe1eb2b"};
+    constexpr uint256 pow_limit{"00001fffff000000000000000000000000000000000000000000000000000000"};
     return CChainParams::CustomTestNet({
         .name = "example",
+        .branch = {},
         .magic = {0xd6, 0xa3, 0xf1, 0x9c},
         .p2p_port = 28333,
         .rpc_port = 28332,
@@ -18,12 +21,14 @@ inline std::unique_ptr<const CChainParams> CustomTestParams(int activation)
         .time = 1767225600,
         .nonce = 572480,
         .bits = 0x1e1fffff,
-        .genesis_hash = uint256{"000007575d95051f42143e01a8c7987be2d2e0ada2254509bc00aa0bebe1eb2b"},
-        .pow_limit = uint256{"00001fffff000000000000000000000000000000000000000000000000000000"},
+        .genesis_hash = genesis_hash,
+        .pow_limit = pow_limit,
         .activation_height = activation,
         .spacing = 600,
         .half_life = 86400,
         .halving_interval = 210000,
+        .dns_seeds = {},
+        .fixed_seeds = {},
     });
 }
 
