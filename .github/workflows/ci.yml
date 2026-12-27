@@ -931,8 +931,10 @@ jobs:
           # databases ("keyring is not writable", "invalid or corrupted
           # database (PGP signature)").
           choco install msys2 --version 20260927.0.0 --yes --no-progress
-          C:/tools/msys64/usr/bin/bash -lc "pacman -Sy --noconfirm mingw-w64-x86_64-librsvg"
-          "C:\tools\msys64\mingw64\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          C:/tools/msys64/usr/bin/bash -lc "pacman -Sy --needed --noconfirm mingw-w64-ucrt-x86_64-librsvg"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "C:\tools\msys64\ucrt64\bin" | Out-File $env:GITHUB_PATH -Append -Encoding utf8
+          C:/tools/msys64/ucrt64/bin/rsvg-convert.exe --version
       # A self-hosted runner keeps the vcpkg downloads, the vcpkg binary
       # archives and the Cargo registry on its disk between jobs, so the cache
       # has nothing to add there. Its post step can also fail a job whose steps
