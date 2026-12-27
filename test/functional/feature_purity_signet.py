@@ -34,11 +34,11 @@ class PuritySignetTest(BitcoinTestFramework):
     def skip_test_if_missing_module(self):
         self.skip_if_no_bitcoin_util()
 
-    def block(self, *, signers=(42, 43), extra_output=False, mine=True):
+    def block(self, *, signers=(42, 43), extra_output=False, mine=True, rfc6979=False, blocktime=None):
         node = self.nodes[0]
         template = node.getblocktemplate({"rules": ["segwit", "signet"]})
         assert_equal(template["signet_challenge"], self.challenge.hex())
-        psbt = PSBT.from_base64(self.miner["generate_psbt"](template, bytes(CScript([OP_TRUE]))))
+        psbt = PSBT.from_base64(self.miner["generate_psbt"](template, bytes(CScript([OP_TRUE])), blocktime=blocktime))
         block = from_binary(CBlock, psbt.g.map[self.miner["PSBT_SIGNET_BLOCK"]])
         if extra_output:
             block.vtx[0].vout.insert(1, CTxOut(0, CScript([OP_RETURN, b"x" * 81])))
@@ -49,7 +49,7 @@ class PuritySignetTest(BitcoinTestFramework):
         for value in signers:
             key = ECKey()
             key.set(value.to_bytes(32, "big"), True)
-            signatures.append(key.sign_ecdsa(digest) + bytes([SIGHASH_ALL]))
+            signatures.append(key.sign_ecdsa(digest, rfc6979=rfc6979) + bytes([SIGHASH_ALL]))
         solution = ser_string(bytes(CScript([OP_0, *signatures]))) + b"\x00"
         block.vtx[0].vout[-1].scriptPubKey += CScriptOp.encode_op_pushdata(b"\xec\xc7\xda\xa2" + solution)
         block.vtx[0].rehash()
