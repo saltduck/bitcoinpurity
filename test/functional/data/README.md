@@ -48,3 +48,27 @@ The `getblocktemplate` RPC code needs to be patched to ignore not being connecte
 to any peers, and to ignore the IBD status check.
 
 On macOS use `faketime "@$t"` instead.
+
+## purity_signet_limited.json
+
+`p2p_purity_signet_limited.py` needs a Purity Signet chain more than 290 blocks
+beyond the activation height of `contrib/purity-signet/simulation.json`. Every
+block of it takes about 4.8 million hashes on average, the lowest difficulty a
+Signet block may have, so mining the chain in the test would take minutes on
+all cores.
+
+Each block is deterministic except for its timestamp and nonce: the test builds
+it from the node's block template, with the coinbase that `contrib/signet/miner`
+makes and RFC 6979 signatures of the first two test authority keys. The file
+stores the timestamps and nonces of the blocks from the activation height on,
+and the test rebuilds the chain from them without redoing the proof of work.
+
+To make the file anew, which is needed when the simulation parameters or the
+construction of these blocks change:
+
+```sh
+build/test/functional/p2p_purity_signet_limited.py --gen-test-data
+```
+
+This mines the blocks with `bitcoin-util grind`, runs the test on them and
+writes the file when the test has passed.
