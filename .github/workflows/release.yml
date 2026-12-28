@@ -517,7 +517,9 @@ jobs:
       - name: Install rsvg-convert
         shell: pwsh
         run: |
-          choco install msys2 -y --no-progress
+          # Pinned: with msys2 20261120.0.0 the first run no longer creates the
+          # pacman keyring, so every pacman call fails (see sv2-windows in ci.yml).
+          choco install msys2 --version 20260927.0.0 -y --no-progress
 
           C:\tools\msys64\usr\bin\bash.exe -lc "
             pacman -Sy --noconfirm &&
