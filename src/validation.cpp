@@ -35,6 +35,7 @@
 #include <logging.h>
 #include <logging/timer.h>
 #include <node/blockstorage.h>
+#include <node/pqstorage.h>
 #include <node/utxo_snapshot.h>
 #include <policy/coin_age_priority.h>
 #include <policy/ephemeral_policy.h>
@@ -3078,12 +3079,30 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     int64_t nSigOpsCost = 0;
     blockundo.vtxundo.reserve(block.vtx.size() - 1);
     std::vector<unsigned int> flags_per_input;
+    // Witness elements that this validation verifies as ML-DSA-65 keys and signatures of the
+    // wallet scripts, for the post-quantum witness storage mode (doc/purity-pqc-witness-storage.md, ST3).
+    const bool record_pq_fields{fScriptChecks && !fJustCheck && m_blockman.GetPQStorageMode() != kernel::PQStorageMode::OFF};
+    std::vector<node::PQField> pq_fields;
     for (unsigned int i = 0; i < block.vtx.size(); i++)
     {
         if (!state.IsValid()) break;
         const CTransaction &tx = *(block.vtx[i]);
 
         nInputs += tx.vin.size();
+
+        if (record_pq_fields && !tx.IsCoinBase() && tx.HasWitness()) {
+            for (unsigned int j = 0; j < tx.vin.size(); j++) {
+                const auto& stack{tx.vin[j].scriptWitness.stack};
+                const auto candidates{node::PQCandidateFields(stack)};
+                if (candidates.empty()) continue;
+                // Only a native P2WSH output that commits to the script; the spend is valid if the block is.
+                const CScript& spent{view.AccessCoin(tx.vin[j].prevout).out.scriptPubKey};
+                uint256 script_hash;
+                CSHA256().Write(stack.back().data(), stack.back().size()).Finalize(script_hash.begin());
+                if (spent != (CScript{} << OP_0 << ToByteVector(script_hash))) continue;
+                for (const auto& [index, kind] : candidates) pq_fields.push_back({i, j, index, kind});
+            }
+        }
 
         if (!tx.IsCoinBase())
         {
@@ -3202,6 +3221,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
         pindex->RaiseValidity(BLOCK_VALID_SCRIPTS);
         m_blockman.m_dirty_blockindex.insert(pindex);
     }
+    if (record_pq_fields && !pq_fields.empty()) {
+        m_blockman.AddPQRecord(pindex->GetBlockHash(), std::move(pq_fields));
+        m_blockman.m_dirty_blockindex.insert(pindex);
+    }
 
     // add this block to the view's block chain
     view.SetBestBlock(pindex->GetBlockHash());
@@ -3296,8 +3319,9 @@ bool Chainstate::FlushStateToDisk(
             }
             if (!setFilesToPrune.empty()) {
                 fFlushForPrune = true;
-                if (!m_blockman.m_have_pruned) {
+                if (!m_blockman.m_have_pruned_files) {
                     m_blockman.m_block_tree_db->WriteFlag("prunedblockfiles", true);
+                    m_blockman.m_have_pruned_files = true;
                     m_blockman.m_have_pruned = true;
                 }
             }
@@ -3405,6 +3429,8 @@ bool Chainstate::FlushStateToDisk(
             }
         }
     }
+    // With block index and chainstate on disk, old block files may be split and their bodies deleted.
+    if (full_flush_completed && this == &m_chainman.ActiveChainstate()) m_blockman.ProcessPQStorage(m_chain);
     } catch (const std::runtime_error& e) {
         return FatalError(m_chainman.GetNotifications(), state, strprintf(_("System error while flushing: %s"), e.what()));
     }
@@ -3863,8 +3889,46 @@ CBlockIndex* Chainstate::FindMostWorkChain()
             }
             pindexTest = pindexTest->pprev;
         }
-        if (!fInvalidAncestor)
+        if (!fInvalidAncestor) {
+            if (!m_blockman.HasPQBlocks()) return pindexNew;
+            // Switching needs every block to disconnect and to connect to be readable. A block that
+            // post-quantum witness storage cannot read makes the candidate wait; it is not invalid
+            // (doc/purity-pqc-witness-storage.md, ST12).
+            bool unreadable{false}, retry{false};
+            const auto check{[&](const CBlockIndex* block) EXCLUSIVE_LOCKS_REQUIRED(::cs_main) {
+                if (m_pq_readable_checked.contains(block)) return;
+                switch (m_blockman.CheckPQReadable(*block)) {
+                case node::BlockManager::PQReadable::YES:
+                    m_pq_readable_checked.insert(block);
+                    m_blockman.RemovePQRefill(*block);
+                    break;
+                case node::BlockManager::PQReadable::NO:
+                    m_blockman.AddPQRefill(*block);
+                    unreadable = true;
+                    break;
+                case node::BlockManager::PQReadable::RETRY:
+                    retry = true;
+                    break;
+                }
+            }};
+            const CBlockIndex* fork{m_chain.FindFork(pindexNew)};
+            for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != fork; walk = walk->pprev) check(walk);
+            for (const CBlockIndex* walk{pindexNew}; walk && walk != fork; walk = walk->pprev) check(walk);
+            if (unreadable) {
+                LogWarning("Cannot switch to chain with tip %s at height %d: blocks on the way have deleted or damaged post-quantum witness data. Restore them from an archive source; see getpqstorageinfo.",
+                           pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
+                m_pq_waiting_candidates.insert(pindexNew);
+                setBlockIndexCandidates.erase(pindexNew);
+                continue;
+            }
+            if (retry) {
+                // A file could not be opened just now. Stay, and look again the next time.
+                LogWarning("Not switching to chain with tip %s at height %d for now: a file of post-quantum witness storage could not be read.",
+                           pindexNew->GetBlockHash().ToString(), pindexNew->nHeight);
+                return m_chain.Tip();
+            }
             return pindexNew;
+        }
     } while(true);
 }
 
@@ -3893,6 +3957,9 @@ bool Chainstate::ActivateBestChainStep(BlockValidationState& state, CBlockIndex*
 
     const CBlockIndex* pindexOldTip = m_chain.Tip();
     const CBlockIndex* pindexFork = m_chain.FindFork(pindexMostWork);
+
+    // A flush while disconnecting must not start a storage pass that deletes bodies still to be read.
+    const node::BlockManager::PQPassBlocker no_storage_pass{m_blockman};
 
     // Disconnect active blocks which are no longer in the best chain.
     bool fBlocksDisconnected = false;
@@ -4031,6 +4098,9 @@ bool Chainstate::ActivateBestChain(BlockValidationState& state, std::shared_ptr<
             "Please report this as a bug. %s", CLIENT_BUGREPORT);
         return false;
     }
+
+    // What FindMostWorkChain has read of post-quantum witness storage counts for this call only.
+    WITH_LOCK(::cs_main, m_pq_readable_checked.clear());
 
     CBlockIndex *pindexMostWork = nullptr;
     CBlockIndex *pindexNewTip = nullptr;
@@ -4213,6 +4283,32 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
     assert(pindex);
     if (pindex->nHeight == 0) return false;
 
+    // No storage pass may delete bodies while this function disconnects blocks: it
+    // releases cs_main between them, and a pass could run in any of the gaps.
+    const node::BlockManager::PQPassBlocker no_storage_pass{m_blockman};
+    {
+        // Refuse before anything is disconnected when a block on the way has deleted bodies.
+        LOCK(cs_main);
+        bool missing_bodies{false};
+        if (m_chain.Contains(pindex)) {
+            for (const CBlockIndex* walk{m_chain.Tip()}; walk && walk != pindex->pprev; walk = walk->pprev) {
+                switch (m_blockman.CheckPQReadable(*walk)) {
+                case node::BlockManager::PQReadable::YES:
+                    break;
+                case node::BlockManager::PQReadable::NO:
+                    m_blockman.AddPQRefill(*walk);
+                    missing_bodies = true;
+                    break;
+                case node::BlockManager::PQReadable::RETRY:
+                    return state.Error("a file of post-quantum witness storage could not be read; nothing was disconnected, try again");
+                }
+            }
+        }
+        if (missing_bodies) {
+            return state.Error("blocks to disconnect have deleted or damaged post-quantum witness data; restore them from an archive source first");
+        }
+    }
+
     CBlockIndex* to_mark_failed = pindex;
     bool pindex_was_in_chain = false;
     int disconnected = 0;
@@ -4283,6 +4379,8 @@ bool Chainstate::InvalidateBlock(BlockValidationState& state, CBlockIndex* pinde
         MaybeUpdateMempoolForReorg(disconnectpool, /* fAddToMempool = */ (++disconnected <= 10) && ret);
         if (!ret) return false;
         assert(invalid_walk_tip->pprev == m_chain.Tip());
+        // Test only: a complete flush in the middle of the loop, as another thread could cause one.
+        if (disconnected == 1 && m_blockman.PQTestFlushWhileDisconnecting()) ForceFlushStateToDisk();
 
         // We immediately mark the disconnected blocks as invalid.
         // This prevents a case where pruned nodes may fail to invalidateblock
@@ -5226,7 +5324,31 @@ bool ChainstateManager::AcceptBlock(const std::shared_ptr<const CBlock>& pblock,
 
     // TODO: deal better with return value and error conditions for duplicate
     // and unrequested blocks.
-    if (fAlreadyHave) return true;
+    const bool pq_corrupt{fAlreadyHave && m_blockman.IsPQCorrupt(*pindex)};
+    if (fAlreadyHave && !pq_corrupt) return true;
+    if (pq_corrupt || m_blockman.IsPQPruned(*pindex)) {
+        // A complete copy of a block whose post-quantum witness data was deleted, or whose
+        // stored records are damaged, is stored again (doc/purity-pqc-witness-storage.md, ST12).
+        // The block was connected before, so only its identity is checked: the header gives
+        // the transactions, and the witness commitment gives every witness.
+        if (!fRequested) return true;
+        if (!CheckBlock(block, state, GetConsensus()) || !ContextualCheckBlock(block, state, *this, pindex->pprev)) {
+            // Not the block of this index entry. The entry itself stays as it is.
+            LogInfo("Not restoring block %s: %s", pindex->GetBlockHash().ToString(), state.ToString());
+            return false;
+        }
+        std::string error;
+        if (!m_blockman.RestorePQBlock(block, *pindex, error)) {
+            // A local failure; neither the block nor whoever supplied it is at fault.
+            LogError("Cannot restore block %s: %s", pindex->GetBlockHash().ToString(), error);
+            return true;
+        }
+        for (Chainstate* chainstate : GetAll()) {
+            for (CBlockIndex* candidate : chainstate->m_pq_waiting_candidates) chainstate->TryAddBlockIndexCandidate(candidate);
+            chainstate->m_pq_waiting_candidates.clear();
+        }
+        return true;
+    }
     if (!fRequested) {  // If we didn't ask for it:
         if (pindex->nTx != 0) return true;    // This is a previously-processed block that was pruned
         if (!fHasMoreOrSameWork) return true; // Don't process less-work chains
@@ -5530,9 +5652,10 @@ VerifyDBResult CVerifyDB::VerifyDB(
         if (pindex->nHeight <= chainstate.m_chain.Height() - nCheckDepth) {
             break;
         }
-        if ((chainstate.m_blockman.IsPruneMode() || is_snapshot_cs) && !(pindex->nStatus & BLOCK_HAVE_DATA)) {
-            // If pruning or running under an assumeutxo snapshot, only go
-            // back as far as we have data.
+        if ((chainstate.m_blockman.IsPruneMode() || is_snapshot_cs || chainstate.m_blockman.IsPQPruned(*pindex)) && !(pindex->nStatus & BLOCK_HAVE_DATA)) {
+            // If pruning or running under an assumeutxo snapshot, or where
+            // post-quantum witness storage deleted bodies, only go back as
+            // far as we have data.
             LogPrintf("VerifyDB(): block verification stopping at height %d (no data). This could be due to pruning or use of an assumeutxo snapshot.\n", pindex->nHeight);
             skipped_no_block_data = true;
             break;
@@ -5540,6 +5663,13 @@ VerifyDBResult CVerifyDB::VerifyDB(
         CBlock block;
         // check level 0: read from disk
         if (!chainstate.m_blockman.ReadBlock(block, *pindex, /*lowprio=*/true)) {
+            if (chainstate.m_blockman.GetPQEntry(pindex->GetBlockHash())) {
+                // A block kept by post-quantum witness storage whose records are damaged is
+                // reported there and repaired from a complete copy; the databases are fine.
+                LogPrintf("VerifyDB(): block verification stopping at height %d (unreadable post-quantum witness storage records).\n", pindex->nHeight);
+                skipped_no_block_data = true;
+                break;
+            }
             LogError("Verification error: ReadBlock failed at %d, hash=%s", pindex->nHeight, pindex->GetBlockHash().ToString());
             return VerifyDBResult::CORRUPTED_BLOCK_DB;
         }
@@ -6284,7 +6414,8 @@ void ChainstateManager::CheckBlockIndex()
             // If we have pruned, then we can only say that HAVE_DATA implies nTx > 0
             if (pindex->nStatus & BLOCK_HAVE_DATA) assert(pindex->nTx > 0);
         }
-        if (pindex->nStatus & BLOCK_HAVE_UNDO) assert(pindex->nStatus & BLOCK_HAVE_DATA);
+        // Undo data outlives the complete block only where post-quantum witness storage deleted bodies.
+        if (pindex->nStatus & BLOCK_HAVE_UNDO) assert((pindex->nStatus & BLOCK_HAVE_DATA) || m_blockman.IsPQPruned(*pindex));
         if (snap_base && snap_base->GetAncestor(pindex->nHeight) == pindex) {
             // Assumed-valid blocks should connect to the main chain.
             assert((pindex->nStatus & BLOCK_VALID_MASK) >= BLOCK_VALID_TREE);
@@ -6366,7 +6497,9 @@ void ChainstateManager::CheckBlockIndex()
                         // pindex only needs to be added if it is an ancestor of
                         // the snapshot that is being validated.
                         if (c == &ActiveChainstate() || snap_base->GetAncestor(pindex->nHeight) == pindex) {
-                            assert(c->setBlockIndexCandidates.count(pindex));
+                            // Unless it waits for blocks of the active chain whose deleted
+                            // post-quantum witness data has to be restored first.
+                            assert(c->setBlockIndexCandidates.count(pindex) || c->m_pq_waiting_candidates.contains(pindex));
                         }
                     }
                     // If some parent is missing, then it could be that this block was in
@@ -6409,7 +6542,8 @@ void ChainstateManager::CheckBlockIndex()
                 if (!CBlockIndexWorkComparator()(pindex, c->m_chain.Tip()) && c->setBlockIndexCandidates.count(pindex) == 0) {
                     if (pindexFirstInvalid == nullptr) {
                         if (is_active || snap_base->GetAncestor(pindex->nHeight) == pindex) {
-                            assert(foundInUnlinked);
+                            // Or it waits for deleted post-quantum witness data of the active chain.
+                            assert(foundInUnlinked || c->m_pq_waiting_candidates.contains(pindex));
                         }
                     }
                 }

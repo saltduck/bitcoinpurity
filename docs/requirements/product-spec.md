@@ -33,10 +33,12 @@ Wallets are expected to keep giving out dual-path addresses for receiving
 and to create post-quantum-only outputs only from transactions shown to be
 impossible on a chain without these rules. No wallet support exists.
 
-## Post-quantum witness storage (candidate)
+## Post-quantum witness storage (regtest prototype)
 
-Candidate specification, not implemented:
-[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+Specified in
+[doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md)
+and implemented as a regtest prototype with
+`-pqwitnessstorage=off|split|prune` and `-pqwitnesskeep=<n>`.
 
 A local storage mode with three settings: original files, split, and split
 with deletion. For a fully validated block buried at least 2016 blocks by
@@ -50,10 +52,18 @@ one pair saves about 5227 bytes.
 
 A node that has deleted bodies cannot return those blocks or transactions in
 full and reports the data as unavailable; it does not announce full history,
-cannot be combined with `-prune` or an unadapted `-txindex`, and needs a
-complete archive source for deep reorganizations, reindexing and initial
-download by others. The mode changes no consensus rule and no network
-message, and does not reduce what a node first downloads.
+cannot be combined with `-prune` or `-txindex`, and needs a complete archive
+source for deep reorganizations, reindexing and initial download by others.
+It will not disconnect a block with deleted bodies: a competing chain that
+would need it waits until the complete block is supplied, which restores it.
+A restored block is not deleted again, and a block whose stored records are
+damaged is repaired the same way. When every block is restored the datadir is
+an ordinary complete one again.
+`getpqstorageinfo` reports the state and the blocks waited for,
+`getpqblockview` shows what is kept of a block, and `exportpqstorage` rebuilds
+the original block files when nothing is missing. The mode changes no
+consensus rule and no network message, and does not reduce what a node first
+downloads.
 
 ## Post-quantum signatures (regtest prototype)
 
