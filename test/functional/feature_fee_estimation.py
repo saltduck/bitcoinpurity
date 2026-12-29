@@ -201,6 +201,11 @@ class EstimateFeeTest(BitcoinTestFramework):
         # Node2 is a stingy miner, that
         # produces too small blocks (room for only 55 or so transactions)
 
+    def broadcast_batch(self, requests, nodes=None):
+        for node in nodes or self.nodes:
+            for response in node.batch(requests):
+                assert "result" in response, response
+
     def transact_and_mine(self, numblocks, mining_node):
         min_fee = Decimal("0.00001")
         # We will now mine numblocks blocks generating on average 100 transactions between each block
@@ -224,8 +229,7 @@ class EstimateFeeTest(BitcoinTestFramework):
                 )
                 tx_kbytes = tx_bytes / 1000.0
                 self.fees_per_kb.append(float(fee) / tx_kbytes)
-            for node in self.nodes:
-                node.batch(batch_sendtx_reqs)
+            self.broadcast_batch(batch_sendtx_reqs)
             self.sync_mempools(wait=0.1)
             mined = mining_node.getblock(self.generate(mining_node, 1)[0], True)["tx"]
             # update which txouts are confirmed
@@ -323,7 +327,7 @@ class EstimateFeeTest(BitcoinTestFramework):
                 batch_sendtx_reqs,
             )
             mempool_size += tx_bytes
-        node.batch(batch_sendtx_reqs)
+        self.broadcast_batch(batch_sendtx_reqs, nodes=[node])
 
         # test dustdynamic=mempool:<kB>
         for dustfee_kB in (1, 10, 50):
@@ -375,8 +379,7 @@ class EstimateFeeTest(BitcoinTestFramework):
                 tx = make_tx(self.wallet, utxos.pop(0), low_feerate)
                 txs.append(tx)
             batch_send_tx = [node.sendrawtransaction.get_request(tx["hex"]) for tx in txs]
-            for n in self.nodes:
-                n.batch(batch_send_tx)
+            self.broadcast_batch(batch_send_tx)
             # Mine the transactions on another node
             self.sync_mempools(wait=0.1, nodes=[node, miner])
             for txid in txids_to_replace:
