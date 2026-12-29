@@ -79,7 +79,7 @@ Purity-specific convenience methods are not additional IPC methods.
 
 Native platform jobs exercise both build switches. Release packaging must also
 validate the extracted daemon/GUI and macOS application bundle, not just compile
-the source tree. Manual release runs do not publish tags or GitHub Releases.
+the source tree. Releases are built with Guix and published manually.
 
 Pre-release review follow-up: [TASK-037](../tasks/TASK-037.md) tracks F1–F4 correctness fixes.
 PR #44 remains draft. Existing local fixture results do not establish independent
