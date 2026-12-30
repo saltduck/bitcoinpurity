@@ -187,8 +187,7 @@ require `/proc/net/tcp6`, which such hosts lack. Tracked in TASK-20261116-0125-0
 Push the current SV2 branch and run native Linux/macOS/Windows CI, including
 MSVC/Qt, enabled/disabled builds and actual release archive checks. Fix project
 integration and packaging failures without modifying dependency source trees.
-Manual release workflow runs produce test artifacts only, without publishing
-a release. Keep TASK-049 open until native runs and packaging acceptance pass.
+Keep TASK-049 open until native runs and packaging acceptance pass.
 
 ## Restore optional IPC builds
 
@@ -309,14 +308,11 @@ upstream protocol are unchanged.
 
 - Workflows reference actions of other repositories by a full commit hash,
   with a comment that names the version.
-- Workflows set their top-level token permissions without write access. In the
-  release workflow only the publishing job has `contents: write`.
-- The publishing job of the release workflow runs in the `release`
-  environment, so that the environment's protection rules and secrets apply to
-  signing the manifest and creating the release.
-- A lint check enforces the first two points.
-- Build steps, triggers, runners, caches and the published files are
-  unchanged.
+- Workflows set their top-level token permissions without write access.
+- A lint check enforces both points.
+- Build steps, triggers, runners and caches are unchanged.
+- There is no release workflow. Releases are built with Guix, and the manifest
+  is generated, signed and published manually (see `doc/software-updates.md`).
 
 ## DATUM authorization while the tracking table is full
 

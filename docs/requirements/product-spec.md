@@ -615,10 +615,10 @@ build and SV2 compatibility. Track concrete failures and evidence in TASK-050.
 ## TASK-049 hosted acceptance and release archives
 
 Validate the pushed SV2 branch on native Linux/macOS/Windows, including MSVC/Qt,
-ON/OFF builds and extracted release binaries/application bundles. Manual release
-runs create artifacts only. Change project integration and packaging sources
-only; dependency sources remain unchanged. Account-level CI restrictions are
-external blockers, not successful acceptance.
+ON/OFF builds and extracted release binaries/application bundles. There is no
+release workflow; releases are built with Guix and published manually. Change
+project integration and packaging sources only; dependency sources remain
+unchanged. Account-level CI restrictions are external blockers, not successful acceptance.
 
 Pre-release review follow-up: [TASK-037](../tasks/TASK-037.md) tracks F1–F4 correctness fixes.
 PR #44 remains draft. Existing local fixture results do not establish independent
