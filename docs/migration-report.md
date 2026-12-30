@@ -1,5 +1,76 @@
 # Embedded DATUM Migration Report
 
+## SRI Stratum V2 protocol libraries v1.14.0 (TASK-20261230-1907-01)
+
+The embedded SV2 gateway moves from stratum commit `d1d30f3e755b` (v1.12.0 plus
+86 commits, ten before v1.13.0) to release v1.14.0, commit
+`1b04bb2941c9496aed06bf78c8071ee9f7c29cb8`, 180 commits later. The old commit
+is an ancestor of the release. Dependency sources stay unmodified.
+
+| Crate | Before | v1.14.0 |
+| --- | --- | --- |
+| stratum-core | 0.7.0 | 0.8.0 |
+| binary_sv2 / derive_codec_sv2 | 8.0.0 / 2.0.0 | 9.0.0 / 2.0.1 |
+| codec_sv2 / framing_sv2 / noise_sv2 | 8.0.0 / 9.0.0 / 2.1.0 | 9.0.0 / 10.0.0 / 3.0.0 |
+| channels_sv2 / handlers_sv2 / parsers_sv2 | 9.0.0 / 0.7.0 / 0.7.0 | 10.0.0 / 0.8.0 / 0.8.0 |
+| common_messages_sv2 / mining_sv2 / job_declaration_sv2 / template_distribution_sv2 | 10.0.0 / 13.0.0 / 11.0.0 / 8.0.0 | 11.0.0 / 14.0.0 / 12.0.0 / 9.0.0 |
+| extensions_sv2 | 0.4.0 | 0.5.0 |
+| sv1_api / stratum_translation | 7.0.0 / 0.6.0 | 8.0.0 / 0.7.0 |
+
+buffer_sv2 stays 4.0.0. No crates.io crate is added, removed or changes
+version in either lockfile; `secp256k1` 0.28.2, already locked through
+noise_sv2, becomes a direct dependency of the gateway crate. Rust stays 1.96.0.
+
+Interfaces the gateway had to follow:
+
+| Upstream change | Adaptation |
+| --- | --- |
+| noise_sv2 3.0.0 removes `Responder::from_authority_kp`; `Responder::new` takes the authority key pair and signs the certificate at construction | `Connection::respond` (test pool and test fixtures) builds the key pair, keeps the check that the public key matches, and calls `Responder::new` with the same one-hour validity |
+| codec_sv2 9.0.0: the initiator's `step_2` returns the transport and the verified certificate | `Connection::connect` drops the certificate; the handshake has already verified it against the configured authority key |
+| channels_sv2 10.0.0: `ExtranonceAllocator::new` takes a number of random bytes and a seed, and derives the channel index from the seed | The test pool passes no random bytes and one constant seed, so the allocator it creates for each job yields the channel's prefix again. The gateway does not allocate prefixes |
+
+Behavior that changes without a code change here:
+
+- binary_sv2 9.0.0 accepts only printable ASCII (0x20 to 0x7E) in a STR0_255,
+  when building and when decoding. The gateway sends `sv2identity` and the
+  endpoint hosts in such fields. With the old validation a non-ASCII value
+  would start the node and then fail every session at `mining-setup`,
+  `jds-setup` or `open-extended-channel`, so `Config::validate` now rejects it
+  at startup. This is the only configuration that stops working; the pool
+  received the raw bytes before.
+- sv1_api 8.0.0 serializes notifications with `"id":null`. A comparison of the
+  two library versions on the same jobs and targets showed that member as the
+  only difference in `mining.notify` and `mining.set_difficulty`; the
+  `SetCustomMiningJob` and `NewExtendedMiningJob` messages were identical.
+- stratum_translation 0.7.0 returns an error for a zero target (the old
+  version produced `"params":[null]`) and for a merkle path of more than 32
+  entries. Both end the session as a protocol failure; neither occurs with a
+  valid pool target or a real block.
+- channels_sv2 10.0.0 keeps seen share hashes across changes of the
+  previous-block hash (current and three past ones), so a share repeated after
+  a return to an earlier tip is rejected as a duplicate.
+- parsers_sv2 0.8.0 rejects a frame whose payload length or channel bit
+  differs from its header. The gateway already rejected both.
+- noise_sv2 3.0.0 encodes ephemeral keys with key-derived randomness and
+  advances the nonce after a failed encryption. The handshake and transport
+  formats are unchanged: the v1.14.0 gateway completes `feature_sv2.py` against
+  a test pool built with the old commit.
+
+Not used by the gateway, so without effect: the job factory's coinbase witness
+rule (the gateway builds its own coinbase and requires the witness reserved
+value), the client custom-job scriptSig bound (the gateway
+applies the 100-byte limit itself and does not use that channel method),
+block-found work credit and best difficulty in the library's share accounting
+(the gateway keeps its own counters), TLV extensions, group channels and the
+SV1 server/client routers.
+
+Operators: no consensus, database, wallet, RPC or option migration. Rebuild
+with the new sources; depends and Guix fetch a new stratum archive
+(`sv2_crates` changes its version, so its cache entry is rebuilt). A
+configuration with a non-ASCII `sv2identity` or endpoint host must be changed
+before the upgrade. See the [architecture](architecture/embedded-sv2.md) and the
+[contract](api/sv2.md).
+
 ## HTTP request completion deadline (TASK-20261222-0010-01)
 
 Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204) was merged as `90895b370b047d7419a57ff192d76c65520173f3`. Its commits
