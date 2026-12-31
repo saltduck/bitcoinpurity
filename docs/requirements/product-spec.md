@@ -534,9 +534,14 @@ and runtime sv2 to false. BUILD_SV2=OFF must require no Rust dependencies.
 Use Bitcoin Core v32.1 mining semantics and assess PRs #33819, #34568, #34184,
 #34644, #34672, #34020 and #33745. Preserve Purity consensus, Knots transaction
 selection. Use the Core v32.1 IPC wire contract (TASK-038). Use unmodified SRI protocol libraries
-pinned to d1d30f3e755b0a5108633e1be7012034a8caaecd; implement lifecycle and policy
+pinned to release v1.14.0, commit 1b04bb2941c9496aed06bf78c8071ee9f7c29cb8
+(originally d1d30f3e755b0a5108633e1be7012034a8caaecd; TASK-20261230-1907-01); implement lifecycle and policy
 in this repository using a Rust static library and C ABI. Pin Rust 1.96.0 and
 commit Cargo.lock for reproducible dependency resolution.
+
+`sv2identity` and the hosts of `sv2pool` and `sv2jds` are printable ASCII (0x20
+to 0x7E), as the SV2 STR0_255 fields that carry them require; other values fail
+startup. Stratum V1 notifications carry `"id":null`.
 
 Authenticate Mining and JDS connections using configured authority public keys.
 Declare local templates, supply missing witness-encoded transactions, and wait
