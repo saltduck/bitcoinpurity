@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261231-0357-01: tidy CI job without include-what-you-use](TASK-20261231-0357-01.md)
+
 - [TASK-20261226-0110-01: Purity Signet chain check of limited peers](TASK-20261226-0110-01.md)
 
 - [TASK-20261225-0932-01: Block requests to limited peers after a headers message](TASK-20261225-0932-01.md)

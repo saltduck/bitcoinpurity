@@ -85,6 +85,10 @@ suite, kernel chainstate, secp256k1, UniValue and functional tests. macOS also
 exercises multiprocess IPC and previous-release compatibility. See
 [TASK-20261217-1150-01](../tasks/TASK-20261217-1150-01.md).
 
+The `tidy` job runs clang-tidy with the bitcoin-tidy plugin and the dependency
+check. It does not run include-what-you-use, so that it finishes within its
+limit on every agent. See [TASK-20261231-0357-01](../tasks/TASK-20261231-0357-01.md).
+
 ## Manual wallet transaction rebroadcast
 
 Call `rebroadcastwallettx` with a transaction ID or select one transaction and
