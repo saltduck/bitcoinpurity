@@ -364,6 +364,7 @@ BASE_SCRIPTS = [
     'feature_purity_signet.py',
     'feature_signet_prepare.py',
     'p2p_purity_signet.py',
+    'p2p_purity_signet_limited.py',
     'p2p_mutated_blocks.py',
     'wallet_implicitsegwit.py --legacy-wallet',
     'rpc_named_arguments.py',

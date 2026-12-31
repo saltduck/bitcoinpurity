@@ -1,5 +1,6 @@
 // Copyright (c) 2026 The Bitcoin Purity developers
 // Distributed under the MIT software license.
+use secp256k1::{Keypair, Secp256k1, SecretKey};
 use std::{io, time::Duration};
 use stratum_core::{
     codec_sv2::{
@@ -54,7 +55,7 @@ impl Connection {
             stream.write_all(first.payload()).await?;
             let mut second = [0; INITIATOR_EXPECTED_HANDSHAKE_MESSAGE_SIZE];
             stream.read_exact(&mut second).await?;
-            let transport = sent.step_2(second).map_err(|_| protocol_error())?;
+            let (transport, _) = sent.step_2(second).map_err(|_| protocol_error())?;
             Ok(Self::new(stream, transport))
         })
         .await
@@ -66,8 +67,12 @@ impl Connection {
         secret: [u8; 32],
     ) -> Result<Self> {
         timeout(Duration::from_secs(10), async {
-            let role = Responder::from_authority_kp(&public, &secret, Duration::from_secs(3600))
-                .map_err(|_| protocol_error())?;
+            let secret = SecretKey::from_slice(&secret).map_err(|_| protocol_error())?;
+            let authority = Keypair::from_secret_key(&Secp256k1::new(), &secret);
+            if authority.x_only_public_key().0.serialize() != public {
+                return Err(protocol_error());
+            }
+            let role = Responder::new(authority, 3600);
             let mut first = [0; ELLSWIFT_ENCODING_SIZE];
             stream.read_exact(&mut first).await?;
             let (second, transport) = Handshake::responder(role)

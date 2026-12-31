@@ -1,5 +1,46 @@
 # Bitcoin Purity Product Specification
 
+## Purity Signet chain check of limited peers
+
+- On Purity Signet a peer is verified once it has supplied a block at or above
+  the activation height that this node has fully validated. Service bits verify
+  nothing.
+- When the headers of a peer reach the activation height, the node asks that
+  peer once for such a block: the block at the activation height.
+- A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`, has to
+  keep only its last 288 blocks and disconnects a peer that asks for a block
+  more than 290 below its tip. The node asks it for the most recent block of
+  its chain that the node itself has validated, if that block is less than 286
+  below the last header the peer sent, the range the block download uses for
+  such a peer. It does not ask after a full headers message, which more
+  headers can follow. If it cannot ask, it does so after a later headers
+  message of that peer.
+- The block that verifies a peer is checked in the same way whatever its
+  height, and a peer that is not verified is treated as before, limited or not:
+  as an outbound peer it is not protected from eviction, and an automatic
+  outbound connection to it ends after 20 minutes.
+- No option, RPC, message or service bit is added. See the
+  [architecture](../architecture/purity-signet.md#chain-check-of-peers), the
+  [contract](../api/purity-signet.md#chain-check-of-peers) and
+  [TASK-20261226-0110-01](../tasks/TASK-20261226-0110-01.md).
+
+## Block requests to limited peers
+
+- A limited peer announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK`. It
+  has to keep its last 288 blocks and disconnects a peer that asks for a block
+  more than 290 below its tip.
+- The block download never asks a limited peer for a block 286 or more below
+  the best block it knows that peer to have. This holds for the regular
+  download and for the fetch that follows a headers message.
+- Blocks within that range are requested from a limited peer as before. Older
+  blocks come from peers that announce `NODE_NETWORK`.
+- Not restricted: `getblockfrompeer`, which is the operator's own request. The
+  one request by which a node on Purity Signet checks the chain of a peer has
+  its own rule for limited peers, see
+  [Purity Signet chain check of limited peers](#purity-signet-chain-check-of-limited-peers).
+- See the [architecture](../architecture/limited-peer-block-requests.md) and
+  the [compatibility contract](../api/limited-peer-block-requests.md).
+
 ## HTTP request completion deadline
 
 A client of the RPC and REST server has `-rpcservertimeout` seconds (default
@@ -489,9 +530,14 @@ and runtime sv2 to false. BUILD_SV2=OFF must require no Rust dependencies.
 Use Bitcoin Core v32.1 mining semantics and assess PRs #33819, #34568, #34184,
 #34644, #34672, #34020 and #33745. Preserve Purity consensus, Knots transaction
 selection. Use the Core v32.1 IPC wire contract (TASK-038). Use unmodified SRI protocol libraries
-pinned to d1d30f3e755b0a5108633e1be7012034a8caaecd; implement lifecycle and policy
+pinned to release v1.14.0, commit 1b04bb2941c9496aed06bf78c8071ee9f7c29cb8
+(originally d1d30f3e755b0a5108633e1be7012034a8caaecd; TASK-20261230-1907-01); implement lifecycle and policy
 in this repository using a Rust static library and C ABI. Pin Rust 1.96.0 and
 commit Cargo.lock for reproducible dependency resolution.
+
+`sv2identity` and the hosts of `sv2pool` and `sv2jds` are printable ASCII (0x20
+to 0x7E), as the SV2 STR0_255 fields that carry them require; other values fail
+startup. Stratum V1 notifications carry `"id":null`.
 
 Authenticate Mining and JDS connections using configured authority public keys.
 Declare local templates, supply missing witness-encoded transactions, and wait
@@ -532,10 +578,10 @@ build and SV2 compatibility. Track concrete failures and evidence in TASK-050.
 ## TASK-049 hosted acceptance and release archives
 
 Validate the pushed SV2 branch on native Linux/macOS/Windows, including MSVC/Qt,
-ON/OFF builds and extracted release binaries/application bundles. Manual release
-runs create artifacts only. Change project integration and packaging sources
-only; dependency sources remain unchanged. Account-level CI restrictions are
-external blockers, not successful acceptance.
+ON/OFF builds and extracted release binaries/application bundles. There is no
+release workflow; releases are built with Guix and published manually. Change
+project integration and packaging sources only; dependency sources remain
+unchanged. Account-level CI restrictions are external blockers, not successful acceptance.
 
 Pre-release review follow-up: [TASK-037](../tasks/TASK-037.md) tracks F1–F4 correctness fixes.
 PR #44 remains draft. Existing local fixture results do not establish independent

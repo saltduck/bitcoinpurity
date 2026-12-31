@@ -7,7 +7,8 @@ C ABI handles expose no C++ objects; buffers have explicit ownership and lengths
 Exceptions and panics cannot cross the ABI. Cancel before join; finish callbacks
 before provider destruction. No public template distribution listener is added.
 
-Use unmodified SRI stratum commit d1d30f3e755b0a5108633e1be7012034a8caaecd.
+Use unmodified SRI stratum release v1.14.0, commit
+1b04bb2941c9496aed06bf78c8071ee9f7c29cb8.
 Implement application policy locally: upstream applications automatically fall
 back to Solo, violating this feature's required failure behavior.
 
@@ -79,7 +80,7 @@ Purity-specific convenience methods are not additional IPC methods.
 
 Native platform jobs exercise both build switches. Release packaging must also
 validate the extracted daemon/GUI and macOS application bundle, not just compile
-the source tree. Manual release runs do not publish tags or GitHub Releases.
+the source tree. Releases are built with Guix and published manually.
 
 Pre-release review follow-up: [TASK-037](../tasks/TASK-037.md) tracks F1–F4 correctness fixes.
 PR #44 remains draft. Existing local fixture results do not establish independent
@@ -122,3 +123,26 @@ valid past work and use clean_jobs=false; parent changes invalidate old work.
 The monotonic template refresh interval is not a hard delivery guarantee during
 upstream latency or failure. No miner-model detection or pool-specific behavior
 is introduced. See TASK-047 for regression evidence.
+
+### SRI v1.14.0 (2026-12-30)
+
+TASK-20261230-1907-01 raises the pin from d1d30f3e755b to release v1.14.0. The gateway's use
+of the libraries is unchanged: Noise initiator, framing, message types, the
+client extended channel for share validation, and the SV2-to-SV1 builders.
+
+- The library now checks what the gateway also checks itself (a frame's
+  payload length and channel bit against its header) and decodes a STR0_255
+  only when it is printable ASCII. A frame that fails either is a protocol
+  failure, handled like any other: close miners and reconnect with backoff.
+- `Config::validate` requires printable ASCII for the identity and the endpoint
+  hosts, the configured values sent as STR0_255, so the library cannot refuse
+  them after startup.
+- The client channel keeps the share hashes of the current and the three most
+  recently left previous-block hashes, so a share repeated after the chain
+  returns to an earlier tip is a duplicate. Before, the library discarded the
+  hashes whenever the previous-block hash changed.
+- The Noise responder and the extranonce allocator changed their constructors.
+  Only the test pool and the test fixtures use them: `Connection::respond`
+  builds the authority key pair and signs the certificate through
+  `Responder::new`, and the test pool gives every allocator the same seed and
+  no random bytes, because it rebuilds the channel's prefix for each job.

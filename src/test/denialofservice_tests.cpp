@@ -12,11 +12,14 @@
 #include <net.h>
 #include <net_processing.h>
 #include <pow.h>
+#include <primitives/block.h>
 #include <primitives/transaction.h>
+#include <protocol.h>
 #include <pubkey.h>
 #include <script/sign.h>
 #include <script/signingprovider.h>
 #include <serialize.h>
+#include <streams.h>
 #include <test/util/net.h>
 #include <test/util/random.h>
 #include <test/util/setup_common.h>
@@ -28,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <stdint.h>
+#include <vector>
 
 #include <boost/test/unit_test.hpp>
 
@@ -299,6 +303,80 @@ BOOST_FIXTURE_TEST_CASE(signet_unverified_outbound_has_bounded_lifetime, RegTest
     BOOST_CHECK(node->fDisconnect);
     peerman->FinalizeNode(*node);
     connman->ClearTestNodes();
+}
+
+// A limited peer disconnects when asked for a block beyond what it has to keep. The Signet chain
+// check asks it for the most recent block of its chain that we have validated, if that block is
+// within its range, and not after a full headers message.
+BOOST_FIXTURE_TEST_CASE(signet_chain_check_within_limited_peer_range, TestChain100Setup)
+{
+    LOCK(NetEventsInterface::g_msgproc_mutex);
+    auto& chainman = *m_node.chainman;
+    // Our node has validated 100 blocks and has the headers of 400 more.
+    std::vector<CBlockHeader> more_headers;
+    CBlockHeader header{WITH_LOCK(cs_main, return chainman.ActiveChain().Tip()->GetBlockHeader())};
+    for (int i{0}; i < 400; ++i) {
+        header.hashPrevBlock = header.GetHash();
+        ++header.nTime;
+        while (!CheckProofOfWork(header.GetHash(), header.nBits, chainman.GetConsensus())) ++header.nNonce;
+        more_headers.push_back(header);
+    }
+    BlockValidationState state;
+    BOOST_REQUIRE(chainman.ProcessNewBlockHeaders(more_headers, /*min_pow_checked=*/true, state));
+
+    auto connman = std::make_unique<ConnmanTestMsg>(0x1337, 0x1337, *m_node.addrman, *m_node.netgroupman, Params());
+    PeerManager::Options opts;
+    opts.max_headers_result = 10;
+    auto peerman = PeerManager::make(*connman, *m_node.addrman, nullptr, chainman, *m_node.mempool, *m_node.warnings, opts);
+    connman->SetMsgProc(peerman.get());
+    auto& consensus = const_cast<Consensus::Params&>(chainman.GetConsensus());
+    consensus.signet_blocks = true;
+    consensus.nPurityActivationHeight = 6;
+
+    const auto index_at{[&](int height) { return WITH_LOCK(cs_main, return chainman.m_best_header->GetAncestor(height)); }};
+    // Send the peer's headers of these heights and return the blocks our node then asks it for.
+    const auto requested_after_headers{[&](CNode& peer, int first, int last) EXCLUSIVE_LOCKS_REQUIRED(NetEventsInterface::g_msgproc_mutex) {
+        std::vector<CBlock> headers;
+        for (int height{first}; height <= last; ++height) headers.emplace_back(index_at(height)->GetBlockHeader());
+        connman->FlushSendBuffer(peer); // The transport is shared with the fake peer.
+        BOOST_REQUIRE(connman->ReceiveMsgFrom(peer, NetMsg::Make(NetMsgType::HEADERS, TX_WITH_WITNESS(headers))));
+        // The transport takes the first message of an empty queue. Fill it, so that vSendMsg gets all that follow.
+        connman->PushMessage(&peer, NetMsg::Make(NetMsgType::PING, uint64_t{0}));
+        peer.fPauseSend = false;
+        connman->ProcessMessagesOnce(peer);
+        std::vector<uint256> requested;
+        LOCK(peer.cs_vSend);
+        for (const auto& msg : peer.vSendMsg) {
+            if (msg.m_type != NetMsgType::GETDATA) continue;
+            std::vector<CInv> invs;
+            SpanReader{msg.data} >> invs;
+            for (const auto& inv : invs) requested.push_back(inv.hash);
+        }
+        return requested;
+    }};
+
+    const ServiceFlags purity{NODE_WITNESS | NODE_REDUCED_DATA | NODE_PURITY_ASERT};
+    CNode ahead{0, nullptr, CAddress(ip(0xa0b0c001), NODE_NONE), 0, 0, CAddress(), "", ConnectionType::INBOUND, false, 0};
+    CNode level{1, nullptr, CAddress(ip(0xa0b0c002), NODE_NONE), 1, 0, CAddress(), "", ConnectionType::INBOUND, false, 1};
+    CNode full{2, nullptr, CAddress(ip(0xa0b0c003), NODE_NONE), 2, 0, CAddress(), "", ConnectionType::INBOUND, false, 2};
+    connman->Handshake(ahead, true, ServiceFlags(NODE_NETWORK_LIMITED | purity), purity, PROTOCOL_VERSION, true);
+    connman->Handshake(level, true, ServiceFlags(NODE_NETWORK_LIMITED | purity), purity, PROTOCOL_VERSION, true);
+    connman->Handshake(full, true, ServiceFlags(NODE_NETWORK | purity), purity, PROTOCOL_VERSION, true);
+
+    // A full message: the limited peer may have more headers, so its range is not known.
+    BOOST_CHECK(requested_after_headers(ahead, 1, 10).empty());
+    // Our last validated block, 100, is beyond the range of a limited peer at 386.
+    BOOST_CHECK(requested_after_headers(ahead, 385, 386).empty());
+    // It is within the range of one at 385.
+    BOOST_CHECK(requested_after_headers(ahead, 384, 385) == std::vector{index_at(100)->GetBlockHash()});
+    // A limited peer at our tip is asked for that block, not for the oldest one in its range.
+    BOOST_CHECK(requested_after_headers(level, 99, 100) == std::vector{index_at(100)->GetBlockHash()});
+    // A peer that keeps all blocks is asked for the activation block at once.
+    BOOST_CHECK(requested_after_headers(full, 1, 10) == std::vector{index_at(6)->GetBlockHash()});
+
+    peerman->FinalizeNode(ahead);
+    peerman->FinalizeNode(level);
+    peerman->FinalizeNode(full);
 }
 
 BOOST_FIXTURE_TEST_CASE(purity_incompatible_outbound_disconnected_after_prefix, RegTestingSetup)

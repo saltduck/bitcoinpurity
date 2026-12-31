@@ -78,7 +78,7 @@ To configure the primary repository, follow these steps:
   `actions/checkout@<hash> # v6.1.0`. To update one, replace the hash and the
   comment together.
 - A workflow sets its top-level `permissions` without write access. A job that
-  needs more, such as the job that creates a release, asks for it itself.
+  needs more asks for it itself.
 
 ### Forked repositories
 

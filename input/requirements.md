@@ -1,5 +1,67 @@
 # Embedded DATUM Solo Mining
 
+## SRI Stratum V2 protocol libraries v1.14.0 (2026-12-30)
+
+Raise the unmodified SRI protocol libraries of the embedded SV2 gateway from
+commit d1d30f3e755b0a5108633e1be7012034a8caaecd (ten commits before v1.13.0) to
+release v1.14.0, commit 1b04bb2941c9496aed06bf78c8071ee9f7c29cb8. This
+supersedes the commit named under "Embedded Stratum V2 pooled mining". Keep
+pinning by commit, Rust 1.96.0 and every crates.io version in the lockfiles.
+Update both lockfiles and the depends crate list together. Adapt only this
+repository's code to the changed library interfaces; dependency sources stay
+unmodified.
+
+The release enforces the SV2 rule that a STR0_255 field holds printable ASCII
+(0x20 to 0x7E). The gateway sends `sv2identity` and the hosts of `sv2pool` and
+`sv2jds` in such fields, so they must be printable ASCII. Other values fail
+startup like any invalid SV2 configuration, instead of failing every connection
+attempt. Stratum V1 notifications (`mining.notify`, `mining.set_difficulty`)
+carry `"id":null`, as the release emits them. Other options, RPC fields, share
+counters and the SV2 messages the gateway sends are unchanged.
+
+Add failing tests first. Verify the Rust tests, the offline depends build, a
+node build with `feature_sv2.py`, and the gateway against a pool built with the
+previous commit. See TASK-20261230-1907-01.
+
+## Purity Signet chain check of pruned peers (2026-12-26)
+
+On Purity Signet a node asks each peer once, after a headers message from that
+peer, for the block at the activation height, to check that the peer is on the
+Purity chain. It asks whatever the peer keeps. A peer that announces
+`NODE_NETWORK_LIMITED` without `NODE_NETWORK` (a pruned node) only has to keep
+its last 288 blocks and disconnects a peer that asks for an older one. Pruning
+is not forbidden on Signet, so once the tip is more than 290 blocks above the
+activation height, every pruned peer disconnects the node right after the
+handshake.
+
+The chain check must not ask a limited peer for a block outside the range that
+peer has to keep. Not asking is not enough: an outbound peer that is not
+verified is not protected from eviction and is dropped after 20 minutes, so a
+limited peer must still be able to pass the check, by a block it can serve.
+The check must not become weaker for peers that can serve the activation
+block, and service bits alone must still verify nothing. No option, RPC or
+message is added.
+
+A functional test, written before the fix, must show a full node that stays
+connected to a pruned Signet peer whose tip is more than 290 blocks past the
+activation height. Track in TASK-20261226-0110-01.
+
+## Block requests to limited peers after a headers message (2026-12-25)
+
+A peer that announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK` keeps only
+its most recent blocks and disconnects a peer that asks for an older one. Since
+Bitcoin Core [#28120](https://github.com/bitcoin/bitcoin/pull/28120) the
+regular block download leaves such blocks out when it asks a limited peer. The
+fetch that follows a headers message must follow the same rule: a node that is
+more than that range behind must not ask a limited peer for the blocks below
+it, however many headers messages the peer sends. Blocks within the range are
+still fetched at once. No option, RPC or message changes. The single request
+by which a node on Purity Signet checks a peer's chain is not part of this.
+
+The functional test `p2p_node_network_limited.py` must show it: after the node
+has downloaded the recent blocks from a pruned peer, a further headers message
+from that peer leaves the two connected.
+
 ## HTTP request completion deadline (Core #36204)
 
 Bring the behavior of Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204)
@@ -82,8 +144,7 @@ require `/proc/net/tcp6`, which such hosts lack. Tracked in TASK-20261116-0125-0
 Push the current SV2 branch and run native Linux/macOS/Windows CI, including
 MSVC/Qt, enabled/disabled builds and actual release archive checks. Fix project
 integration and packaging failures without modifying dependency source trees.
-Manual release workflow runs produce test artifacts only, without publishing
-a release. Keep TASK-049 open until native runs and packaging acceptance pass.
+Keep TASK-049 open until native runs and packaging acceptance pass.
 
 ## Restore optional IPC builds
 
@@ -204,14 +265,11 @@ upstream protocol are unchanged.
 
 - Workflows reference actions of other repositories by a full commit hash,
   with a comment that names the version.
-- Workflows set their top-level token permissions without write access. In the
-  release workflow only the publishing job has `contents: write`.
-- The publishing job of the release workflow runs in the `release`
-  environment, so that the environment's protection rules and secrets apply to
-  signing the manifest and creating the release.
-- A lint check enforces the first two points.
-- Build steps, triggers, runners, caches and the published files are
-  unchanged.
+- Workflows set their top-level token permissions without write access.
+- A lint check enforces both points.
+- Build steps, triggers, runners and caches are unchanged.
+- There is no release workflow. Releases are built with Guix, and the manifest
+  is generated, signed and published manually (see `doc/software-updates.md`).
 
 ## DATUM authorization while the tracking table is full
 
