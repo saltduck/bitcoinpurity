@@ -130,6 +130,8 @@ class Sv2Test(BitcoinTestFramework):
             for interval in (29, 61):
                 node.assert_start_raises_init_error(extra_args=args + [f"-sv2jobinterval={interval}"],
                     expected_msg="-sv2jobinterval must be between 30 and 60 seconds", match=ErrorMatch.PARTIAL_REGEX)
+            node.assert_start_raises_init_error(extra_args=args + ["-sv2identity=compt\u00e9"],
+                expected_msg="Invalid SV2 configuration", match=ErrorMatch.PARTIAL_REGEX)
             if self.is_datum_compiled():
                 node.assert_start_raises_init_error(extra_args=args + ["-datum=1"],
                     expected_msg="DATUM Solo and SV2 pooled mining cannot be enabled together", match=ErrorMatch.PARTIAL_REGEX)

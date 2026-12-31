@@ -1,5 +1,28 @@
 # Embedded DATUM Solo Mining
 
+## SRI Stratum V2 protocol libraries v1.14.0 (2026-12-30)
+
+Raise the unmodified SRI protocol libraries of the embedded SV2 gateway from
+commit d1d30f3e755b0a5108633e1be7012034a8caaecd (ten commits before v1.13.0) to
+release v1.14.0, commit 1b04bb2941c9496aed06bf78c8071ee9f7c29cb8. This
+supersedes the commit named under "Embedded Stratum V2 pooled mining". Keep
+pinning by commit, Rust 1.96.0 and every crates.io version in the lockfiles.
+Update both lockfiles and the depends crate list together. Adapt only this
+repository's code to the changed library interfaces; dependency sources stay
+unmodified.
+
+The release enforces the SV2 rule that a STR0_255 field holds printable ASCII
+(0x20 to 0x7E). The gateway sends `sv2identity` and the hosts of `sv2pool` and
+`sv2jds` in such fields, so they must be printable ASCII. Other values fail
+startup like any invalid SV2 configuration, instead of failing every connection
+attempt. Stratum V1 notifications (`mining.notify`, `mining.set_difficulty`)
+carry `"id":null`, as the release emits them. Other options, RPC fields, share
+counters and the SV2 messages the gateway sends are unchanged.
+
+Add failing tests first. Verify the Rust tests, the offline depends build, a
+node build with `feature_sv2.py`, and the gateway against a pool built with the
+previous commit. See TASK-20261230-1907-01.
+
 ## Purity Signet chain check of pruned peers (2026-12-26)
 
 On Purity Signet a node asks each peer once, after a headers message from that
