@@ -33,9 +33,9 @@ startup with `Unable to start HTTP server. See debug log for details.`
 | --- | --- |
 | sv2 | 0; enable pooled gateway |
 | sv2listen / sv2port | 127.0.0.1 / 23334; numeric V1 listener |
-| sv2pool / sv2jds | Required host:port endpoints |
+| sv2pool / sv2jds | Required host:port endpoints; the host is printable ASCII without spaces |
 | sv2poolkey / sv2jdskey | Required 32-byte hex or SRI Base58 authority public keys |
-| sv2identity | Required upstream account; excluded from status/log arguments |
+| sv2identity | Required upstream account, printable ASCII (0x20 to 0x7E); excluded from status/log arguments |
 | sv2auth | 0; require local credentials when enabled. When 0, only loopback, private and link-local sources may connect |
 | sv2user / sv2password | Local username and password; user.worker is accepted |
 | sv2maxclients / sv2maxperip | 32 / 4; bounded to 4096 total. The per-source limit and authorization-failure tracking use the IPv4 address or the IPv6 /64. At a limit, a new connection replaces the oldest one that has not authorized; authorized miners are kept |
@@ -164,3 +164,21 @@ valid past work and use clean_jobs=false; parent changes invalidate old work.
 The monotonic template refresh interval is not a hard delivery guarantee during
 upstream latency or failure. No miner-model detection or pool-specific behavior
 is introduced. See TASK-047 for regression evidence.
+
+### SRI v1.14.0 (2026-12-30)
+
+The protocol libraries are release v1.14.0 (TASK-20261230-1907-01). Options, `getsv2info`
+fields and the SV2 messages the gateway sends keep their form, except:
+
+- `sv2identity` and the hosts of `sv2pool` and `sv2jds` must be printable ASCII
+  (0x20 to 0x7E; hosts also without spaces, `/` and `@`). They are sent as SV2
+  STR0_255 fields, which carry nothing else. A node configured with another
+  value does not start: `Invalid SV2 configuration: check endpoints, authority
+  keys, identity, authentication and client limits`. Before, the bytes were sent
+  as given. Write an internationalized host name in its ASCII form (`xn--`).
+- `mining.notify` and `mining.set_difficulty` are sent as
+  `{"id":null,"method":...,"params":[...]}`. Before, they had no `id` member.
+  The parameters are unchanged.
+- A pool message whose STR0_255 field holds another byte, such as an error
+  code, is a protocol failure: the gateway reconnects as for any malformed
+  frame, and `error` is `<stage>: SV2 protocol failure` instead of the code.

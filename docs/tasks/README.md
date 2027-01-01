@@ -37,6 +37,10 @@ numbers.
 - [TASK-20261222-0557-09: Post-quantum signatures, version 3 design](TASK-20261222-0557-09.md)
 - [TASK-20261222-0557-10: Implement version 3 of the post-quantum signature rules](TASK-20261222-0557-10.md)
 
+- [TASK-20261231-0357-01: tidy CI job without include-what-you-use](TASK-20261231-0357-01.md)
+
+- [TASK-20261230-1907-01: SRI Stratum V2 protocol libraries v1.14.0](TASK-20261230-1907-01.md)
+
 - [TASK-20261226-0110-01: Purity Signet chain check of limited peers](TASK-20261226-0110-01.md)
 
 - [TASK-20261225-0932-01: Block requests to limited peers after a headers message](TASK-20261225-0932-01.md)

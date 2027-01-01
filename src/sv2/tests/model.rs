@@ -127,3 +127,14 @@ fn maximum_script_size_is_enforced() {
         if let Ok(job)=job {assert_eq!(job.coinbase.input[0].script_sig.len(),100);}
     }
 }
+
+#[test]
+fn v1_notify_carries_a_null_id() {
+    let mut job = prepare(vec![3, 0x40, 0x0d, 3]).unwrap();
+    job.activate(7, true).unwrap();
+    let notify = job.notify.as_object().unwrap();
+    assert_eq!(notify.get("id"), Some(&serde_json::Value::Null));
+    assert_eq!(notify["method"], "mining.notify");
+    assert_eq!(notify["params"][0], "1:1:7");
+    assert_eq!(notify["params"][8], true);
+}

@@ -25,8 +25,8 @@ STRATUM_URL = "https://github.com/stratum-mining/stratum"
 # sha256 of https://codeload.github.com/stratum-mining/stratum/tar.gz/<rev>.
 # Update together with the rev in src/sv2/Cargo.toml.
 STRATUM_ARCHIVES = {
-    "d1d30f3e755b0a5108633e1be7012034a8caaecd":
-        "4045063ac279a261709f4ed861608d2ec618c0313c6861d8d114cfb5c4524642",
+    "1b04bb2941c9496aed06bf78c8071ee9f7c29cb8":
+        "0aac2ddfc8b2be129dea5baa99dc586008ac1b178fbeddf3df34eccf021be511",
 }
 
 
