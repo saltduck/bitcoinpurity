@@ -175,11 +175,17 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
             options.reduced_data_grandfather_fix_height = height;
         } else if (deployment_name == "pqc") {
             options.pqc_activation_height = height;
+        } else if (deployment_name == "pqcshared") {
+            options.pqc_shared_activation_height = height;
         } else if (const auto buried_deployment = GetBuriedDeployment(deployment_name)) {
             options.activation_heights[*buried_deployment] = height;
         } else {
             throw std::runtime_error(strprintf("Invalid name (%s) for -testactivationheight=name@height.", arg));
         }
+    }
+
+    if (options.pqc_shared_activation_height && (!options.pqc_activation_height || *options.pqc_activation_height > *options.pqc_shared_activation_height)) {
+        throw std::runtime_error("-testactivationheight=pqcshared@height needs -testactivationheight=pqc@height at or below it.");
     }
 
     for (const std::string& strDeployment : args.GetArgs("-vbparams")) {

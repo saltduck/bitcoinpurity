@@ -157,3 +157,113 @@ transaction that cannot be replayed; give out T2 addresses for receiving
 payments, because a payment can be replayed on such a chain and only an output
 with an EC branch can be spent there; classify each output by chain attribution
 and authorization type, with unknown scripts in a class of their own.
+
+## Shared authorization (version 4, regtest prototype)
+
+Rules: [doc/purity-pqc-v4-shared-authorization.md](../../doc/purity-pqc-v4-shared-authorization.md).
+
+Shared authorization is the one place where consensus recognizes a template
+and where a rule spans the inputs of a transaction. It is limited to the
+single-signature script so that grouping is a byte comparison of scripts and
+no script runs for a shared input. Everything else stays with approach C.
+
+`SCRIPT_VERIFY_PQC_SHARED` enables the rules; like `SCRIPT_VERIFY_PQC` it
+relaxes validation and is added by height only.
+
+- `PrecomputedTransactionData::Init` decides the transaction-level part once,
+  when it has the spent outputs: `m_pqc_shared` is `NONE` (no input whose
+  witness is the script alone), `INVALID` (such an input exists and the
+  structure rules are broken) or `VALID`, with `m_pqc_shared_primary` marking
+  the first input of each script and `m_pqc_shared_spent_outputs_hash` holding
+  U. The decision does not depend on flags; without the flag it is not read.
+- `BaseSignatureChecker::GetPQCSharedRole` exposes the role of the checker's
+  input, and `CheckPQCSharedSignature` verifies a primary signature: hash type
+  `SIGHASH_ALL` only, the existing BIP143 digest, and the context
+  `tag || U || LE32(input index)`. A checker without the spent outputs of the
+  whole transaction reports no role, so the input follows version 3 and a
+  script-only input fails.
+- `VerifyWitnessProgram` asks for the role of a native P2WSH input before it
+  would run the script. `INVALID` fails with `SCRIPT_ERR_PQC_SHARED`. A
+  secondary input passes on the structure. A primary input checks the key
+  against the script and then the signature. The transaction is valid when
+  every input passes, so a secondary input depends on the primary input of
+  its script without any ordering between the per-input checks, which may run
+  in parallel as before.
+- `VerifyPQCSignature` and the signature cache entry take the context, so a
+  signature made with a context and an ordinary one never share an entry. The
+  script execution cache needs no change: its key covers the wtxid and the
+  flags.
+- `nPQCSharedActivationHeight` defaults to never. `GetBlockScriptFlags` adds
+  the flag by the block's height, the mempool by the height of the next block.
+  `MaybeUpdateMempoolForReorg` removes, when the next block is below the
+  height, every transaction with a native P2WSH input whose only witness
+  element is the single-signature script; such an input is never valid without
+  the rules.
+- Relay policy and signature operation counting are unchanged.
+
+Tests: `src/test/pqc_shared_tests.cpp` and
+`test/functional/feature_pqc_shared.py`.
+
+## Witness storage (regtest prototype)
+
+Rules: [doc/purity-pqc-witness-storage.md](../../doc/purity-pqc-witness-storage.md).
+Local to a node and independent of the consensus rules.
+
+| Part | Where | What it does |
+|---|---|---|
+| Record formats | `src/node/pqstorage.{h,cpp}` | Candidate scan of a witness stack for the three wallet scripts; locating fields in a serialized block; the `PQB1` and `PQW1` records; reassembly with all checks; the body record from a complete block; the zero-filled layout for viewing. No disk or chain access |
+| Manifest and files | `src/node/blockstorage_pq.cpp` | `BlockManager` methods: loading and repairing at startup, the pass that splits and deletes, reading, restoring, exporting, figures for monitoring. `BlockTreeDB` keys `q` (validation record) and `Q` (manifest entry) |
+| Reading | `BlockManager::ReadRawBlock` | Looks the position up in the manifest first; every caller that reads a block by index or position is served through it |
+| Validation record | `Chainstate::ConnectBlock` | With script checks and the mode on, collects the fields of inputs that spend a native P2WSH output committing to a recognized script |
+| The pass | `Chainstate::FlushStateToDisk` | Runs after a complete flush on the active chainstate |
+| Chain selection | `Chainstate::FindMostWorkChain`, `InvalidateBlock` | A chain that needs an unreadable block disconnected or connected waits in `m_pq_waiting_candidates`; nothing is marked invalid. `BlockManager::PQPassBlocker` keeps a pass from running while blocks are disconnected |
+| Restore and repair | `ChainstateManager::AcceptBlock` | A requested complete block for a block with deleted bodies, or for one marked corrupt, is checked with `CheckBlock` and `ContextualCheckBlock` and goes to `RestorePQBlock` instead of a block file |
+| Verification | `CVerifyDB::VerifyDB` | Stops at a block with deleted bodies |
+| Startup | `src/init.cpp`, `src/node/blockmanager_args.cpp` | Options, the combinations refused, and the announced services. The marker `blocks/pqv1/PRUNED` lets startup refuse `-reindex-chainstate` before any database is open |
+| RPC | `src/rpc/blockchain.cpp` | `getpqstorageinfo`, `getpqblockview`, `processpqstorage`, `exportpqstorage` |
+
+Design choices:
+
+- **Original positions stay the key.** A converted block keeps `nFile` and
+  `nDataPos` in the block index. The undo file of that number is untouched, so
+  undo data needs no second location, and export can rebuild the original
+  file with every block at its old position.
+- **A block with deleted bodies looks pruned to the rest of the node**
+  (`BLOCK_HAVE_DATA` cleared, `m_have_pruned` set in memory), which reuses the
+  existing handling of missing blocks in RPC, peer serving and index checks.
+  It differs in keeping `BLOCK_HAVE_UNDO` and in being restorable in place.
+  The database flag of `-prune` is kept apart as `m_have_pruned_files`: the
+  mode never writes it, and that data is missing is derived from the manifest
+  at every start. A datadir whose blocks were all restored therefore starts
+  in any mode again.
+- **A complete copy is identified by the block itself.** The header fixes the
+  transactions and the witness commitment fixes every witness, so the restore
+  path does not depend on the kept record being intact. With a good kept
+  record only the bodies are written; otherwise the records are made again.
+- **Restored means kept.** The manifest entry remembers that a block was
+  restored, and a pass does not delete it again, in this run or a later one.
+- **Nothing is read on trust.** The manifest entry holds the SHA-256 of the
+  complete block, and every read from `pqv1` is compared with it, for a
+  copied block as for a reassembled one. Without that a repair that writes
+  into a file other entries still point into would hand out one block's bytes
+  as another's. A block found unreadable is marked so in the manifest: at
+  once when startup finds it, otherwise with the next block index write and
+  before any repair changes a file. A later start reads marked blocks again
+  and clears the mark if they are fine. `BlockManager::CheckPQReadable` reads
+  the converted blocks a chain switch is about to disconnect or connect, and
+  tells a damaged block from a file that could not be opened just then.
+- **The manifest wins at startup.** Whatever step an operation stopped at, the
+  committed manifest says which files count; everything else is removed or
+  set aside. The test option `-pqstoragecrashpoint=<n>` exits the process at
+  nine steps: after the temporary files (1), after the renames (2), after the
+  manifest batch (3), after releasing the original (4), after `PRUNED` is on
+  disk (5), after the body file is removed (6), after an exported file is in
+  place (7), after its manifest entries are erased (8), and after restored
+  bodies are written (9). `-pqstoragecrashfile=<n>` limits the exit to one
+  block file, so that it can be placed in a file that has kept and body
+  records. Step 10 exits nowhere: it makes `invalidateblock` flush completely
+  after the first block, the moment at which a pass must not run. Step 11
+  exits between the marker of deleted bodies and the manifest batch.
+
+Tests: `src/test/pqstorage_tests.cpp` and
+`test/functional/feature_pqc_storage.py`.

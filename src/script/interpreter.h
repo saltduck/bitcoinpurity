@@ -155,6 +155,11 @@ enum : uint32_t {
     // validation, so it has to match the consensus rules of the block.
     SCRIPT_VERIFY_PQC = (1U << 22),
 
+    // Allow inputs with the same single-signature script to share one
+    // ML-DSA-65 signature (doc/purity-pqc-v4-shared-authorization.md). This
+    // flag relaxes validation as well.
+    SCRIPT_VERIFY_PQC_SHARED = (1U << 23),
+
     // Constants to point to the highest flag in use. Add new flags above this line.
     //
     SCRIPT_VERIFY_END_MARKER
@@ -168,6 +173,26 @@ static constexpr unsigned int REDUCED_DATA_MANDATORY_VERIFY_FLAGS{0
 };
 
 bool CheckSignatureEncoding(const std::vector<unsigned char> &vchSig, unsigned int flags, ScriptError* serror);
+
+/** Whether a witnessScript is exactly the single-signature script
+ *  <32-byte hash> OP_CHECKSIG (doc/purity-pqc-consensus.md, T1). */
+bool IsPQCSingleScript(Span<const unsigned char> script);
+
+/** What a transaction is with respect to shared ML-DSA-65 authorization
+ *  (doc/purity-pqc-v4-shared-authorization.md). */
+enum class PQCShared {
+    NONE,    //!< No input triggers it; every input follows the ordinary rules.
+    INVALID, //!< An input triggers it and the transaction breaks its structure rules.
+    VALID,   //!< A shared transaction with a valid structure.
+};
+
+/** The part of an input in a shared ML-DSA-65 authorization. */
+enum class PQCSharedRole {
+    NONE,      //!< Not a shared transaction, or not known to be one.
+    INVALID,   //!< A shared transaction with an invalid structure.
+    PRIMARY,   //!< First input of its script: carries the signature and the public key.
+    SECONDARY, //!< Later input of its script: carries the script alone.
+};
 
 struct PrecomputedTransactionData
 {
@@ -189,6 +214,13 @@ struct PrecomputedTransactionData
     std::vector<CTxOut> m_spent_outputs;
     //! Whether m_spent_outputs is initialized.
     bool m_spent_outputs_ready = false;
+
+    //! Shared ML-DSA-65 authorization, decided from the witnesses and the spent outputs.
+    PQCShared m_pqc_shared{PQCShared::NONE};
+    //! For a valid shared transaction: whether each input is the primary input of its group.
+    std::vector<bool> m_pqc_shared_primary;
+    //! For a valid shared transaction: single SHA256 of the serialized vector of spent outputs.
+    uint256 m_pqc_shared_spent_outputs_hash;
 
     PrecomputedTransactionData() = default;
 
@@ -311,6 +343,19 @@ public:
         return false;
     }
 
+    //! The part of this input in a shared ML-DSA-65 authorization. Without the
+    //! spent outputs of the whole transaction no input has one.
+    virtual PQCSharedRole GetPQCSharedRole() const
+    {
+        return PQCSharedRole::NONE;
+    }
+
+    //! Check the signature element of the primary input of a shared authorization group.
+    virtual bool CheckPQCSharedSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const
+    {
+        return false;
+    }
+
     virtual bool CheckLockTime(const CScriptNum& nLockTime) const
     {
          return false;
@@ -350,7 +395,7 @@ private:
 protected:
     virtual bool VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const;
     virtual bool VerifySchnorrSignature(Span<const unsigned char> sig, const XOnlyPubKey& pubkey, const uint256& sighash) const;
-    virtual bool VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const;
+    virtual bool VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash, Span<const unsigned char> context) const;
 
 public:
     GenericTransactionSignatureChecker(const T* txToIn, unsigned int nInIn, const CAmount& amountIn, MissingDataBehavior mdb) : txTo(txToIn), m_mdb(mdb), nIn(nInIn), amount(amountIn), txdata(nullptr) {}
@@ -358,6 +403,8 @@ public:
     bool CheckECDSASignature(const std::vector<unsigned char>& scriptSig, const std::vector<unsigned char>& vchPubKey, const CScript& scriptCode, SigVersion sigversion) const override;
     bool CheckSchnorrSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, SigVersion sigversion, ScriptExecutionData& execdata, ScriptError* serror = nullptr) const override;
     bool CheckPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override;
+    PQCSharedRole GetPQCSharedRole() const override;
+    bool CheckPQCSharedSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override;
     bool CheckLockTime(const CScriptNum& nLockTime) const override;
     bool CheckSequence(const CScriptNum& nSequence) const override;
 
@@ -388,6 +435,16 @@ public:
     bool CheckPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override
     {
         return m_checker.CheckPQCSignature(sig, pubkey, scriptCode);
+    }
+
+    PQCSharedRole GetPQCSharedRole() const override
+    {
+        return m_checker.GetPQCSharedRole();
+    }
+
+    bool CheckPQCSharedSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const CScript& scriptCode) const override
+    {
+        return m_checker.CheckPQCSharedSignature(sig, pubkey, scriptCode);
     }
 
     bool CheckLockTime(const CScriptNum& nLockTime) const override

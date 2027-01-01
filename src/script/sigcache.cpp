@@ -51,10 +51,11 @@ void SignatureCache::ComputeEntrySchnorr(uint256& entry, const uint256& hash, Sp
     hasher.Write(hash.begin(), 32).Write(pubkey.data(), pubkey.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
 }
 
-void SignatureCache::ComputeEntryPQC(uint256& entry, const uint256& hash, Span<const unsigned char> sig, Span<const unsigned char> pubkey) const
+void SignatureCache::ComputeEntryPQC(uint256& entry, const uint256& hash, Span<const unsigned char> sig, Span<const unsigned char> pubkey, Span<const unsigned char> context) const
 {
+    // Hash, public key and signature have fixed sizes, so the context at the end is unambiguous.
     CSHA256 hasher = m_salted_hasher_pqc;
-    hasher.Write(hash.begin(), 32).Write(pubkey.data(), pubkey.size()).Write(sig.data(), sig.size()).Finalize(entry.begin());
+    hasher.Write(hash.begin(), 32).Write(pubkey.data(), pubkey.size()).Write(sig.data(), sig.size()).Write(context.data(), context.size()).Finalize(entry.begin());
 }
 
 bool SignatureCache::Get(const uint256& entry, const bool erase)
@@ -92,12 +93,12 @@ bool CachingTransactionSignatureChecker::VerifySchnorrSignature(Span<const unsig
     return true;
 }
 
-bool CachingTransactionSignatureChecker::VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const
+bool CachingTransactionSignatureChecker::VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash, Span<const unsigned char> context) const
 {
     uint256 entry;
-    m_signature_cache.ComputeEntryPQC(entry, sighash, sig, pubkey);
+    m_signature_cache.ComputeEntryPQC(entry, sighash, sig, pubkey, context);
     if (m_signature_cache.Get(entry, !store)) return true;
-    if (!TransactionSignatureChecker::VerifyPQCSignature(sig, pubkey, sighash)) return false;
+    if (!TransactionSignatureChecker::VerifyPQCSignature(sig, pubkey, sighash, context)) return false;
     if (store) m_signature_cache.Set(entry);
     return true;
 }

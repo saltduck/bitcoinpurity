@@ -647,6 +647,10 @@ public:
             consensus.nPQCActivationHeight = *opts.pqc_activation_height;
         }
 
+        if (opts.pqc_shared_activation_height) {
+            consensus.nPQCSharedActivationHeight = *opts.pqc_shared_activation_height;
+        }
+
         for (const auto& [dep, height] : opts.activation_heights) {
             switch (dep) {
             case Consensus::BuriedDeployment::DEPLOYMENT_SEGWIT:

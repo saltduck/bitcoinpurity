@@ -105,6 +105,7 @@ static ScriptErrorDesc script_errors[]={
     {SCRIPT_ERR_PQC_PUBKEY, "PQC_PUBKEY"},
     {SCRIPT_ERR_PQC_COMMITMENT, "PQC_COMMITMENT"},
     {SCRIPT_ERR_PQC_DUPLICATE, "PQC_DUPLICATE"},
+    {SCRIPT_ERR_PQC_SHARED, "PQC_SHARED"},
 };
 
 static std::string FormatScriptError(ScriptError_t err)

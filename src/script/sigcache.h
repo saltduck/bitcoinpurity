@@ -56,7 +56,8 @@ public:
 
     void ComputeEntrySchnorr(uint256& entry, const uint256 &hash, Span<const unsigned char> sig, const XOnlyPubKey& pubkey) const;
 
-    void ComputeEntryPQC(uint256& entry, const uint256& hash, Span<const unsigned char> sig, Span<const unsigned char> pubkey) const;
+    //! The context is the FIPS 204 context string of the signature, empty for an ordinary check.
+    void ComputeEntryPQC(uint256& entry, const uint256& hash, Span<const unsigned char> sig, Span<const unsigned char> pubkey, Span<const unsigned char> context = {}) const;
 
     bool Get(const uint256& entry, const bool erase);
 
@@ -74,7 +75,7 @@ public:
 
     bool VerifyECDSASignature(const std::vector<unsigned char>& vchSig, const CPubKey& vchPubKey, const uint256& sighash) const override;
     bool VerifySchnorrSignature(Span<const unsigned char> sig, const XOnlyPubKey& pubkey, const uint256& sighash) const override;
-    bool VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash) const override;
+    bool VerifyPQCSignature(Span<const unsigned char> sig, Span<const unsigned char> pubkey, const uint256& sighash, Span<const unsigned char> context) const override;
 };
 
 #endif // BITCOIN_SCRIPT_SIGCACHE_H
