@@ -167,12 +167,17 @@ class TxConflicts(BitcoinTestFramework):
 
         # broadcast tx1
         tx1_txid = alice.sendrawtransaction(tx1)
+        # Wait for each transaction on every node before it is replaced: tx1 is relayed
+        # at once, and a node that then never sees tx2 keeps tx1, which tx3 does not
+        # conflict with.
+        self.sync_mempools()
 
         assert_equal(alice.listunspent(), [unspents[2]])
         assert_equal(alice.getbalance(), 25)
 
         # broadcast tx2, replaces tx1 in mempool
         tx2_txid = alice.sendrawtransaction(tx2)
+        self.sync_mempools()
 
         # Check that unspent[0] is now available because the transaction spending it has been replaced in the mempool
         assert_equal(alice.listunspent(), [unspents[0]])

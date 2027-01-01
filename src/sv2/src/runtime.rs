@@ -92,13 +92,15 @@ impl Config {
             .map_err(|_| protocol_error())?;
         stratum_core::noise_sv2::Initiator::from_raw_k(authority(&self.jds_key)?)
             .map_err(|_| protocol_error())?;
+        // The endpoint hosts and the identity are sent as SV2 STR0_255 fields,
+        // which carry printable ASCII only.
         for endpoint in [&self.pool, &self.jds] {
             let (host, port) = endpoint.rsplit_once(':').ok_or_else(protocol_error)?;
             if host.is_empty()
                 || host.len() > 255
                 || host
                     .chars()
-                    .any(|c| c.is_control() || c.is_whitespace() || "/@".contains(c))
+                    .any(|c| !c.is_ascii_graphic() || "/@".contains(c))
                 || port.parse::<u16>().map_err(|_| protocol_error())? == 0
             {
                 return Err(protocol_error());
@@ -110,7 +112,7 @@ impl Config {
         }
         if self.identity.is_empty()
             || self.identity.len() > 255
-            || self.identity.chars().any(char::is_control)
+            || !self.identity.bytes().all(|b| b == b' ' || b.is_ascii_graphic())
             || self.pool.is_empty()
             || self.jds.is_empty()
             || !(1..=4096).contains(&self.max_clients)
@@ -1229,11 +1231,15 @@ fn reconnect_delay(delay: u64, confirmed: bool) -> (u64, u64) {
  (wait,(wait*2).min(30))
 }
 
-#[cfg(test)] mod tag_tests {use super::*; #[test]
-    fn tag_config_limits_count_utf8_bytes_and_pushes() {
-        let base = json!({"listen":"127.0.0.1:0","pool":"127.0.0.1:1","jds":"127.0.0.1:1",
+#[cfg(test)] mod tag_tests {use super::*;
+    fn base() -> Value {
+        json!({"listen":"127.0.0.1:0","pool":"127.0.0.1:1","jds":"127.0.0.1:1",
             "pool_key":"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798",
-            "jds_key":"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","identity":"test"});
+            "jds_key":"79be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f81798","identity":"test"})
+    }
+    #[test]
+    fn tag_config_limits_count_utf8_bytes_and_pushes() {
+        let base = base();
         for (pool, miner, valid) in [
             ("a".repeat(58), String::new(), true),
             ("a".repeat(59), String::new(), false),
@@ -1247,6 +1253,24 @@ fn reconnect_delay(delay: u64, confirmed: bool) -> (u64, u64) {
             value["miner_tag"] = json!(miner);
             let cfg: Config = serde_json::from_value(value).unwrap();
             assert_eq!(cfg.validate().is_ok(), valid);
+        }
+    }
+    #[test]
+    fn identity_and_endpoint_hosts_are_printable_ascii() {
+        for (field, text, valid) in [
+            ("identity", "account.worker 1", true),
+            ("identity", "compt\u{00e9}", false),
+            ("identity", "\u{77ff}\u{5de5}", false),
+            ("pool", "pool.example:3333", true),
+            ("pool", "[::1]:3333", true),
+            ("pool", "p\u{00f6}ol.example:3333", false),
+            ("jds", "jds.example:3334", true),
+            ("jds", "jd\u{00df}.example:3334", false),
+        ] {
+            let mut value = base();
+            value[field] = json!(text);
+            let cfg: Config = serde_json::from_value(value).unwrap();
+            assert_eq!(cfg.validate().is_ok(), valid, "{field}={text}");
         }
     }
 
