@@ -271,6 +271,13 @@ upstream protocol are unchanged.
 - There is no release workflow. Releases are built with Guix, and the manifest
   is generated, signed and published manually (see `doc/software-updates.md`).
 
+## tidy CI job without include-what-you-use (2026-12-31)
+
+The `tidy` job must finish within its 240-minute limit on every agent of its
+queue. Remove the include-what-you-use step and its installation: it never
+fails the job, and it takes 50 to 120 minutes. Keep the clang-tidy checks, the
+bitcoin-tidy plugin and the dependency check. See TASK-20261231-0357-01.
+
 ## DATUM authorization while the tracking table is full
 
 - While every entry of the authentication tracking table is in cooldown, a

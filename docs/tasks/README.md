@@ -21,6 +21,8 @@ numbers.
 
 ## Tasks
 
+- [TASK-20261231-0357-01: tidy CI job without include-what-you-use](TASK-20261231-0357-01.md)
+
 - [TASK-20261230-1907-01: SRI Stratum V2 protocol libraries v1.14.0](TASK-20261230-1907-01.md)
 
 - [TASK-20261226-0110-01: Purity Signet chain check of limited peers](TASK-20261226-0110-01.md)
