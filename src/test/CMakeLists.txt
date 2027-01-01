@@ -66,6 +66,7 @@ add_executable(test_bitcoin
   miner_tests.cpp
   miniminer_tests.cpp
   miniscript_tests.cpp
+  mldsa65_tests.cpp
   multisig_tests.cpp
   net_peer_connection_tests.cpp
   net_peer_eviction_tests.cpp
@@ -84,6 +85,7 @@ add_executable(test_bitcoin
   policyestimator_tests.cpp
   pool_tests.cpp
   pow_tests.cpp
+  pqc_script_tests.cpp
   prevector_tests.cpp
   raii_event_tests.cpp
   random_tests.cpp
@@ -145,6 +147,7 @@ target_json_data_sources(test_bitcoin
   data/blockfilters.json
   data/key_io_invalid.json
   data/key_io_valid.json
+  data/mldsa65_sigver.json
   data/purity_signet_config.json
   data/bitcoin_signet_block11.json
   data/script_tests.json

@@ -117,6 +117,27 @@ BOOST_AUTO_TEST_CASE(purity_activation_height_ignored_off_mainnet)
     BOOST_CHECK_EQUAL(chainParams->GetConsensus().nPurityActivationHeight, std::numeric_limits<int>::max());
 }
 
+BOOST_AUTO_TEST_CASE(pqc_activation_height_unset_by_default)
+{
+    ArgsManager args;
+    args.ForceSetArg("-datadir", fs::PathToString(m_args.GetDataDirBase()));
+    for (const auto chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::TESTNET4, ChainType::SIGNET, ChainType::REGTEST}) {
+        BOOST_CHECK_EQUAL(CreateChainParams(args, chain)->GetConsensus().nPQCActivationHeight, std::numeric_limits<int>::max());
+    }
+}
+
+BOOST_AUTO_TEST_CASE(pqc_activation_height_regtest_option)
+{
+    ArgsManager args;
+    args.ForceSetArg("-datadir", fs::PathToString(m_args.GetDataDirBase()));
+    args.ForceSetArg("-testactivationheight", "pqc@150");
+    const auto params = CreateChainParams(args, ChainType::REGTEST);
+    const auto& consensus = params->GetConsensus();
+    BOOST_CHECK_EQUAL(consensus.nPQCActivationHeight, 150);
+    // Independent of the Purity activation height.
+    BOOST_CHECK_EQUAL(consensus.nPurityActivationHeight, std::numeric_limits<int>::max());
+}
+
 BOOST_AUTO_TEST_CASE(purity_activation_height_enables_rdts)
 {
     ArgsManager args;

@@ -1,5 +1,47 @@
 # Bitcoin Purity Product Specification
 
+## Post-quantum signatures (regtest prototype)
+
+Consensus rules are specified in
+[doc/purity-pqc-consensus.md](../../doc/purity-pqc-consensus.md); see also the
+[architecture](../architecture/pqc-signatures.md) and the
+[policy and test contract](../api/pqc-signatures.md).
+
+From `nPQCActivationHeight`, an input spending a native P2WSH output may
+authorize with ML-DSA-65. `OP_CHECKSIG` and `OP_CHECKSIGVERIFY` verify
+ML-DSA-65 when the top operand is a 32-byte SHA-256 hash pushed immediately
+before the opcode in the witnessScript; the 1952-byte public key and the
+3310-byte signature element (3309-byte signature plus one of the six existing
+hash type bytes) come from the witness, the key must hash to that value, and
+the message is the BIP143 digest with the pure FIPS 204 interface and an empty
+context. A failed check fails the script.
+
+An input may carry k public keys and k signatures beyond the normal element
+limit. It must then execute exactly k such checks, with distinct hashes and
+distinct signatures, and its `OP_IF` arguments must be minimal. Every
+oversized element is therefore used by one successful verification and bound
+to a hash the output committed to. All other scripts, `OP_CHECKMULTISIG`,
+sigop counting, block weight, addresses, transaction serialization and the
+signature hash are unchanged. There is no replay protection.
+
+On top of these rules wallets are expected to use three scripts, none of them
+a consensus template: a 34-byte single-signature script, a 62-byte dual-path
+migration script, and an M-of-N script that counts signers on the altstack and
+reveals only the keys that sign. A 2-of-3 input is about 2707 vB and a 3-of-5
+input about 4045 vB; the opcode limit allows up to 33 keys and wallets use at
+most 20. Wallets should give out dual-path addresses for receiving payments,
+so that coins received on a chain without these rules can be spent there.
+
+The height is unset on mainnet, testnet and signet, so nothing changes there.
+Regtest activates with `-testactivationheight=pqc@<height>`. The mempool
+applies the rules of the next block and drops ML-DSA-65 spends after a
+reorganization below the activation height. Relay policy deducts the
+serialized pairs from the witness size limit and exempts them from the witness
+element limit.
+
+Wallet support, public-network activation, threshold signing and an ECDSA
+sunset are not part of this change.
+
 ## Purity Signet chain check of limited peers
 
 - On Purity Signet a peer is verified once it has supplied a block at or above

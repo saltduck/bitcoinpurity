@@ -33,6 +33,7 @@ add_executable(bench_bitcoin
   mempool_ephemeral_spends.cpp
   mempool_eviction.cpp
   mempool_stress.cpp
+  mldsa65.cpp
   merkle_root.cpp
   parse_hex.cpp
   peer_eviction.cpp
