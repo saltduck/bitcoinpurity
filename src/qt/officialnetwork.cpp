@@ -40,12 +40,11 @@ bool ReadWizardNetworkSettings(ArgsManager& args, QString& error)
             error = QString::fromStdString(reason);
             return false;
         }
-        const auto chain = args.GetChainType();
-        if (chain != Params().GetChainType()) {
+        if (args.GetChainTypeString() != Params().GetChainTypeString()) {
             error = QObject::tr("Select the configured network on the command line before downloading a package.");
             return false;
         }
-        args.SelectConfigNetwork(ChainTypeToString(chain));
+        args.SelectConfigNetwork(args.GetChainTypeString());
         if (!args.ReadSettingsFile()) {
             error = QObject::tr("Cannot read node network settings.");
             return false;

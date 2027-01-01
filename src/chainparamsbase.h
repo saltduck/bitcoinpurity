@@ -53,9 +53,9 @@ void SetupChainParamsBaseOptions(ArgsManager& argsman);
 const CBaseChainParams& BaseParams();
 
 /** Sets the params returned by Params() to those for the given chain. */
-void SelectBaseParams(const ChainType chain, std::optional<uint16_t> signet_rpc_port = {});
+void SelectBaseParams(const ChainType chain, std::optional<uint16_t> rpc_port = {});
 
 /** List of possible chain / network names  */
-#define LIST_CHAIN_NAMES "main, test, testnet4, signet, regtest"
+#define LIST_CHAIN_NAMES "main, test, testnet4, signet, regtest, or a name in -testnetparams"
 
 #endif // BITCOIN_CHAINPARAMSBASE_H

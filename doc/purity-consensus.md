@@ -284,6 +284,115 @@ revision covering IBD, assumevalid, and pruned nodes.
 
 ## Testnets
 
-Regtest may activate Purity rules at low height for tests. Public testnet /
-signet parameters are chosen when those networks are actually used; they are
-not required to match mainnet dates.
+Define named SHA256d networks in [testnets.json](../contrib/purity-testnet/testnets.json).
+Use one process per network. Select a name with `-chain` and supply the same
+JSON to the node and CLI. Relative paths for `-testnetparams` resolve under
+the base data directory, where the default filename is `testnets.json`.
+
+```sh
+params="$PWD/contrib/purity-testnet/testnets.json"
+bitcoind -chain=puritytest -testnetparams="$params" -daemon
+bitcoin-cli -chain=puritytest -testnetparams="$params" getblockchaininfo
+```
+
+| Example | Required local Git branch | P2P | RPC | Activation height | Target spacing | ASERT half-life |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `puritytest` | any | 28333 | 28332 | 3 | 600 s | 86400 s |
+| `puritytest2` | `labs/fast` | 58333 | 58332 | 144 | 60 s | 8640 s |
+| `branchlab` | `work` | 29333 | 29332 | 5 | 120 s | 17280 s |
+
+### Running different branches
+
+Set `branch` on each network to a branch published to this checkout's
+`origin`. The sample names `work` and `labs/fast` are illustrative. Each
+branch must include JSON testnet support. Install Git, Python 3.9+, CMake
+and the [build dependencies](build-unix.md) first. Run these commands from
+the source tree.
+
+```sh
+run=contrib/purity-testnet/run.py
+python3 "$run" branchlab node -daemon
+python3 "$run" puritytest2 node -daemon
+python3 "$run" branchlab cli getblockchaininfo
+python3 "$run" puritytest2 cli stop
+```
+
+The launcher reads [testnets.json](../contrib/purity-testnet/testnets.json)
+next to the script. Place launcher options before the network name. Use
+`--params /path/to/testnets.json` for another file or `--repo /path/to/repo`
+for a local Git repository. The latter also accepts a trusted remote URL.
+Use the same repository and parameters for node and CLI commands.
+
+**Only use trusted repositories, branches and JSON files.** The launcher
+executes the selected branch's build scripts and binaries with your user
+permissions. The shared JSON selects a branch. Repository location and
+build options are controlled locally. Review the selected branch before
+running it, especially when using a file received from peers.
+
+On each online node launch, the tool resolves the exact remote branch head.
+On a cache miss it clones that branch into a temporary directory, verifies
+the branch and commit, builds `bitcoind` and `bitcoin-cli`, then publishes
+both executables together. It leaves the working tree untouched. Local
+uncommitted changes are excluded. Stop the running node before launching
+a new revision. Running nodes do not update in place.
+
+- The executable cache lives in `$XDG_CACHE_HOME/bitcoinpurity/testnets`
+  or `~/.cache/bitcoinpurity/testnets`. Its keys include the repository,
+  branch, commit and CMake definitions. Multiple networks can reuse the
+  same build. Changes to network parameters alone require no compilation.
+- CLI commands reuse the last completed build for that network and branch
+  without fetching, including when an update fails. A first CLI invocation
+  can bootstrap the build. An online launch fails on a missing branch,
+  fetch error or build failure. Use `--offline` explicitly to start the last
+  completed build without contacting the remote.
+- The default is a Release build with tests disabled and up to four build
+  jobs. Set `CMAKE_BUILD_PARALLEL_LEVEL` to change parallelism. Repeat
+  `--cmake-arg=-DNAME=VALUE` to supply other local CMake definitions.
+- To use existing binaries, pass `--builds /path/to/builds.json` with
+  a trusted [local mapping](../contrib/purity-testnet/builds.example.json).
+  This skips Git and CMake entirely.
+
+The launcher requires a `branch` for its selected network. To run a profile
+without one, invoke the node directly. If a branch is specified, the node
+compares it with the local branch recorded by CMake. Detached HEAD, source
+archives and builds without Git metadata cannot satisfy that check. This
+checks a label only. Compare the commit printed by the launcher with peers
+when testing consensus changes.
+
+Run `python3 contrib/purity-testnet/test_run.py` to exercise fetching, cache
+reuse, branch isolation and failed updates against a temporary local origin.
+
+### Adding a network
+
+Copy an entry under `networks` in schema version 1, edit the fields, and
+restart the relevant process. Adding a network using existing rules needs
+no rebuild. A new consensus algorithm requires a build implementing it.
+
+- Use a unique name matching `[a-z][a-z0-9_-]{0,47}`. Built-in names are
+  reserved. Use `[name]` in bitcoin.conf. Data, wallets and RPC cookies
+  live under `testnet-<name>/`. This is a fresh directory compared with
+  the earlier hard-coded testnets.
+- Set a unique four-byte `magic` in wire order (eight hex digits) and
+  distinct `p2p_port` and `rpc_port`. Reserve P2P + 1 for onion connections.
+  The node checks all entries in the file for conflicts.
+- Generate a new `genesis` object with
+  `python3 contrib/purity-testnet/genesis.py "Unique test network text"`.
+  The helper uses current Unix time unless given `--time`. Distribute
+  the resulting object to all peers. Version 1 uses a 50 BTC OP_RETURN
+  output. The node verifies the supplied hash, bits and proof of work.
+- In `consensus`, set `activation_height` for permanent RDTS, its fixed
+  grandfather boundary and ASERT. The anchor is the preceding block.
+  Set `target_spacing` in seconds (1 to 3600, dividing 86400),
+  `half_life` in seconds (at least 60), a positive subsidy
+  `halving_interval` in blocks and a 256-bit hexadecimal `pow_limit`.
+  The target must fit both the one-day pre-fork retarget and wide ASERT.
+  There is no delayed-block minimum-difficulty exception.
+- Set `dns_seeds` to hostnames and `fixed_seed_nodes` to numeric addresses
+  with ports. With empty arrays, connect to peers using `-addnode`.
+  Test networks share standard testnet address formats, including `tb1`.
+- Changing genesis, magic or consensus parameters requires a new network
+  name or fresh data directory. The node checks `testnet.identity` before
+  loading the chain. Ports and seed lists can change between restarts.
+
+`-testnet` still selects Bitcoin testnet3 and `-testnet4` selects testnet4.
+Use regtest for runtime activation overrides and Signet for signed blocks.

@@ -42,7 +42,8 @@ Short-term consensus (see [doc/purity-consensus.md](doc/purity-consensus.md)):
 How to run Bitcoin Purity?
 --------------------------
 
-See [INSTALL.md](INSTALL.md)
+See [INSTALL.md](INSTALL.md). For independent PoW test networks, see
+[Purity testnets](doc/purity-consensus.md#testnets).
 
 License
 -------

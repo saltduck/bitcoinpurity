@@ -138,9 +138,9 @@ FUZZ_TARGET(signet_asert)
     const int64_t time_diff = provider.ConsumeBool()
         ? provider.ConsumeIntegralInRange<int64_t>(-4294967295LL, 4294967295LL)
         : 600 * (height_diff + 1) + provider.ConsumeIntegralInRange<int64_t>(-30000000, 30000000);
-    const auto target = CalculateSignetASERT(reference, 600, time_diff, height_diff, limit, 86400);
+    const auto target = CalculateWideASERT(reference, 600, time_diff, height_diff, limit, 86400);
     Assert(target > 0 && target <= limit);
     if (reference > main_limit) reference = main_limit;
-    Assert(CalculateSignetASERT(reference, 600, time_diff, height_diff, main_limit, 86400) ==
+    Assert(CalculateWideASERT(reference, 600, time_diff, height_diff, main_limit, 86400) ==
            CalculateASERT(reference, 600, time_diff, height_diff, main_limit, 86400));
 }

@@ -471,7 +471,10 @@ def write_config(config_path, *, n, chain, extra_config="", disable_autoconnect=
         chain_name_conf_arg = chain
         chain_name_conf_section = chain
     with open(config_path, 'w', encoding='utf8') as f:
-        if chain_name_conf_arg:
+        if chain.startswith("testnet-"):
+            chain_name_conf_section = chain.removeprefix("testnet-")
+            f.write(f"chain={chain_name_conf_section}\n")
+        elif chain_name_conf_arg:
             f.write("{}=1\n".format(chain_name_conf_arg))
         if chain_name_conf_section:
             f.write("[{}]\n".format(chain_name_conf_section))

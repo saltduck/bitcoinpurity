@@ -17,6 +17,8 @@ std::string ChainTypeToString(ChainType chain)
         return "test";
     case ChainType::TESTNET4:
         return "testnet4";
+    case ChainType::CUSTOM:
+        return "custom";
     case ChainType::SIGNET:
         return "signet";
     case ChainType::REGTEST:

@@ -15,6 +15,7 @@
 void SetupChainParamsBaseOptions(ArgsManager& argsman)
 {
     argsman.AddArg("-chain=<chain>", "Use the chain <chain> (default: main). Allowed values: " LIST_CHAIN_NAMES, ArgsManager::ALLOW_ANY, OptionsCategory::CHAINPARAMS);
+    argsman.AddArg("-testnetparams=<file>", "JSON file defining named test networks (default: testnets.json in the base data directory). Select a network with -chain=<name>.", ArgsManager::ALLOW_ANY | ArgsManager::DISALLOW_NEGATION, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-regtest", "Enter regression test mode, which uses a special chain in which blocks can be solved instantly. "
                  "This is intended for regression testing tools and app development. Equivalent to -chain=regtest.", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::CHAINPARAMS);
     argsman.AddArg("-testactivationheight=name@height.", "Set the activation height of 'name' (segwit, bip34, dersig, cltv, csv, purity, rdtsgrandfatherfix). (regtest-only)", ArgsManager::ALLOW_ANY | ArgsManager::DEBUG_ONLY, OptionsCategory::DEBUG_TEST);
@@ -49,6 +50,10 @@ std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const ChainType chain)
         return std::make_unique<CBaseChainParams>("testnet3", 18332);
     case ChainType::TESTNET4:
         return std::make_unique<CBaseChainParams>("testnet4", 48332);
+    case ChainType::CUSTOM: {
+        const auto params{CreateChainParams(gArgs, chain)};
+        return std::make_unique<CBaseChainParams>("testnet-" + params->GetChainTypeString(), params->TestNetRPCPort());
+    }
     case ChainType::SIGNET:
         return std::make_unique<CBaseChainParams>("signet", 38332);
     case ChainType::REGTEST:
@@ -57,16 +62,22 @@ std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const ChainType chain)
     assert(false);
 }
 
-void SelectBaseParams(const ChainType chain, std::optional<uint16_t> signet_rpc_port)
+void SelectBaseParams(const ChainType chain, std::optional<uint16_t> rpc_port)
 {
+    if (chain == ChainType::CUSTOM) {
+        const auto name{gArgs.GetChainTypeString()};
+        gArgs.SelectConfigNetwork(name);
+        globalChainBaseParams = rpc_port ? std::make_unique<CBaseChainParams>("testnet-" + name, *rpc_port) : CreateBaseChainParams(chain);
+        return;
+    }
     if (chain == ChainType::SIGNET) {
         gArgs.SelectConfigNetwork("signet");
-        if (!signet_rpc_port) {
+        if (!rpc_port) {
             CChainParams::SigNetOptions options;
             ReadSigNetArgs(gArgs, options);
-            signet_rpc_port = options.fork ? options.fork->rpc_port : 38332;
+            rpc_port = options.fork ? options.fork->rpc_port : 38332;
         }
-        globalChainBaseParams = std::make_unique<CBaseChainParams>("signet", *signet_rpc_port);
+        globalChainBaseParams = std::make_unique<CBaseChainParams>("signet", *rpc_port);
         return;
     }
     globalChainBaseParams = CreateBaseChainParams(chain);

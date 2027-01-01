@@ -6,6 +6,8 @@
 
 #include <qt/guiconstants.h>
 
+#include <chainparams.h>
+
 #include <tinyformat.h>
 #include <util/chaintype.h>
 
@@ -103,6 +105,10 @@ QColor NetworkStyle::AdjustColour(QColor colour) const
 
 const NetworkStyle* NetworkStyle::instantiate(const ChainType networkId)
 {
+    if (networkId == ChainType::CUSTOM) {
+        const auto name{Params().GetChainTypeString()};
+        return new NetworkStyle(QString::fromStdString("Bitcoin-Qt-testnet-" + name), 100, 30, ("[" + name + "]").c_str());
+    }
     std::string titleAddText = networkId == ChainType::MAIN ? "" : strprintf("[%s]", ChainTypeToString(networkId));
     for (const auto& network_style : network_styles) {
         if (networkId == network_style.networkId) {

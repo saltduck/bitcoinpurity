@@ -25,6 +25,7 @@
 #include <dbwrapper.h>
 #include <deploymentstatus.h>
 #include <hash.h>
+#include <util/readwritefile.h>
 #include <httprpc.h>
 #include <httpserver.h>
 #include <index/blockfilterindex.h>
@@ -1099,6 +1100,10 @@ bool AppInitParameterInteraction(const ArgsManager& args)
     // specified in default section of config file, but not overridden
     // on the command line or in this chain's section of the config file.
     ChainType chain = args.GetChainType();
+    if (chain == ChainType::CUSTOM && !chainparams.TestNetBranch().empty() && chainparams.TestNetBranch() != BuildGitBranch()) {
+        return InitError(Untranslated(strprintf("Testnet %s requires Git branch %s, this build is from %s.",
+            chainparams.GetChainTypeString(), chainparams.TestNetBranch(), BuildGitBranch().empty() ? "an unknown branch" : BuildGitBranch())));
+    }
     if (chain == ChainType::SIGNET) {
         if (!chainparams.GetConsensus().signet_configured) {
             return InitError(Untranslated("Signet requires a chain-parameter JSON file (-signetparams). Copy the labelled simulation example only for local testing."));
@@ -1113,7 +1118,7 @@ bool AppInitParameterInteraction(const ArgsManager& args)
     }
     bilingual_str errors;
     for (const auto& arg : args.GetUnsuitableSectionOnlyArgs()) {
-        errors += strprintf(_("Config setting for %s only applied on %s network when in [%s] section."), arg, ChainTypeToString(chain), ChainTypeToString(chain)) + Untranslated("\n");
+        errors += strprintf(_("Config setting for %s only applied on %s network when in [%s] section."), arg, args.GetChainTypeString(), args.GetChainTypeString()) + Untranslated("\n");
     }
 
     if (!errors.empty()) {
@@ -1397,6 +1402,16 @@ bool AppInitLockDirectories()
     if (!LockDirectories(false)) {
         // Detailed error printed inside LockDirectory
         return false;
+    }
+    if (Params().GetChainType() == ChainType::CUSTOM) {
+        const auto path{gArgs.GetDataDirNet() / "testnet.identity"};
+        const auto expected{Params().TestNetIdentity().GetHex()};
+        if (fs::exists(path)) {
+            const auto [ok, stored]{ReadBinaryFile(path, expected.size() + 1)};
+            if (!ok || stored != expected) return InitError(Untranslated("Testnet consensus, genesis or magic changed. Use a new network name or data directory."));
+        } else if (fs::exists(gArgs.GetDataDirNet() / "chainstate") || !WriteBinaryFile(path, expected)) {
+            return InitError(Untranslated("Cannot initialize testnet identity in the selected data directory."));
+        }
     }
     if (fs::exists(gArgs.GetDataDirNet() / PACKAGE_INSTALL_PENDING) ||
         fs::exists(gArgs.GetBlocksDirPath().parent_path() / PACKAGE_INSTALL_PENDING)) {

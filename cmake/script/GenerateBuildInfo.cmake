@@ -12,7 +12,7 @@ endmacro()
 
 if(DEFINED BUILD_INFO_HEADER_PATH AND IS_ABSOLUTE "${BUILD_INFO_HEADER_PATH}")
   if(EXISTS "${BUILD_INFO_HEADER_PATH}")
-    file(STRINGS ${BUILD_INFO_HEADER_PATH} INFO LIMIT_COUNT 1)
+    file(READ ${BUILD_INFO_HEADER_PATH} INFO)
   endif()
 else()
   unset(INFO)
@@ -126,7 +126,18 @@ else()
   set(NEWINFO [[// No build information available]])
 endif()
 
+# A configured testnet can require a build from a particular local branch.
+# Detached HEAD, release archives and no-git builds have no branch identity.
+if(IS_INSIDE_WORK_TREE)
+  execute_process(COMMAND ${GIT_EXECUTABLE} symbolic-ref --quiet --short HEAD
+    WORKING_DIRECTORY ${WORKING_DIR} OUTPUT_VARIABLE BRANCH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+  if(BRANCH MATCHES "^[A-Za-z0-9_./+-]+$")
+    string(APPEND NEWINFO "\n#define BUILD_GIT_BRANCH \"${BRANCH}\"")
+  endif()
+endif()
+string(APPEND NEWINFO "\n")
+
 # Only update the header if necessary.
 if(NOT "${INFO}" STREQUAL "${NEWINFO}")
-  file(WRITE ${BUILD_INFO_HEADER_PATH} "${NEWINFO}\n")
+  file(WRITE ${BUILD_INFO_HEADER_PATH} "${NEWINFO}")
 endif()
