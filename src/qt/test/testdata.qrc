@@ -1,5 +1,10 @@
 <RCC>
     <qresource prefix="/test">
         <file>data/node-package.zip</file>
+        <file>data/tls/ca.crt</file>
+        <file>data/tls/expired.crt</file>
+        <file>data/tls/server-key.fixture</file>
+        <file>data/tls/trusted.crt</file>
+        <file>data/tls/wrong-host.crt</file>
     </qresource>
 </RCC>

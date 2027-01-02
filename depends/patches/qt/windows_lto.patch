@@ -1,31 +1,97 @@
-Qt (for Windows) fails to build under LTO, due to multiple definition issues, i.e
+MinGW static Qt with LTO needs archive members readable by the GCC LTO plugin.
+Use standard COFF and emit the QAccessibleLineEdit destructor in one translation
+unit to avoid duplicate definitions at final link. Guard Qt's unaligned AVX
+move macros when LTO combines assembler blocks. Use the same const-qualified
+zlib interface in Qt, bundled PNG and zlib. Instantiate the Windows UI Automation
+provider COM base once to avoid duplicate reference-counting thunks. Prefix the
+bundled zlib stream tag to keep it distinct from the application's external zlib.
+Applied only for MinGW LTO.
 
-multiple definition of `QAccessibleLineEdit::~QAccessibleLineEdit()';
+--- a/qtbase/cmake/QtInternalTargets.cmake
++++ b/qtbase/cmake/QtInternalTargets.cmake
+@@ -360,7 +360,4 @@
+ )
 
-Possibly related to https://gcc.gnu.org/bugzilla/show_bug.cgi?id=94156.
+-if(MINGW)
+-    target_compile_options(PlatformCommonInternal INTERFACE -Wa,-mbig-obj)
+-endif()
 
-diff --git a/qtbase/src/widgets/accessible/simplewidgets.cpp b/qtbase/src/widgets/accessible/simplewidgets.cpp
-index 107fd729fe..0e61878f39 100644
---- a/qtbase/src/widgets/accessible/simplewidgets.cpp
-+++ b/qtbase/src/widgets/accessible/simplewidgets.cpp
-@@ -109,6 +109,8 @@ QString qt_accHotKey(const QString &text);
-   \ingroup accessibility
- */
- 
-+QAccessibleLineEdit::~QAccessibleLineEdit(){};
-+
- /*!
-   Creates a QAccessibleButton object for \a w.
- */
-diff --git a/qtbase/src/widgets/accessible/simplewidgets_p.h b/qtbase/src/widgets/accessible/simplewidgets_p.h
-index 73572e3059..658da86143 100644
+ if (GCC AND CMAKE_CXX_COMPILER_VERSION VERSION_GREATER_EQUAL "9.2")
 --- a/qtbase/src/widgets/accessible/simplewidgets_p.h
 +++ b/qtbase/src/widgets/accessible/simplewidgets_p.h
-@@ -155,6 +155,7 @@ class QAccessibleLineEdit : public QAccessibleWidget, public QAccessibleTextInte
+@@ -122,4 +122,5 @@
  public:
      explicit QAccessibleLineEdit(QWidget *o, const QString &name = QString());
- 
-+    ~QAccessibleLineEdit();
++    ~QAccessibleLineEdit() override;
+
      QString text(QAccessible::Text t) const override;
-     void setText(QAccessible::Text t, const QString &text) override;
-     QAccessible::State state() const override;
+--- a/qtbase/src/widgets/accessible/simplewidgets.cpp
++++ b/qtbase/src/widgets/accessible/simplewidgets.cpp
+@@ -661,4 +661,6 @@
+ }
+
++QAccessibleLineEdit::~QAccessibleLineEdit() = default;
++
+ /*! Returns the line edit. */
+ QLineEdit *QAccessibleLineEdit::lineEdit() const
+--- a/qtbase/src/corelib/global/qsimd_p.h
++++ b/qtbase/src/corelib/global/qsimd_p.h
+@@ -188,4 +188,6 @@
+ // See https://gcc.gnu.org/bugzilla/show_bug.cgi?id=49001
+ asm(
++    ".ifndef .Lqt_unaligned_vector_moves\n"
++    ".set .Lqt_unaligned_vector_moves, 1\n"
+     ".macro vmovapd args:vararg\n"
+     "    vmovupd \\args\n"
+@@ -203,4 +205,5 @@
+     "    vmovdqu64 \\args\n"
+     ".endm\n"
++    ".endif\n"
+ );
+ #  endif
+--- a/qtbase/src/3rdparty/zlib/src/zconf.h
++++ b/qtbase/src/3rdparty/zlib/src/zconf.h
+@@ -170,4 +170,5 @@
+ #  define gz_header_s           z_gz_header_s
+ #  define internal_state        z_internal_state
++#  define z_stream_s            z_z_stream_s
+
+ #endif
+@@ -239,4 +240,8 @@
+ #endif
+
++#ifndef ZLIB_CONST
++#  define ZLIB_CONST
++#endif
++
+ #if defined(ZLIB_CONST) && !defined(z_const)
+ #  define z_const const
+--- a/qtbase/src/network/access/qdecompresshelper.cpp
++++ b/qtbase/src/network/access/qdecompresshelper.cpp
+@@ -619,5 +619,5 @@
+             if (inflateStream->avail_in != 0) {
+                 inflateEnd(inflateStream);
+-                Bytef *next_in = inflateStream->next_in;
++                auto *next_in = inflateStream->next_in;
+                 uInt avail_in = inflateStream->avail_in;
+                 inflateStream->zalloc = Z_NULL;
+--- a/qtbase/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.h
++++ b/qtbase/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.h
+@@ -18,4 +18,7 @@
+
+ QT_BEGIN_NAMESPACE
++
++extern template class QComObject<IRawElementProviderSimple, IRawElementProviderFragment,
++                          IRawElementProviderFragmentRoot>;
+
+ // The main UI Automation class.
+--- a/qtbase/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp
++++ b/qtbase/src/plugins/platforms/windows/uiautomation/qwindowsuiamainprovider.cpp
+@@ -38,4 +38,7 @@
+
+ QT_BEGIN_NAMESPACE
++
++template class QComObject<IRawElementProviderSimple, IRawElementProviderFragment,
++                          IRawElementProviderFragmentRoot>;
+
+ using namespace QWindowsUiAutomation;

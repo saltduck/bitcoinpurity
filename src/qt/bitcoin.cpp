@@ -219,6 +219,10 @@ static const char* qt_argv = "bitcoin-qt";
 BitcoinApplication::BitcoinApplication()
     : QApplication(qt_argc, const_cast<char**>(&qt_argv))
 {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    // The bundled Qt INI writer can preserve non-ASCII settings for Qt 5 readers.
+    qputenv("BITCOIN_QT5_COMPATIBLE_INI", "1");
+#endif
     // Qt runs setlocale(LC_ALL, "") on initialization.
     RegisterMetaTypes();
     setQuitOnLastWindowClosed(false);

@@ -1,0 +1,19 @@
+Preserve Qt 5's default INI value encoding for Bitcoin Purity downgrades.
+
+Qt 5.15.19 normally reads non-ASCII text written by Qt 6.8.4 as Latin-1.
+When the GUI requests compatibility, reuse the existing hexadecimal escape
+branch for non-ASCII code units. Both Qt versions decode those escapes.
+Other consumers of this Qt build retain the default UTF-8 writer.
+
+--- a/src/corelib/io/qsettings.cpp
++++ b/src/corelib/io/qsettings.cpp
+@@ -596,5 +596,6 @@
+     bool escapeNextIfDigit = false;
+-    const bool useCodec = !(str.startsWith("@ByteArray("_L1)
+-                            || str.startsWith("@Variant("_L1)
+-                            || str.startsWith("@DateTime("_L1));
++    const bool useCodec = !qEnvironmentVariableIsSet("BITCOIN_QT5_COMPATIBLE_INI")
++                          && !str.startsWith("@ByteArray("_L1)
++                          && !str.startsWith("@Variant("_L1)
++                          && !str.startsWith("@DateTime("_L1);
+     const qsizetype startPos = result.size();

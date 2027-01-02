@@ -41,7 +41,8 @@ See [dependencies.md](dependencies.md) for a complete overview.
 Clone the Bitcoin Purity repository to a directory. All build scripts and commands will run from this directory.
 
 ```bash
-git clone https://github.com/bitcoin/bitcoin.git
+git clone https://github.com/saltduck/bitcoinpurity.git
+cd bitcoinpurity
 ```
 
 ### 3. Install Optional Dependencies
@@ -67,14 +68,18 @@ pkgin install db4
 ```
 
 #### GUI Dependencies
-###### Qt5
+###### Qt 6
 
-Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt, the libqrencode and pass `-DBUILD_GUI=ON`. Skip if you don't intend to use the GUI.
+For the GUI, install Qt 6 Base and Tools and configure with
+`-DBUILD_GUI=ON -DWITH_QT_VERSION=6`. The build also needs Python 3.10
+or newer, `rsvg-convert` and ImageMagick (`magick` or `convert`) on PATH.
 
 ```bash
-pkgin install qt5-qtbase qt5-qttools
+pkgin install qt6-qtbase qt6-qttools
 ```
+
+If CMake cannot find Qt from pkgsrc under `/usr/pkg`, add
+`-DCMAKE_PREFIX_PATH=/usr/pkg/qt6` to the GUI configure command.
 
 ###### libqrencode
 

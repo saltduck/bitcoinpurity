@@ -65,6 +65,9 @@
   <key>NSHighResolutionCapable</key>
     <string>True</string>
 
+  <key>NSCameraUsageDescription</key>
+  <string>Scan Bitcoin QR codes when you open the camera scanner.</string>
+
   <key>LSApplicationCategoryType</key>
     <string>public.app-category.finance</string>
 </dict>

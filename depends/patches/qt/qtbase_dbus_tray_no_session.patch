@@ -1,0 +1,15 @@
+Qt's X11 tray probe can run without a D-Bus session bus. In that case
+QDBusConnection::interface() returns null and no watcher is registered.
+
+--- a/qtbase/src/gui/platform/unix/dbusmenu/qdbusmenuconnection.cpp
++++ b/qtbase/src/gui/platform/unix/dbusmenu/qdbusmenuconnection.cpp
+@@ -44,7 +44,8 @@
+ {
+ #ifndef QT_NO_SYSTEMTRAYICON
+     // Start monitoring if any known tray-related services are registered.
+-    if (m_connection.interface()->isServiceRegistered(StatusNotifierWatcherService))
++    auto *busInterface = m_connection.interface();
++    if (busInterface && busInterface->isServiceRegistered(StatusNotifierWatcherService))
+         m_watcherRegistered = true;
+     else
+         qCDebug(qLcMenu) << "failed to find service" << StatusNotifierWatcherService;

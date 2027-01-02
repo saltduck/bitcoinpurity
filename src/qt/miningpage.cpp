@@ -395,7 +395,7 @@ protected:
             tick_date = tick_date.addDays(1);
             tick_hour = 0;
         }
-        tick_time = QDateTime(tick_date, QTime(tick_hour, 0), Qt::LocalTime);
+        tick_time = QDateTime(tick_date, QTime(tick_hour, 0));
         while (tick_time.toMSecsSinceEpoch() <= static_cast<qint64>(now)) {
             const double x = plot.left() + (tick_time.toMSecsSinceEpoch() - static_cast<qint64>(start)) / static_cast<double>(DAY_MS) * plot.width();
             painter.setPen(grid_color);
@@ -487,10 +487,10 @@ protected:
 
         if (m_network_difficulty <= 0 || m_samples.empty()) return;
         constexpr int MAX_POINTS{24};
-        const int first = std::max(0, m_samples.size() - MAX_POINTS);
+        const auto first = std::max<decltype(m_samples.size())>(0, m_samples.size() - MAX_POINTS);
         QVector<std::optional<double>> chances;
         double maximum{0};
-        for (int i = first; i < m_samples.size(); ++i) {
+        for (auto i = first; i < m_samples.size(); ++i) {
             const auto chance = m_samples[i].hashrate_ths ? MiningChancePerBlockPercent(*m_samples[i].hashrate_ths, m_network_difficulty) : std::nullopt;
             chances.push_back(chance);
             if (chance) maximum = std::max(maximum, *chance);

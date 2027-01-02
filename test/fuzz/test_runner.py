@@ -15,6 +15,7 @@ import platform
 import random
 import subprocess
 import sys
+import time
 
 
 def get_fuzz_env(*, target, source_dir):
@@ -334,7 +335,8 @@ def merge_inputs(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, merge_dirs)
 
 def run_once(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, using_libfuzzer, use_valgrind, empty_min_time):
     jobs = []
-    for t in test_list:
+    # Start the long wallet replay early so it overlaps the other targets.
+    for t in sorted(test_list, key=lambda name: name != "wallet_create_transaction"):
         corpus_path = corpus / t
         os.makedirs(corpus_path, exist_ok=True)
         args = [
@@ -355,6 +357,8 @@ def run_once(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, using_libfuzzer
             args = ['valgrind', '--quiet', '--error-exitcode=1'] + args
 
         def job(t, args):
+            logging.debug("Starting fuzz target %s", t)
+            start = time.monotonic()
             output = 'Run {} with args {}'.format(t, args)
             result = subprocess.run(
                 args,
@@ -362,6 +366,7 @@ def run_once(*, fuzz_pool, corpus, test_list, src_dir, fuzz_bin, using_libfuzzer
                 stderr=subprocess.PIPE,
                 text=True,
             )
+            logging.debug("Finished fuzz target %s in %.1fs (exit %d)", t, time.monotonic() - start, result.returncode)
             output += result.stderr
             return output, result, t
 

@@ -103,6 +103,7 @@ function(add_macos_deploy_target)
     )
     add_custom_target(bitcoin_icns_deployed DEPENDS "${bitcoin_icns_dest}")
 
+    file(GLOB qt_notices CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/share/qt/notices/*.txt")
     add_custom_command(
       OUTPUT ${PROJECT_BINARY_DIR}/${macos_app}/Contents/MacOS/Bitcoin-Qt
       COMMAND ${CMAKE_COMMAND} -E rm -rf
@@ -110,6 +111,9 @@ function(add_macos_deploy_target)
         ${PROJECT_BINARY_DIR}/${macos_app}/Contents/PlugIns
         ${PROJECT_BINARY_DIR}/${macos_app}/Contents/_CodeSignature
       COMMAND ${CMAKE_COMMAND} -E make_directory ${macos_app}/Contents/Resources/Base.lproj
+      COMMAND ${CMAKE_COMMAND} -E rm -rf ${macos_app}/Contents/Resources/qt-notices
+      COMMAND ${CMAKE_COMMAND} -E make_directory ${macos_app}/Contents/Resources/qt-notices
+      COMMAND ${CMAKE_COMMAND} -E copy ${qt_notices} ${macos_app}/Contents/Resources/qt-notices
       COMMAND ${CMAKE_COMMAND} -E copy ${osx_bundle_meta}/Info.plist ${macos_app}/Contents/Info.plist
       COMMAND ${CMAKE_COMMAND} -E copy ${osx_bundle_meta}/PkgInfo ${macos_app}/Contents/PkgInfo
       COMMAND ${CMAKE_COMMAND} -E copy ${osx_bundle_meta}/empty.lproj ${macos_app}/Contents/Resources/empty.lproj
@@ -120,6 +124,7 @@ function(add_macos_deploy_target)
       COMMAND ${CMAKE_COMMAND} -E rm -rf ${macos_app}/Contents/MacOS/share
       DEPENDS
         bitcoin-qt
+        ${qt_notices}
         ${osx_bundle_meta}/Info.plist
         ${osx_bundle_meta}/PkgInfo
         ${osx_bundle_meta}/empty.lproj
@@ -131,14 +136,12 @@ function(add_macos_deploy_target)
     get_deploy_host_triplet(deploy_host_triplet)
     set(osx_zip_name "${osx_volname}-${CLIENT_VERSION_STRING}-${deploy_host_triplet}")
     set(macos_zip_app "${CLIENT_NAME}.app")
-    if(NOT QT_TRANSLATIONS_DIR)
-      foreach(_qt_ver 5 6)
-        if(DEFINED Qt${_qt_ver}_DIR)
-          get_filename_component(_qt_prefix "${Qt${_qt_ver}_DIR}/../../.." ABSOLUTE)
-          if(EXISTS "${_qt_prefix}/translations")
-            set(QT_TRANSLATIONS_DIR "${_qt_prefix}/translations")
-            break()
-          endif()
+    if(NOT QT_TRANSLATIONS_DIR AND DEFINED Qt${WITH_QT_VERSION}_DIR)
+      get_filename_component(_qt_prefix "${Qt${WITH_QT_VERSION}_DIR}/../../.." ABSOLUTE)
+      foreach(_translations IN ITEMS translations share/qt/translations)
+        if(IS_DIRECTORY "${_qt_prefix}/${_translations}")
+          set(QT_TRANSLATIONS_DIR "${_qt_prefix}/${_translations}")
+          break()
         endif()
       endforeach()
     endif()

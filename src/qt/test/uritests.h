@@ -15,8 +15,12 @@ class URITests : public QObject
 private Q_SLOTS:
     void uriTests();
     void officialNetworkPolicy();
+    void socks5Proxy();
     void wizardProxySettings();
+    void httpsCertificates_data();
+    void httpsCertificates();
     void boundedDownloads();
+    void verifiedArtifact_data();
     void verifiedArtifact();
     void archiveFilename();
     void packageRedirectPolicy();

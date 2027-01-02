@@ -7,6 +7,10 @@ Some notes on how to build Bitcoin Purity in Unix.
 To Build
 ---------------------
 
+The default build includes embedded Stratum V2 mining and requires Cargo and Rust 1.96.0.
+With rustup, run `rustup toolchain install 1.96.0 --profile minimal`. To build without
+embedded Stratum V2, pass `-DBUILD_SV2=OFF` to CMake.
+
 ```bash
 cmake -B build
 ```
@@ -86,14 +90,14 @@ User-Space, Statically Defined Tracing (USDT) dependencies:
 GUI dependencies:
 
 Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON` to cmake.
+the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON -DWITH_QT_VERSION=6` to CMake.
 Skip if you don't intend to use the GUI.
 
-    sudo apt-get install qtbase5-dev qttools5-dev qttools5-dev-tools librsvg2-bin imagemagick
+    sudo apt-get install qt6-base-dev qt6-tools-dev qt6-l10n-tools libxcb-cursor0 librsvg2-bin imagemagick
 
 Additionally, to support Wayland protocol for modern desktop environments:
 
-    sudo apt install qtwayland5
+    sudo apt install qt6-wayland
 
 The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
 
@@ -101,7 +105,14 @@ The GUI will be able to encode addresses in QR codes unless this feature is expl
 
 Otherwise, if you don't need QR encoding support, use the `-DWITH_QRENCODE=OFF` option to disable this feature in order to compile the GUI.
 
-Note: You can also build with Qt 6 (instead of Qt 5) by passing `-DWITH_QT_VERSION=6` to cmake.
+Ubuntu 22.04's Qt 6.2.4 packages work with GCC 11.4 and CMake 3.22.1. If CMake cannot find
+`WrapOpenGL` on a minimal Ubuntu installation, install `libgl1-mesa-dev`. Install
+`qt6-multimedia-dev` for optional camera QR scanning. The
+`-DWITH_QRSCAN_CAMERA=OFF` option leaves image-file QR scanning available
+in wallet builds.
+
+Use the Depends toolchain for the pinned Qt 6.8.4 build. Qt 5 remains
+available for comparison during the migration.
 
 
 ### Fedora
@@ -144,14 +155,17 @@ User-Space, Statically Defined Tracing (USDT) dependencies:
 GUI dependencies:
 
 Bitcoin Purity includes a GUI built with the cross-platform Qt Framework. To compile the GUI, we need to install
-the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON` to cmake.
+the necessary parts of Qt and some image processing tools, and pass `-DBUILD_GUI=ON -DWITH_QT_VERSION=6` to CMake.
 Skip if you don't intend to use the GUI.
 
-    sudo dnf install qt5-qttools-devel qt5-qtbase-devel librsvg2-tools ImageMagick
+    sudo dnf install qt6-qttools-devel qt6-qtbase-devel xcb-util-cursor librsvg2-tools ImageMagick
 
 Additionally, to support Wayland protocol for modern desktop environments:
 
-    sudo dnf install qt5-qtwayland
+    sudo dnf install qt6-qtwayland
+
+Camera scanning uses the optional
+`qt6-qtmultimedia-devel` package.
 
 The GUI will be able to encode addresses in QR codes unless this feature is explicitly disabled. To install libqrencode, run:
 
@@ -202,8 +216,8 @@ Setup and Build Example: Arch Linux
 This example lists the steps necessary to setup and build a command line only distribution of the latest changes on Arch Linux. `zlib` is required so official data packages can be extracted in-process.
 
     pacman --sync --needed cmake boost gcc git libevent zlib make python sqlite librsvg imagemagick
-    git clone https://github.com/bitcoinknots/bitcoin.git
-    cd bitcoin/
+    git clone https://github.com/saltduck/bitcoinpurity.git
+    cd bitcoinpurity
     cmake -B build
     cmake --build build
     ctest --test-dir build

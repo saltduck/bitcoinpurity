@@ -20,6 +20,7 @@ private Q_SLOTS:
     void officialPackageWarning();
     void officialPackageHttps();
     void installLocalPackage();
+    void resumeLocalPackage();
 };
 
 #endif // BITCOIN_QT_TEST_INTROTESTS_H

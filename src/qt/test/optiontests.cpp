@@ -11,7 +11,9 @@
 #include <qt/test/optiontests.h>
 #include <test/util/setup_common.h>
 
+#include <QFile>
 #include <QSettings>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <univalue.h>
@@ -29,6 +31,30 @@ void OptionTests::init()
     gArgs.LockSettings([&](common::Settings& s) { s = m_previous_settings; });
     gArgs.ClearPathCache();
 }
+
+#ifdef EXPECT_QT5_COMPATIBLE_INI
+void OptionTests::legacyIniEncoding()
+{
+    QTemporaryDir dir;
+    QVERIFY(dir.isValid());
+    QFile file(dir.filePath("gui.ini"));
+    // The Qt 5 default writer escapes UTF-16 units and subsequent hex digits.
+    const QByteArray entry{"strDataDir=/\\x94b1\\x5305-\\xe9\\x46\\x30"};
+    const QByteArray original{"[General]\n" + entry + "\n"};
+    QVERIFY(file.open(QIODevice::WriteOnly));
+    QCOMPARE(file.write(original), qint64(original.size()));
+    file.close();
+
+    QSettings settings(file.fileName(), QSettings::IniFormat);
+    QCOMPARE(settings.value("strDataDir").toString(), QStringLiteral("/\u94b1\u5305-\u00e9F0"));
+    settings.setValue("nConfTarget", 4);
+    settings.sync();
+    QCOMPARE(settings.status(), QSettings::NoError);
+
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QVERIFY(file.readAll().contains(entry));
+}
+#endif
 
 void OptionTests::migrateSettings()
 {
