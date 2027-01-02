@@ -364,6 +364,7 @@ BASE_SCRIPTS = [
     'feature_purity_signet.py',
     'feature_signet_prepare.py',
     'p2p_purity_signet.py',
+    'p2p_purity_signet_limited.py',
     'p2p_mutated_blocks.py',
     'wallet_implicitsegwit.py --legacy-wallet',
     'rpc_named_arguments.py',
@@ -537,10 +538,11 @@ def main():
     logging_level = logging.INFO if args.quiet else logging.DEBUG
     logging.basicConfig(format='%(message)s', level=logging_level)
 
-    # Create base test directory
-    tmpdir = "%s/test_runner_₿_🏃_%s" % (args.tmpdirprefix, datetime.datetime.now().strftime("%Y%m%d_%H%M%S"))
-
-    os.makedirs(tmpdir)
+    os.makedirs(args.tmpdirprefix, exist_ok=True)
+    tmpdir = tempfile.mkdtemp(
+        prefix="testrun₿🏃" + datetime.datetime.now().strftime("%Y%m%d_%H%M%S_"),
+        dir=args.tmpdirprefix,
+    )
 
     logging.debug("Temporary test directory at %s" % tmpdir)
 

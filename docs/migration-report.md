@@ -1,5 +1,128 @@
 # Embedded DATUM Migration Report
 
+## SRI Stratum V2 protocol libraries v1.14.0 (TASK-20261230-1907-01)
+
+The embedded SV2 gateway moves from stratum commit `d1d30f3e755b` (v1.12.0 plus
+86 commits, ten before v1.13.0) to release v1.14.0, commit
+`1b04bb2941c9496aed06bf78c8071ee9f7c29cb8`, 180 commits later. The old commit
+is an ancestor of the release. Dependency sources stay unmodified.
+
+| Crate | Before | v1.14.0 |
+| --- | --- | --- |
+| stratum-core | 0.7.0 | 0.8.0 |
+| binary_sv2 / derive_codec_sv2 | 8.0.0 / 2.0.0 | 9.0.0 / 2.0.1 |
+| codec_sv2 / framing_sv2 / noise_sv2 | 8.0.0 / 9.0.0 / 2.1.0 | 9.0.0 / 10.0.0 / 3.0.0 |
+| channels_sv2 / handlers_sv2 / parsers_sv2 | 9.0.0 / 0.7.0 / 0.7.0 | 10.0.0 / 0.8.0 / 0.8.0 |
+| common_messages_sv2 / mining_sv2 / job_declaration_sv2 / template_distribution_sv2 | 10.0.0 / 13.0.0 / 11.0.0 / 8.0.0 | 11.0.0 / 14.0.0 / 12.0.0 / 9.0.0 |
+| extensions_sv2 | 0.4.0 | 0.5.0 |
+| sv1_api / stratum_translation | 7.0.0 / 0.6.0 | 8.0.0 / 0.7.0 |
+
+buffer_sv2 stays 4.0.0. No crates.io crate is added, removed or changes
+version in either lockfile; `secp256k1` 0.28.2, already locked through
+noise_sv2, becomes a direct dependency of the gateway crate. Rust stays 1.96.0.
+
+Interfaces the gateway had to follow:
+
+| Upstream change | Adaptation |
+| --- | --- |
+| noise_sv2 3.0.0 removes `Responder::from_authority_kp`; `Responder::new` takes the authority key pair and signs the certificate at construction | `Connection::respond` (test pool and test fixtures) builds the key pair, keeps the check that the public key matches, and calls `Responder::new` with the same one-hour validity |
+| codec_sv2 9.0.0: the initiator's `step_2` returns the transport and the verified certificate | `Connection::connect` drops the certificate; the handshake has already verified it against the configured authority key |
+| channels_sv2 10.0.0: `ExtranonceAllocator::new` takes a number of random bytes and a seed, and derives the channel index from the seed | The test pool passes no random bytes and one constant seed, so the allocator it creates for each job yields the channel's prefix again. The gateway does not allocate prefixes |
+
+Behavior that changes without a code change here:
+
+- binary_sv2 9.0.0 accepts only printable ASCII (0x20 to 0x7E) in a STR0_255,
+  when building and when decoding. The gateway sends `sv2identity` and the
+  endpoint hosts in such fields. With the old validation a non-ASCII value
+  would start the node and then fail every session at `mining-setup`,
+  `jds-setup` or `open-extended-channel`, so `Config::validate` now rejects it
+  at startup. This is the only configuration that stops working; the pool
+  received the raw bytes before.
+- sv1_api 8.0.0 serializes notifications with `"id":null`. A comparison of the
+  two library versions on the same jobs and targets showed that member as the
+  only difference in `mining.notify` and `mining.set_difficulty`; the
+  `SetCustomMiningJob` and `NewExtendedMiningJob` messages were identical.
+- stratum_translation 0.7.0 returns an error for a zero target (the old
+  version produced `"params":[null]`) and for a merkle path of more than 32
+  entries. Both end the session as a protocol failure; neither occurs with a
+  valid pool target or a real block.
+- channels_sv2 10.0.0 keeps seen share hashes across changes of the
+  previous-block hash (current and three past ones), so a share repeated after
+  a return to an earlier tip is rejected as a duplicate.
+- parsers_sv2 0.8.0 rejects a frame whose payload length or channel bit
+  differs from its header. The gateway already rejected both.
+- noise_sv2 3.0.0 encodes ephemeral keys with key-derived randomness and
+  advances the nonce after a failed encryption. The handshake and transport
+  formats are unchanged: the v1.14.0 gateway completes `feature_sv2.py` against
+  a test pool built with the old commit.
+
+Not used by the gateway, so without effect: the job factory's coinbase witness
+rule (the gateway builds its own coinbase and requires the witness reserved
+value), the client custom-job scriptSig bound (the gateway
+applies the 100-byte limit itself and does not use that channel method),
+block-found work credit and best difficulty in the library's share accounting
+(the gateway keeps its own counters), TLV extensions, group channels and the
+SV1 server/client routers.
+
+Operators: no consensus, database, wallet, RPC or option migration. Rebuild
+with the new sources; depends and Guix fetch a new stratum archive
+(`sv2_crates` changes its version, so its cache entry is rebuilt). A
+configuration with a non-ASCII `sv2identity` or endpoint host must be changed
+before the upgrade. See the [architecture](architecture/embedded-sv2.md) and the
+[contract](api/sv2.md).
+
+## HTTP request completion deadline (TASK-20261222-0010-01)
+
+Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204) was merged as `90895b370b047d7419a57ff192d76c65520173f3`. Its commits
+change `HTTPRemoteClient` and `HTTPServer::SocketHandlerConnected` in Core's
+socket-based `src/httpserver.cpp`, the unit tests of those classes and a
+functional test that relies on `-rpcmaxconnections`. None of these exist on
+this branch, where `src/httpserver.cpp` drives libevent's evhttp. The commits
+do not apply, and there is no shared code to cherry-pick.
+
+libevent does not provide the limit by itself:
+
+- Source, 2.1.8, 2.1.12 and 2.1.13: evhttp only sets the bufferevent read and
+  write timeouts (`evhttp_connection_set_timeout_tv`), and a read restarts the
+  read timeout (`event_persist_closure`). The differences between 2.1.12 and 2.1.13
+  in `http.c`, `bufferevent.c`, `bufferevent_sock.c`, `event.c` and `buffer.c`
+  do not touch timeouts. `depends` builds 2.1.13, vcpkg 2.1.12, and the minimum
+  accepted version is 2.1.8.
+- Test, Ubuntu 24.04 with the system libevent 2.1.12: with
+  `-rpcservertimeout=2`, a client that sent a request one byte every 0.5
+  seconds was still connected after 20 seconds, on the sources before this change.
+
+The deadline uses `evhttp_set_bevcb`, `evbuffer_add_cb`,
+`bufferevent_set_timeouts` and `bufferevent_trigger_event`, which are public in
+every accepted libevent version. libevent sources and the `depends` patches are
+unchanged. See the [architecture](architecture/http-request-deadline.md) and the
+[compatibility contract](api/http-request-deadline.md).
+
+Upstream's unit tests drive Core's server classes through mocked sockets and
+have no counterpart here. The behavior is covered by
+`test/functional/interface_http.py`.
+
+## IPC message contents in debug.log (TASK-20261221-2329-01)
+
+Backport Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036). Core
+changes `GetRequestedIPCLogLevel()`; the equivalent here is `IpcLogOptions()`.
+Core's functional test needs `bitcoin-cli -ipcconnect`, which Purity does not
+have, so the regression test calls `Rpc.executeRpc` in `ipc_tests` instead.
+Rebuild and restart `bitcoin-node` and `bitcoin-gui` to adopt the fix. Existing
+`debug.log` files written with IPC trace logging are not cleaned and may still
+contain secrets. See the
+[architecture](architecture/core-security-backports.md#ipc-message-contents-in-debuglog-core-37036).
+
+## Transaction deserialization limits (TASK-20261221-2330-01)
+
+Adapt Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906) to
+this branch's transaction.h, coins.cpp and tests, without the unrelated
+upstream refactors it is based on. Blocks and transactions that can be valid
+serialize and deserialize as before, so no reindex, rescan or configuration
+change is needed. RPC clients that decode transactions too large for a block
+now get a decoding error; see the
+[contract](api/core-security-backports.md).
+
 ## Native tests for cross-compiled CI binaries
 
 Backport [Core #35774](https://github.com/bitcoin/bitcoin/pull/35774) and
@@ -580,6 +703,11 @@ consensus migration. Concrete failures and acceptance are recorded in TASK-050.
 Cap'n Proto was later raised to 1.5.0 with the upstream macOS `accept()` backport
 listed in `depends/packages/capnp.mk`; the libmultiprocess pin and the IPC wire
 contract are unchanged.
+
+Cap'n Proto is now 1.6.1 without local patches (Core #37217, TASK-20261221-2344-01):
+the macOS `accept()`, `atomicAddRef` and futex-read backports are part of that
+release. Generated bindings must be rebuilt with the 1.6.1 compiler; there is no
+schema, wire, database or configuration migration.
 
 IPC restoration builds bitcoin-node and bitcoin-gui on Linux/macOS. Local C++
 template getters return owned snapshots; consumers of the old const/reference

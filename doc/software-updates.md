@@ -65,7 +65,7 @@ The client does **not** replace installed binaries automatically.
 
 ### 1. Generate the unsigned manifest
 
-After GitHub Actions builds release archives, generate `releases.json`:
+After building the release archives with Guix, generate `releases.json`:
 
 ```bash
 python3 contrib/official-packages/generate-releases-manifest.py \
@@ -86,8 +86,6 @@ Recognized Windows packages include both `bitcoin-purity-*-win64.zip` (CI zip) a
 When the artifacts directory contains multiple versions, only files matching
 `--version` are included; other archives are skipped with a warning.
 
-The release workflow runs this step automatically when a `v*` tag is pushed.
-
 ### 2. Sign the manifest
 
 ```bash
@@ -96,13 +94,6 @@ python3 contrib/official-packages/sign-manifest.py \
   --key manifest-sign.pem
 ```
 
-GitHub Actions signs automatically when the `RELEASES_MANIFEST_SIGNING_KEY`
-secret contains the PEM private key. The publishing job runs in the `release`
-environment, so the secret can be an environment secret, and the protection
-rules of that environment (for example required reviewers) apply before the
-job signs and publishes. Without the secret the manifest is published
-unsigned, to be signed as above.
-
 ### 3. Upload to the CDN
 
 Publish the signed file to:
@@ -110,8 +101,6 @@ Publish the signed file to:
 ```text
 https://downloads.bitcoinpurity.org/releases.json
 ```
-
-The unsigned manifest is also attached to the GitHub Release for auditability.
 
 ## Key rotation
 

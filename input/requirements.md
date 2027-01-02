@@ -1,5 +1,110 @@
 # Embedded DATUM Solo Mining
 
+## SRI Stratum V2 protocol libraries v1.14.0 (2026-12-30)
+
+Raise the unmodified SRI protocol libraries of the embedded SV2 gateway from
+commit d1d30f3e755b0a5108633e1be7012034a8caaecd (ten commits before v1.13.0) to
+release v1.14.0, commit 1b04bb2941c9496aed06bf78c8071ee9f7c29cb8. This
+supersedes the commit named under "Embedded Stratum V2 pooled mining". Keep
+pinning by commit, Rust 1.96.0 and every crates.io version in the lockfiles.
+Update both lockfiles and the depends crate list together. Adapt only this
+repository's code to the changed library interfaces; dependency sources stay
+unmodified.
+
+The release enforces the SV2 rule that a STR0_255 field holds printable ASCII
+(0x20 to 0x7E). The gateway sends `sv2identity` and the hosts of `sv2pool` and
+`sv2jds` in such fields, so they must be printable ASCII. Other values fail
+startup like any invalid SV2 configuration, instead of failing every connection
+attempt. Stratum V1 notifications (`mining.notify`, `mining.set_difficulty`)
+carry `"id":null`, as the release emits them. Other options, RPC fields, share
+counters and the SV2 messages the gateway sends are unchanged.
+
+Add failing tests first. Verify the Rust tests, the offline depends build, a
+node build with `feature_sv2.py`, and the gateway against a pool built with the
+previous commit. See TASK-20261230-1907-01.
+
+## Purity Signet chain check of pruned peers (2026-12-26)
+
+On Purity Signet a node asks each peer once, after a headers message from that
+peer, for the block at the activation height, to check that the peer is on the
+Purity chain. It asks whatever the peer keeps. A peer that announces
+`NODE_NETWORK_LIMITED` without `NODE_NETWORK` (a pruned node) only has to keep
+its last 288 blocks and disconnects a peer that asks for an older one. Pruning
+is not forbidden on Signet, so once the tip is more than 290 blocks above the
+activation height, every pruned peer disconnects the node right after the
+handshake.
+
+The chain check must not ask a limited peer for a block outside the range that
+peer has to keep. Not asking is not enough: an outbound peer that is not
+verified is not protected from eviction and is dropped after 20 minutes, so a
+limited peer must still be able to pass the check, by a block it can serve.
+The check must not become weaker for peers that can serve the activation
+block, and service bits alone must still verify nothing. No option, RPC or
+message is added.
+
+A functional test, written before the fix, must show a full node that stays
+connected to a pruned Signet peer whose tip is more than 290 blocks past the
+activation height. Track in TASK-20261226-0110-01.
+
+## Block requests to limited peers after a headers message (2026-12-25)
+
+A peer that announces `NODE_NETWORK_LIMITED` without `NODE_NETWORK` keeps only
+its most recent blocks and disconnects a peer that asks for an older one. Since
+Bitcoin Core [#28120](https://github.com/bitcoin/bitcoin/pull/28120) the
+regular block download leaves such blocks out when it asks a limited peer. The
+fetch that follows a headers message must follow the same rule: a node that is
+more than that range behind must not ask a limited peer for the blocks below
+it, however many headers messages the peer sends. Blocks within the range are
+still fetched at once. No option, RPC or message changes. The single request
+by which a node on Purity Signet checks a peer's chain is not part of this.
+
+The functional test `p2p_node_network_limited.py` must show it: after the node
+has downloaded the recent blocks from a pruned peer, a further headers message
+from that peer leaves the two connected.
+
+## HTTP request completion deadline (Core #36204)
+
+Bring the behavior of Bitcoin Core [#36204](https://github.com/bitcoin/bitcoin/pull/36204)
+(merge `90895b370b047d7419a57ff192d76c65520173f3`) to the HTTP server that
+serves RPC and REST. A client that keeps sending bytes without ever completing
+a request must be disconnected once `-rpcservertimeout` has passed since the
+first bytes of that request arrived. Later reads must not extend this deadline.
+The deadline ends when the request is complete, so a slow RPC keeps its
+connection, and every request on a persistent connection gets its own deadline.
+`-rpcservertimeout=0` keeps meaning no timeout.
+
+Review of the first implementation (2026-12-23) adds: once the deadline has
+passed, bytes that keep arriving must not delay the disconnection, and a
+request that is completed after its deadline must not be handled. The deadline
+of a request whose first bytes arrive together with the previous request must
+not wait for further bytes; it starts when the previous response is complete.
+
+The upstream commits cannot be cherry-picked. They change the socket-based HTTP
+server that Core wrote to replace libevent, while this branch serves HTTP with
+libevent's evhttp. Before implementing, verify with a test whether the libevent
+versions in use already limit such clients. Use public libevent interfaces and
+do not modify libevent sources. Add no option, RPC or log category, and keep
+the idle timeout, response handling and request size limits. Add the regression
+test before the fix. Track in TASK-20261222-0010-01.
+
+## IPC message contents in debug.log
+
+Backport Bitcoin Core [#37036](https://github.com/bitcoin/bitcoin/pull/37036).
+Never write the contents of IPC requests and responses to `debug.log`,
+including with `-debug=1 -loglevel=trace`: `Rpc.executeRpc` calls can contain
+wallet passphrases and private keys. Keep logging the type of each call at debug
+level. Add a regression test before the implementation. Do not modify
+libmultiprocess. Track in TASK-20261221-2329-01.
+
+## Transaction deserialization limits (Core #36906)
+
+Backport Bitcoin Core [#36906](https://github.com/bitcoin/bitcoin/pull/36906).
+Fail deserialization of a transaction as soon as it claims more inputs or
+outputs than fit in a block, before allocating memory for them. In transactions
+received from P2P peers, also reject missing inputs or outputs during
+deserialization. Do not change consensus rules or the serialization of valid
+transactions. Track in TASK-20261221-2330-01.
+
 ## Native tests for cross-compiled CI binaries
 
 Backport Bitcoin Core #35774 and #37178 to CI. Build macOS arm64 and Windows
@@ -39,8 +144,7 @@ require `/proc/net/tcp6`, which such hosts lack. Tracked in TASK-20261116-0125-0
 Push the current SV2 branch and run native Linux/macOS/Windows CI, including
 MSVC/Qt, enabled/disabled builds and actual release archive checks. Fix project
 integration and packaging failures without modifying dependency source trees.
-Manual release workflow runs produce test artifacts only, without publishing
-a release. Keep TASK-049 open until native runs and packaging acceptance pass.
+Keep TASK-049 open until native runs and packaging acceptance pass.
 
 ## Restore optional IPC builds
 
@@ -161,14 +265,18 @@ upstream protocol are unchanged.
 
 - Workflows reference actions of other repositories by a full commit hash,
   with a comment that names the version.
-- Workflows set their top-level token permissions without write access. In the
-  release workflow only the publishing job has `contents: write`.
-- The publishing job of the release workflow runs in the `release`
-  environment, so that the environment's protection rules and secrets apply to
-  signing the manifest and creating the release.
-- A lint check enforces the first two points.
-- Build steps, triggers, runners, caches and the published files are
-  unchanged.
+- Workflows set their top-level token permissions without write access.
+- A lint check enforces both points.
+- Build steps, triggers, runners and caches are unchanged.
+- There is no release workflow. Releases are built with Guix, and the manifest
+  is generated, signed and published manually (see `doc/software-updates.md`).
+
+## tidy CI job without include-what-you-use (2026-12-31)
+
+The `tidy` job must finish within its 240-minute limit on every agent of its
+queue. Remove the include-what-you-use step and its installation: it never
+fails the job, and it takes 50 to 120 minutes. Keep the clang-tidy checks, the
+bitcoin-tidy plugin and the dependency check. See TASK-20261231-0357-01.
 
 ## DATUM authorization while the tracking table is full
 
@@ -796,3 +904,13 @@ valid past work and use clean_jobs=false; parent changes invalidate old work.
 The monotonic template refresh interval is not a hard delivery guarantee during
 upstream latency or failure. No miner-model detection or pool-specific behavior
 is introduced. See TASK-047 for regression evidence.
+
+## Cap'n Proto 1.6.1 (Core #37217, 2026-12-21)
+
+Raise the pinned Cap'n Proto release from 1.5.0 to 1.6.1, following
+[Bitcoin Core #37217](https://github.com/bitcoin/bitcoin/pull/37217). Update the
+native compiler tools and the target runtime library together. Remove a local
+patch only after confirming that 1.6.1 contains an equivalent fix. The
+libmultiprocess pin and the IPC wire contract are unchanged. Verify the macOS
+ARM64, Linux x86-64, Linux ARM64 and Windows builds that use the dependency, and
+the IPC mining, RPC, shutdown and concurrent-disconnect tests. See TASK-20261221-2344-01.

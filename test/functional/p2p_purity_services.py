@@ -22,13 +22,12 @@ class PurityServicesTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 2
         self.setup_clean_chain = True
-        self.extra_args = [["-externalip=250.1.1.1"], ["-prune=550"]]
+        self.extra_args = [["-externalip=250.1.1.1"], ["-externalip=250.1.1.1", "-prune=550"]]
 
     def setup_network(self):
         self.setup_nodes()
 
     def run_test(self):
-        node = self.nodes[0]
         for n in self.nodes:
             info = n.getnetworkinfo()
             assert int(info["localservices"], 16) & NODE_PURITY_ASERT
@@ -39,8 +38,13 @@ class PurityServicesTest(BitcoinTestFramework):
             legacy.sync_with_ping()
             n.disconnect_p2ps()
 
-        self.generate(node, 1, sync_fun=self.no_op)
-        for addrv2 in (False, True):
+        # Each message type gets its own node, so that the address under test is
+        # the only entry in that node's address manager. Two addresses from the
+        # same source can map to the same slot of the new table, and the second
+        # one is then dropped.
+        addresses = ("252.3.3.3", "251.2.2.2")
+        for node, ip, addrv2 in zip(self.nodes, addresses, (False, True)):
+            self.generate(node, 1, sync_fun=self.no_op)
             peer = node.add_p2p_connection(P2PInterface(support_addrv2=addrv2),
                 services=NODE_NETWORK | NODE_WITNESS | NODE_PURITY_ASERT | (1 << 63))
             names = node.getpeerinfo()[0]["servicesnames"]
@@ -53,25 +57,23 @@ class PurityServicesTest(BitcoinTestFramework):
                                for a in peer.last_message.get(command, msg_addr()).addrs)
             self.wait_until(local_advertised)
             address = CAddress()
-            address.ip = "251.2.2.2" if addrv2 else "252.3.3.3"
+            address.ip = ip
             address.port = 8333
             address.time = node.getblockheader(node.getbestblockhash())["time"]
             address.nServices = NODE_NETWORK | NODE_WITNESS | NODE_PURITY_ASERT
             message = msg_addrv2() if addrv2 else msg_addr()
             message.addrs = [address]
             peer.send_and_ping(message)
-            stored = [a for a in node.getnodeaddresses(0) if a["address"] == address.ip]
-            assert_equal(len(stored), 1)
-            assert_equal(stored[0]["services"], address.nServices)
+            assert_equal([(a["address"], a["services"]) for a in node.getnodeaddresses(0)],
+                         [(ip, address.nServices)])
             node.disconnect_p2ps()
 
-        self.restart_node(0)
-        for address in node.getnodeaddresses(0):
-            if address["address"] in ("251.2.2.2", "252.3.3.3"):
-                assert address["services"] & NODE_PURITY_ASERT
-        assert_equal(len([a for a in node.getnodeaddresses(0)
-                          if a["address"] in ("251.2.2.2", "252.3.3.3")]), 2)
+        for i, ip in enumerate(addresses):
+            self.restart_node(i)
+            assert_equal([(a["address"], a["services"]) for a in self.nodes[i].getnodeaddresses(0)],
+                         [(ip, NODE_NETWORK | NODE_WITNESS | NODE_PURITY_ASERT)])
 
+        node = self.nodes[0]
         legacy = node.add_outbound_p2p_connection(P2PInterface(), p2p_idx=0,
             services=NODE_NETWORK | NODE_WITNESS | NODE_REDUCED_DATA)
         legacy.sync_with_ping()

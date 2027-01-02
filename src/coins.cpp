@@ -4,8 +4,8 @@
 
 #include <coins.h>
 
-#include <consensus/consensus.h>
 #include <logging.h>
+#include <primitives/transaction.h>
 #include <random.h>
 #include <util/trace.h>
 
@@ -348,9 +348,6 @@ void CCoinsViewCache::SanityCheck() const
     assert(count_linked == count_flagged);
     assert(recomputed_usage == cachedCoinsUsage);
 }
-
-static const size_t MIN_TRANSACTION_OUTPUT_WEIGHT = WITNESS_SCALE_FACTOR * ::GetSerializeSize(CTxOut());
-static const size_t MAX_OUTPUTS_PER_BLOCK = MAX_BLOCK_WEIGHT / MIN_TRANSACTION_OUTPUT_WEIGHT;
 
 const Coin& AccessByTxid(const CCoinsViewCache& view, const Txid& txid)
 {

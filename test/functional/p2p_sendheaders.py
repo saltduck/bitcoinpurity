@@ -78,9 +78,18 @@ a. Repeat 100 times:
       Expect: getdata for the missing blocks, tip update.
 b. Then send 99 more headers that don't connect.
    Expect: getheaders message each time.
+
+Part 6: Test handling of headers for blocks we have marked invalid.
+a. From an outbound peer, announce a header for a block we have marked invalid.
+   Expect: the peer is disconnected.
+b. From an inbound peer, announce the same header.
+   Expect: no punishment; inbound peers are exempt.
 """
 from test_framework.blocktools import create_block, create_coinbase
-from test_framework.messages import CInv
+from test_framework.messages import (
+    CInv,
+    from_hex,
+)
 from test_framework.p2p import (
     CBlockHeader,
     NODE_WITNESS,
@@ -199,7 +208,7 @@ class SendHeadersTest(BitcoinTestFramework):
 
         # Clear out block announcements from each p2p listener
         [x.clear_block_announcements() for x in self.nodes[0].p2ps]
-        self.generatetoaddress(self.nodes[0], count, self.nodes[0].get_deterministic_priv_key().address)
+        self.generate(self.nodes[0], count)
         return int(self.nodes[0].getbestblockhash(), 16)
 
     def mine_reorg(self, length):
@@ -210,7 +219,7 @@ class SendHeadersTest(BitcoinTestFramework):
         return the list of block hashes newly mined."""
 
         # make sure all invalidated blocks are node0's
-        self.generatetoaddress(self.nodes[0], length, self.nodes[0].get_deterministic_priv_key().address)
+        self.generate(self.nodes[0], length)
         for x in self.nodes[0].p2ps:
             x.wait_for_block_announcement(int(self.nodes[0].getbestblockhash(), 16))
             x.clear_block_announcements()
@@ -218,7 +227,7 @@ class SendHeadersTest(BitcoinTestFramework):
         tip_height = self.nodes[1].getblockcount()
         hash_to_invalidate = self.nodes[1].getblockhash(tip_height - (length - 1))
         self.nodes[1].invalidateblock(hash_to_invalidate)
-        all_hashes = self.generatetoaddress(self.nodes[1], length + 1, self.nodes[1].get_deterministic_priv_key().address)  # Must be longer than the orig chain
+        all_hashes = self.generate(self.nodes[1], length + 1)  # Must be longer than the orig chain
         return [int(x, 16) for x in all_hashes]
 
     def run_test(self):
@@ -232,7 +241,7 @@ class SendHeadersTest(BitcoinTestFramework):
         self.test_nonnull_locators(test_node, inv_node)
 
     def test_null_locators(self, test_node, inv_node):
-        tip = self.nodes[0].getblockheader(self.generatetoaddress(self.nodes[0], 1, self.nodes[0].get_deterministic_priv_key().address)[0])
+        tip = self.nodes[0].getblockheader(self.generate(self.nodes[0], 1)[0])
         tip_hash = int(tip["hash"], 16)
 
         inv_node.check_last_inv_announcement(inv=[tip_hash])
@@ -562,6 +571,23 @@ class SendHeadersTest(BitcoinTestFramework):
             # Send the actual unconnecting header, which should trigger a new getheaders.
             test_node.send_header_for_blocks([blocks[i]])
             test_node.wait_for_getheaders(block_hash=expected_hash)
+
+        self.log.info("Part 6: Testing handling of headers for blocks we marked invalid")
+        # Mine a block and mark it invalid, so that the block index caches its header as invalid
+        invalidated_block_hash = self.generate(self.nodes[0], 1)[0]
+        self.nodes[0].invalidateblock(invalidated_block_hash)
+        invalidated_block_header = from_hex(CBlockHeader(), self.nodes[0].getblockheader(invalidated_block_hash, verbose=False))
+
+        self.log.info("Part 6a: an outbound peer announcing the invalid header is disconnected")
+        outbound_node = self.nodes[0].add_outbound_p2p_connection(BaseNode(), p2p_idx=0)
+        with self.nodes[0].assert_debug_log(['got DoS score 100 on invalid block; simply disconnecting']):
+            outbound_node.send_header_for_blocks([invalidated_block_header])
+            outbound_node.wait_for_disconnect()
+
+        self.log.info("Part 6b: an inbound peer announcing the invalid header is not punished")
+        with self.nodes[0].assert_debug_log(expected_msgs=['got DoS score 100 on invalid block; tolerating'], unexpected_msgs=['simply disconnecting']):
+            test_node.send_header_for_blocks([invalidated_block_header])
+            test_node.sync_with_ping()
 
         # Finally, check that the inv node never received a getdata request,
         # throughout the test

@@ -2894,11 +2894,14 @@ void PeerManagerImpl::HeadersDirectFetchBlocks(CNode& pfrom, const Peer& peer, c
     if (CanDirectFetch() && last_header.IsValid(BLOCK_VALID_TREE) && m_chainman.ActiveChain().Tip()->nChainWork <= last_header.nChainWork) {
         std::vector<const CBlockIndex*> vToFetch;
         const CBlockIndex* pindexWalk{&last_header};
+        const bool is_limited_peer{IsLimitedPeer(peer)};
         // Calculate all the blocks we'd need to switch to last_header, up to a limit.
         while (pindexWalk && !m_chainman.ActiveChain().Contains(pindexWalk) && vToFetch.size() <= MAX_BLOCKS_IN_TRANSIT_PER_PEER) {
             if (!(pindexWalk->nStatus & BLOCK_HAVE_DATA) &&
                     !IsBlockRequested(pindexWalk->GetBlockHash()) &&
-                    (!DeploymentActiveAt(*pindexWalk, m_chainman, Consensus::DEPLOYMENT_SEGWIT) || CanServeWitnesses(peer))) {
+                    (!DeploymentActiveAt(*pindexWalk, m_chainman, Consensus::DEPLOYMENT_SEGWIT) || CanServeWitnesses(peer)) &&
+                    // A limited peer disconnects when asked for a block beyond what it has to keep, as in FindNextBlocks.
+                    !(is_limited_peer && nodestate->pindexBestKnownBlock->nHeight - pindexWalk->nHeight >= static_cast<int>(NODE_NETWORK_LIMITED_MIN_BLOCKS) - 2 /* two blocks buffer for possible races */)) {
                 // We don't have this block, and it's not yet in flight.
                 vToFetch.push_back(pindexWalk);
             }
@@ -2988,6 +2991,29 @@ void PeerManagerImpl::UpdatePeerStateForReceivedHeaders(CNode& pfrom, Peer& peer
         }
     }
 
+    // A limited peer disconnects when asked for a block beyond what it has to keep, and its range is
+    // not known after a full headers message, which more headers can follow.
+    const bool is_limited_peer{IsLimitedPeer(peer)};
+    if (!pfrom.fDisconnect && m_chainparams.GetConsensus().signet_blocks && !pfrom.m_signet_chain_verified &&
+        last_header.nHeight >= m_chainparams.GetConsensus().nPurityActivationHeight && !nodestate->m_signet_verification_requested &&
+        !(is_limited_peer && may_have_more_headers)) {
+        // Any validated block from the activation height on verifies the peer, see ProcessBlock. Ask for the
+        // first one. Ask a limited peer for the most recent block of its chain that we have validated, which
+        // leaves its tip the most room to move on, and only if FindNextBlocks would request that block from it.
+        const CBlockIndex* block{last_header.GetAncestor(m_chainparams.GetConsensus().nPurityActivationHeight)};
+        if (is_limited_peer) {
+            block = m_chainman.ActiveChain().FindFork(&last_header);
+            if (block->nHeight < m_chainparams.GetConsensus().nPurityActivationHeight ||
+                last_header.nHeight - block->nHeight >= static_cast<int>(NODE_NETWORK_LIMITED_MIN_BLOCKS) - 2 /* two blocks buffer for possible races */) {
+                block = nullptr;
+            }
+        }
+        if (block) {
+            MakeAndPushMessage(pfrom, NetMsgType::GETDATA, std::vector<CInv>{CInv(MSG_WITNESS_BLOCK, block->GetBlockHash())});
+            nodestate->m_signet_verification_requested = true;
+        }
+    }
+
     // If this is an outbound full-relay peer, check to see if we should protect
     // it from the bad/lagging chain logic.
     // Note that outbound block-relay peers are excluded from this protection, and
@@ -2995,12 +3021,6 @@ void PeerManagerImpl::UpdatePeerStateForReceivedHeaders(CNode& pfrom, Peer& peer
     // See ChainSyncTimeoutState.
     // Stale peers are excluded, so they cannot take all the protect slots and
     // leave compatible peers unprotected.
-    if (!pfrom.fDisconnect && m_chainparams.GetConsensus().signet_blocks && !pfrom.m_signet_chain_verified &&
-        last_header.nHeight >= m_chainparams.GetConsensus().nPurityActivationHeight && !nodestate->m_signet_verification_requested) {
-        const auto* first = last_header.GetAncestor(m_chainparams.GetConsensus().nPurityActivationHeight);
-        MakeAndPushMessage(pfrom, NetMsgType::GETDATA, std::vector<CInv>{CInv(MSG_WITNESS_BLOCK, first->GetBlockHash())});
-        nodestate->m_signet_verification_requested = true;
-    }
     if (!pfrom.fDisconnect && pfrom.IsFullOutboundConn() && pfrom.CountsTowardOutboundTarget() && nodestate->pindexBestKnownBlock != nullptr &&
         (!m_chainparams.GetConsensus().signet_blocks || pfrom.m_signet_chain_verified)) {
         if (m_outbound_peers_with_protect_from_disconnect < MAX_OUTBOUND_PEERS_TO_PROTECT_FROM_DISCONNECT && nodestate->pindexBestKnownBlock->nChainWork >= m_chainman.ActiveChain().Tip()->nChainWork && !nodestate->m_chain_sync.m_protect) {
@@ -4512,7 +4532,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         if (m_chainman.IsInitialBlockDownload()) return;
 
         CTransactionRef ptx;
-        vRecv >> TX_WITH_WITNESS(ptx);
+        vRecv >> TX_WITH_WITNESS_P2P(ptx);
         const CTransaction& tx = *ptx;
 
         const uint256& txid = ptx->GetHash();
@@ -4883,7 +4903,7 @@ void PeerManagerImpl::ProcessMessage(CNode& pfrom, const std::string& msg_type, 
         }
 
         std::shared_ptr<CBlock> pblock = std::make_shared<CBlock>();
-        vRecv >> TX_WITH_WITNESS(*pblock);
+        vRecv >> TX_WITH_WITNESS_P2P(*pblock);
 
         LogDebug(BCLog::NET, "received block %s peer=%d\n", pblock->GetHash().ToString(), pfrom.GetId());
 

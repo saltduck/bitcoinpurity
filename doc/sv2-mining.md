@@ -74,6 +74,10 @@ Authority keys accept either 32-byte hexadecimal or SRI Base58 encoding. Use
 the public keys supplied by the pool operator; these fields do not take private
 keys. Mining and JDS may use different authority keys.
 
+`sv2identity` and the host names of `sv2pool` and `sv2jds` take printable ASCII
+characters only; the node does not start with other values. Write an
+internationalized host name in its ASCII form (`xn--...`).
+
 The default listener is `127.0.0.1:23334`, which is accessible only from the
 node's own computer. For miners on your LAN, use the node's LAN address as
 shown above and allow inbound TCP port `23334` from the miner network.

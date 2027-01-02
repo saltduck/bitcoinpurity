@@ -48,8 +48,11 @@ mp::LogOptions IpcLogOptions()
 {
     mp::LogOptions options;
     options.log_fn = IpcLogFn;
-    options.log_level = LogAcceptCategory(BCLog::IPC, BCLog::Level::Trace) ? mp::Log::Trace :
-        LogAcceptCategory(BCLog::IPC, BCLog::Level::Debug) ? mp::Log::Debug : mp::Log::Info;
+    // Log IPC calls at debug level at most, not trace, so their contents are
+    // never written to debug.log: Rpc.executeRpc calls can contain wallet
+    // passphrases and private keys. Debug level still logs the type of each
+    // call.
+    options.log_level = LogAcceptCategory(BCLog::IPC, BCLog::Level::Debug) ? mp::Log::Debug : mp::Log::Info;
     return options;
 }
 

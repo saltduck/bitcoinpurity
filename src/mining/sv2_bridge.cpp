@@ -38,7 +38,7 @@ void SetupSv2Args(ArgsManager& args)
     args.AddArg("-sv2jds=<host:port>","SV2 Full-Template Job Declaration endpoint",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2poolkey=<key>","Mining authority public key (32-byte hex or SRI Base58)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2jdskey=<key>","JDS authority public key (32-byte hex or SRI Base58)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
-    args.AddArg("-sv2identity=<account>","Pool account identity for this gateway",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
+    args.AddArg("-sv2identity=<account>","Pool account identity for this gateway (printable ASCII)",ArgsManager::ALLOW_ANY|ArgsManager::SENSITIVE,OptionsCategory::OPTIONS);
     args.AddArg("-sv2pooltag=<text>","Fixed pool coinbase tag (default: empty; combined encoded tags at most 59 UTF-8 bytes)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2minertag=<text>","Fixed miner coinbase tag (default: empty)",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);
     args.AddArg("-sv2jobinterval=<seconds>","Periodic job refresh interval in seconds (default: 30, range: 30-60); new chain tips update immediately",ArgsManager::ALLOW_ANY,OptionsCategory::OPTIONS);

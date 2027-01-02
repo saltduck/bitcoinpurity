@@ -46,6 +46,9 @@ struct Config {
     extranonce_size: u8,
 }
 fn default_extranonce_size() -> u8 {16}
+// Each per-job validator rebuilds the channel's extranonce prefix with a fresh
+// allocator, which yields the same prefix only for the same seed.
+const EXTRANONCE_SEED: [u8; 16] = [0; 16];
 #[derive(Clone)]
 struct Declaration {
     message: DeclareMiningJobOwned,
@@ -216,7 +219,8 @@ async fn mining_server(
     }
     let open = decode!(frame, OpenExtendedMiningChannel);
     let mut allocator =
-        ExtranonceAllocator::new(vec![0x50], cfg.extranonce_size, 32).map_err(|_| protocol_error())?;
+        ExtranonceAllocator::new(vec![0x50], cfg.extranonce_size, 32, 0, EXTRANONCE_SEED)
+            .map_err(|_| protocol_error())?;
     let prefix = allocator
         .allocate_extended(open.min_extranonce_size as usize)
         .map_err(|_| protocol_error())?;
@@ -283,7 +287,7 @@ async fn mining_server(
                 // The pinned server API stales all jobs when ntime changes. Keep
                 // bounded per-job validators so this fixture tests delayed work
                 // with each declared timestamp and target, without dependency patches.
-                let mut job_allocator=ExtranonceAllocator::new(vec![0x50],cfg.extranonce_size,32).map_err(|_|protocol_error())?;
+                let mut job_allocator=ExtranonceAllocator::new(vec![0x50],cfg.extranonce_size,32,0,EXTRANONCE_SEED).map_err(|_|protocol_error())?;
                 let job_prefix=job_allocator.allocate_extended(open.min_extranonce_size as usize).map_err(|_|protocol_error())?;
                 let mut validator=ExtendedChannel::new_for_pool(1,"regtest".into(),job_prefix,share_target,1e12,true,rollable as u16,1,6.0,"test".into(),Some(16)).map_err(|_|protocol_error())?;
                 validator.set_target(share_target).map_err(|_|protocol_error())?;

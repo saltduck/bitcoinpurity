@@ -116,6 +116,17 @@ class NodeNetworkLimitedTest(BitcoinTestFramework):
             else:
                 full_node.getblock(pruned_node.getblockhash(height))  # just assert it does not throw an exception
 
+        # Every headers message from the limited peer makes the node look again for blocks to
+        # fetch from it at once. It must leave out the historical blocks then as well, or the
+        # peer disconnects.
+        with pruned_node.assert_debug_log([], unexpected_msgs=["Ignore block request below NODE_NETWORK_LIMITED threshold"]):
+            new_tip = self.generate(pruned_node, 1, sync_fun=self.no_op)[0]
+            self.wait_until(lambda: len(full_node.getpeerinfo()) == 0 or any(tip['hash'] == new_tip for tip in full_node.getchaintips()))
+            self.wait_until(lambda: len(full_node.getpeerinfo()) == 0 or not try_rpc(-1, "Block not available (not fully downloaded)", full_node.getblock, new_tip))
+        assert_equal(len(full_node.getpeerinfo()), 1)
+        # The new block is within the peer's range: it was requested right with the headers message.
+        assert f"Requesting block {new_tip} from" in full_node.debug_log_path.read_text(encoding="utf-8")
+
         # Lastly, ensure the full_node is not sync and verify it can get synced by
         # establishing a connection with another full node capable of providing them.
         assert_equal(full_node.getblockcount(), start_height_full_node)

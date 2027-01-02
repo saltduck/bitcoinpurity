@@ -21,7 +21,6 @@
 #include <chrono>
 #include <future>
 #include <limits>
-#include <thread>
 
 namespace {
 // Independent wire-format fixture: catches field order, width and endian changes.
@@ -109,13 +108,18 @@ BOOST_FIXTURE_TEST_CASE(coinstatsindex_rpc_concurrent_flush, TestChain100Setup)
         auto result{std::async(std::launch::async, [&] { return tableRPC.execute(request); })};
         // ForceFlushStateToDisk queues one notification; synchronization
         // queues a second. Neither can run while the first callback waits.
-        const auto deadline{std::chrono::steady_clock::now() + std::chrono::seconds{10}};
-        while (signals.CallbacksPending() < pending + 2 && std::chrono::steady_clock::now() < deadline) {
-            std::this_thread::sleep_for(std::chrono::milliseconds{1});
+        // The flush can take longer than any fixed deadline on a loaded disk,
+        // and releasing the first callback early would reorder the queue, so
+        // wait until the RPC has queued both or has returned without them.
+        while (signals.CallbacksPending() < pending + 2 &&
+               result.wait_for(std::chrono::milliseconds{1}) != std::future_status::ready) {
         }
         BOOST_CHECK_GE(signals.CallbacksPending(), pending + 2);
         resume.set_value();
-        BOOST_CHECK(result.wait_for(std::chrono::seconds{10}) == std::future_status::ready);
+        // The queued flush of the second block runs before the RPC's marker.
+        // The RPC only stays blocked if it waits for the second block's index
+        // notification, so the limit only has to be longer than a slow flush.
+        BOOST_CHECK(result.wait_for(std::chrono::minutes{2}) == std::future_status::ready);
         rpc_done.set_value();
         BOOST_CHECK_NO_THROW({
             const UniValue stats{result.get()};

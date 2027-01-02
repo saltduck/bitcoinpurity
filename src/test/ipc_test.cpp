@@ -22,6 +22,7 @@
 #include <test/ipc_test.capnp.proxy.h>
 #include <test/ipc_test.capnp.proxy-types.h>
 #include <test/ipc_test.h>
+#include <test/util/logging.h>
 #include <tinyformat.h>
 
 #include <future>
@@ -341,6 +342,24 @@ void IpcSocketPairTest(node::NodeContext* node)
         BOOST_REQUIRE_EQUAL(batch_response.size(), 1);
         check_invalid_request(batch_response[0]);
         BOOST_CHECK(batch_response[0]["id"].isNull());
+
+        // IPC calls are logged but their contents are not, even with the
+        // -loglevel=trace setting used by the unit tests, since RPC arguments
+        // and results can hold secrets.
+        const std::string secret{"ipc-secret-argument"};
+        UniValue echo;
+        BOOST_REQUIRE(echo.read(strprintf(R"({"jsonrpc":"2.0","id":1,"method":"echo","params":["%s"]})", secret)));
+        bool secret_logged{false};
+        {
+            ASSERT_DEBUG_LOG("IPC client send Rpc.executeRpc");
+            ASSERT_DEBUG_LOG("IPC server recv request");
+            DebugLogHelper find_secret{secret, [&](const std::string* line) {
+                if (line) secret_logged = true;
+                return false;
+            }};
+            BOOST_CHECK_EQUAL(rpc->executeRpc(echo, "/", "ipc-test")["result"][0].get_str(), secret);
+        }
+        BOOST_CHECK(!secret_logged);
 
         rpc.reset();
         const auto submitted_tip = local_mining->getTip();
