@@ -176,9 +176,16 @@ if [ "$RUN_FUNCTIONAL_TESTS" = "true" ]; then
     find "$BASE_BUILD_DIR" -type f \( -name '*.o' -o -name '*.a' \) -delete
     df -h "$BASE_SCRATCH_DIR"
   fi
+  functional_test_dir="${BASE_SCRATCH_DIR}/test_runner"
+  if [ "$CONTAINER_NAME" = "ci_native_qt6_depends_aarch64" ] && [ -n "$DANGER_CI_ON_HOST_FOLDERS" ]; then
+    # The host-mounted build directory has room for block files. The container
+    # scratch directory can fill even when the host build filesystem has space.
+    functional_test_dir="${BASE_BUILD_DIR}/test_runner"
+    df -h "$BASE_BUILD_DIR"
+  fi
   # parses TEST_RUNNER_EXTRA as an array which allows for multiple arguments such as TEST_RUNNER_EXTRA='--exclude "rpc_bind.py --ipv6"'
   eval "TEST_RUNNER_EXTRA=($TEST_RUNNER_EXTRA)"
-  LD_LIBRARY_PATH="${DEPENDS_DIR}/${HOST}/lib" test/functional/test_runner.py --ci "${MAKEJOBS}" --tmpdirprefix "${BASE_SCRATCH_DIR}"/test_runner/ --ansi --combinedlogslen=99999999 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" "${TEST_RUNNER_EXTRA[@]}" --quiet --failfast
+  LD_LIBRARY_PATH="${DEPENDS_DIR}/${HOST}/lib" test/functional/test_runner.py --ci "${MAKEJOBS}" --tmpdirprefix "$functional_test_dir/" --ansi --combinedlogslen=99999999 --timeout-factor="${TEST_RUNNER_TIMEOUT_FACTOR}" "${TEST_RUNNER_EXTRA[@]}" --quiet --failfast
 fi
 
 if [ "${RUN_TIDY}" = "true" ]; then
